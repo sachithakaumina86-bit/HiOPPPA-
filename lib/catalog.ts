@@ -2,7 +2,7 @@ import { BrandMeta, CategoryMeta, MainCategorySlug, Product } from './types';
 
 export const ASSETS = {
   hiOppaLogo: '/assets/aistudio/hi_oppa_logo_d6855601.png',
-  hetlLogo: '/assets/aistudio/hetl_logo_bw_3bc326a5.png',
+  hetlLogo: '/assets/aistudio/HETL-logo_464041b0.png',
   paletteSwatch:
     '/assets/aistudio/673c122d4c42aaab40c94a96_airtable_c930b342603e10e1fe79ce64ed0f40cf_yfwc14qn_47d883f6.png',
   medicubeZeroPoreCream: '/assets/aistudio/whatsapp_image_2026_11_24_at_10.40.52_pm_a90dcaf7.png',
