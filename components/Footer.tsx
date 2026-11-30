@@ -147,8 +147,8 @@ export function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/ai-studio" className="hover:text-[#94f990] transition-colors">
-                  AI Beauty Analyzer & Studio
+                <Link href="/about" className="hover:text-[#94f990] transition-colors">
+                  Authenticity Verification
                 </Link>
               </li>
               <li>

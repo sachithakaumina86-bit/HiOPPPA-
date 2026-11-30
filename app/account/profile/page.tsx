@@ -31,7 +31,8 @@ export default function AccountProfilePage() {
   const [savingAddress, setSavingAddress] = useState(false);
 
   useEffect(() => {
-    if (profile) {
+    if (!profile) return;
+    queueMicrotask(() => {
       setDisplayName(profile.displayName || '');
       setPhone(profile.phone || '');
       setPreferredDistrict(
@@ -41,7 +42,7 @@ export default function AccountProfilePage() {
       );
       setFullName((prev) => prev || profile.displayName || '');
       setAddrPhone((prev) => prev || profile.phone || '');
-    }
+    });
   }, [profile]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {

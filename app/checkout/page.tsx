@@ -65,19 +65,21 @@ export default function CheckoutPage() {
   useEffect(() => {
     if (prefilledOnce) return;
     if (defaultAddress || profile || user) {
-      setCustomerName((prev) => prev || defaultAddress?.fullName || profile?.displayName || user?.displayName || '');
-      setCustomerEmail((prev) => prev || profile?.email || user?.email || '');
-      setCustomerPhone((prev) => prev || defaultAddress?.phone || profile?.phone || '');
-      setDistrict((prev) =>
-        defaultAddress?.district ||
-        (profile?.preferredDistrict && SRI_LANKA_DISTRICTS.includes(profile.preferredDistrict)
-          ? profile.preferredDistrict
-          : prev)
-      );
-      setCity((prev) => prev || defaultAddress?.city || '');
-      setAddressLine((prev) => prev || defaultAddress?.addressLine || '');
-      setPostalCode((prev) => prev || defaultAddress?.postalCode || '');
-      setPrefilledOnce(true);
+      queueMicrotask(() => {
+        setCustomerName((prev) => prev || defaultAddress?.fullName || profile?.displayName || user?.displayName || '');
+        setCustomerEmail((prev) => prev || profile?.email || user?.email || '');
+        setCustomerPhone((prev) => prev || defaultAddress?.phone || profile?.phone || '');
+        setDistrict((prev) =>
+          defaultAddress?.district ||
+          (profile?.preferredDistrict && SRI_LANKA_DISTRICTS.includes(profile.preferredDistrict)
+            ? profile.preferredDistrict
+            : prev)
+        );
+        setCity((prev) => prev || defaultAddress?.city || '');
+        setAddressLine((prev) => prev || defaultAddress?.addressLine || '');
+        setPostalCode((prev) => prev || defaultAddress?.postalCode || '');
+        setPrefilledOnce(true);
+      });
     }
   }, [defaultAddress, prefilledOnce, profile, user]);
 

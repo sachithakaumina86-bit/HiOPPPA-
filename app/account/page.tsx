@@ -17,17 +17,20 @@ export default function AccountDashboardPage() {
   useEffect(() => {
     if (!user) return;
     let active = true;
-    setLoadingOrders(true);
-    fetchCustomerOrders(user.uid)
-      .then((list) => {
+    const load = async () => {
+      await Promise.resolve();
+      if (!active) return;
+      setLoadingOrders(true);
+      try {
+        const list = await fetchCustomerOrders(user.uid);
         if (active) setRecentOrders(list.slice(0, 3));
-      })
-      .catch(() => {
+      } catch {
         if (active) setRecentOrders([]);
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoadingOrders(false);
-      });
+      }
+    };
+    void load();
     return () => {
       active = false;
     };

@@ -8,6 +8,7 @@ import {
   BadgeCheck,
   ChevronDown,
   Heart,
+  Headphones,
   Menu,
   MessageCircle,
   Search,
@@ -216,11 +217,11 @@ export function Header() {
             {/* Right Header Actions */}
             <div className="flex items-center gap-2.5 md:gap-4 shrink-0">
               <Link
-                href="/ai-studio"
+                href="/contact"
                 className="hidden xl:flex items-center gap-1.5 text-xs font-semibold text-[#1b5e20] hover:text-[#388e3c] transition-colors bg-[#e8f5e9] px-3 py-1.5 rounded-lg border border-[#81c784]/40"
               >
-                <Sparkles className="w-4 h-4 text-[#388e3c]" />
-                <span>AI Beauty Studio</span>
+                <Headphones className="w-4 h-4 text-[#388e3c]" />
+                <span>Skincare Advice</span>
               </Link>
 
               <Link
@@ -378,8 +379,8 @@ export function Header() {
                         </Link>
                       </li>
                       <li>
-                        <Link href="/ai-studio" className="hover:text-[#1b5e20] hover:underline">
-                          AI Skincare Routine Analyzer
+                        <Link href="/category/k-beauty" className="hover:text-[#1b5e20] hover:underline">
+                          All Clinical Skincare
                         </Link>
                       </li>
                     </ul>
@@ -527,9 +528,6 @@ export function Header() {
               <Link href="/about" className={navLinkClass('/about')}>
                 About Us
               </Link>
-              <Link href="/ai-studio" className={navLinkClass('/ai-studio')}>
-                AI Studio
-              </Link>
             </div>
             <div className="hidden 2xl:flex items-center gap-3 shrink-0 ml-4">
               <span className="text-[11px] font-medium text-[#4a554a]">
@@ -587,7 +585,6 @@ export function Header() {
                 { label: 'K-Lifestyle & Wellness', href: '/category/k-lifestyle' },
                 { label: 'K-Goods & Daily Care', href: '/category/k-goods' },
                 { label: 'Special Offers', href: '/shop?collection=offers' },
-                { label: 'AI Beauty Analyzer & Studio', href: '/ai-studio' },
                 { label: 'About Us & Company Profile', href: '/about' },
                 { label: 'Contact Colombo Office', href: '/contact' },
               ].map((item) => (

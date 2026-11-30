@@ -22,6 +22,7 @@ export default async function ShopPage({
 
   return (
     <CatalogBrowser
+      key={`${col}-${params.q || ''}`}
       title="Curated Catalogue & Direct Imports"
       subtitle="Explore authentic Korean dermatological skincare, cult-favorite spicy ramyun, functional wellness foods, and daily essentials directly sourced via Hanguk Eco Trade compliance."
       breadcrumbLabel="Shop All Products"

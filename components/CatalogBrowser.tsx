@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -68,16 +68,6 @@ export function CatalogBrowser({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    setSearchTerm(initialQuery);
-    setPage(1);
-  }, [initialQuery]);
-
-  useEffect(() => {
-    setCollectionFilter(initialCollection);
-    setPage(1);
-  }, [initialCollection]);
 
   const pageSize = 8;
 

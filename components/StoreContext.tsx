@@ -94,9 +94,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     void testConnection();
-    setRecentlyViewedIds(loadRecentlyViewed());
-    setCart(loadGuestCart());
-    setWishlistIds(loadGuestWishlist());
+    queueMicrotask(() => {
+      setRecentlyViewedIds(loadRecentlyViewed());
+      setCart(loadGuestCart());
+      setWishlistIds(loadGuestWishlist());
+    });
   }, []);
 
   useEffect(() => {
@@ -347,7 +349,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const trackProductView = useCallback((productId: string) => {
     const next = pushRecentlyViewed(productId);
-    setRecentlyViewedIds(next);
+    queueMicrotask(() => {
+      setRecentlyViewedIds(next);
+    });
   }, []);
 
   return (

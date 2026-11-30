@@ -73,10 +73,10 @@ const HERO_SLIDES = [
     badgeSub: 'Hanguk Eco Trade',
     headlineLine1: 'ELEVATE YOUR',
     headlineHighlight: 'DAILY RITUALS',
-    copy: 'Curated Korean wellness teas, iconic golden single-serve ramyun cookware, botanical hand care, and smart AI skincare analysis tailored for Sri Lanka.',
+    copy: 'Curated Korean wellness teas, iconic golden single-serve ramyun cookware, and botanical hand care crafted for modern daily living in Sri Lanka.',
     ctaLabel: 'SHOP LIFESTYLE & GOODS',
     ctaHref: '/category/k-lifestyle',
-    secondaryHref: '/ai-studio',
+    secondaryHref: '#collections',
   },
 ] as const;
 
@@ -458,19 +458,12 @@ export function HomeShowcase() {
                   </div>
                 </div>
               </div>
-              <div className="relative z-10 mt-8 pt-6 border-t border-white/20 space-y-2.5">
+              <div className="relative z-10 mt-8 pt-6 border-t border-white/20">
                 <Link
                   href="/brand/medicube"
                   className="inline-flex items-center justify-center w-full py-3 bg-[#4caf50] hover:bg-[#81c784] hover:text-[#1b5e20] text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-colors shadow-xs"
                 >
                   Explore Medicube Regimes
-                </Link>
-                <Link
-                  href="/ai-studio"
-                  className="inline-flex items-center justify-center w-full py-2.5 bg-white/10 hover:bg-white/20 text-white font-semibold text-xs rounded-lg transition-colors gap-1.5"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#94f990]" />
-                  <span>Try AI Skincare Photo Analyzer</span>
                 </Link>
               </div>
             </div>

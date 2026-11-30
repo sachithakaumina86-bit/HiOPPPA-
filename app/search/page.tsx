@@ -16,6 +16,7 @@ export default async function SearchPage({
 
   return (
     <CatalogBrowser
+      key={q}
       title={q ? `Search Results for "${q}"` : 'Search Korean Catalogue'}
       subtitle="Matching Korean beauty, ramyun, and lifestyle items imported for Sri Lanka."
       breadcrumbLabel="Search"

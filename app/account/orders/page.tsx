@@ -17,17 +17,20 @@ export default function AccountOrdersPage() {
   useEffect(() => {
     if (!authReady) return;
     let active = true;
-    const guestOrders = getGuestOrdersLocal();
+    const loadOrders = async () => {
+      await Promise.resolve();
+      if (!active) return;
+      const guestOrders = getGuestOrdersLocal();
 
-    if (!user) {
-      setOrders(guestOrders);
-      setLoading(false);
-      return;
-    }
+      if (!user) {
+        setOrders(guestOrders);
+        setLoading(false);
+        return;
+      }
 
-    setLoading(true);
-    fetchCustomerOrders(user.uid)
-      .then((cloudOrders) => {
+      setLoading(true);
+      try {
+        const cloudOrders = await fetchCustomerOrders(user.uid);
         if (!active) return;
         const map = new Map<string, OrderRecord>();
         cloudOrders.forEach((o) => map.set(o.orderId, o));
@@ -35,13 +38,14 @@ export default function AccountOrdersPage() {
           if (!map.has(o.orderId)) map.set(o.orderId, o);
         });
         setOrders(Array.from(map.values()));
-      })
-      .catch(() => {
+      } catch {
         if (active) setOrders(guestOrders);
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+
+    void loadOrders();
 
     return () => {
       active = false;

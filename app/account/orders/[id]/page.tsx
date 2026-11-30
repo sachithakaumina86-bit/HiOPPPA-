@@ -28,25 +28,29 @@ export default function OrderDetailPage({
   useEffect(() => {
     if (!authReady) return;
     let active = true;
-    const guestMatch = getGuestOrdersLocal().find((o) => o.orderId === id) || null;
+    const loadOrder = async () => {
+      await Promise.resolve();
+      if (!active) return;
+      const guestMatch = getGuestOrdersLocal().find((o) => o.orderId === id) || null;
 
-    if (!user) {
-      setOrder(guestMatch);
-      setLoading(false);
-      return;
-    }
+      if (!user) {
+        setOrder(guestMatch);
+        setLoading(false);
+        return;
+      }
 
-    setLoading(true);
-    fetchCustomerOrderById(user.uid, id)
-      .then((found) => {
+      setLoading(true);
+      try {
+        const found = await fetchCustomerOrderById(user.uid, id);
         if (active) setOrder(found || guestMatch);
-      })
-      .catch(() => {
+      } catch {
         if (active) setOrder(guestMatch);
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+
+    void loadOrder();
 
     return () => {
       active = false;

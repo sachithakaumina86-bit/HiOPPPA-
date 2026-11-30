@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -14,21 +14,40 @@ import {
   X,
 } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
+import { Product } from '@/lib/types';
 import { useStore } from './StoreContext';
 
 export function QuickViewModal() {
   const { quickViewProduct, closeQuickView, addToCart, isWishlisted, toggleWishlist } = useStore();
-  const [selectedVariantId, setSelectedVariantId] = useState('');
-  const [quantity, setQuantity] = useState(1);
-
-  useEffect(() => {
-    if (quickViewProduct) {
-      setSelectedVariantId(quickViewProduct.variants[0]?.id || '');
-      setQuantity(1);
-    }
-  }, [quickViewProduct]);
-
   if (!quickViewProduct) return null;
+
+  return (
+    <QuickViewModalContent
+      key={quickViewProduct.id}
+      quickViewProduct={quickViewProduct}
+      closeQuickView={closeQuickView}
+      addToCart={addToCart}
+      isWishlisted={isWishlisted}
+      toggleWishlist={toggleWishlist}
+    />
+  );
+}
+
+function QuickViewModalContent({
+  quickViewProduct,
+  closeQuickView,
+  addToCart,
+  isWishlisted,
+  toggleWishlist,
+}: {
+  quickViewProduct: Product;
+  closeQuickView: () => void;
+  addToCart: (productId: string, variantId?: string, quantity?: number, openDrawer?: boolean) => Promise<void>;
+  isWishlisted: (productId: string) => boolean;
+  toggleWishlist: (productId: string) => Promise<void>;
+}) {
+  const [selectedVariantId, setSelectedVariantId] = useState(quickViewProduct.variants[0]?.id || '');
+  const [quantity, setQuantity] = useState(1);
 
   const activeVariant =
     quickViewProduct.variants.find((v) => v.id === selectedVariantId) ||

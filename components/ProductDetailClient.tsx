@@ -51,10 +51,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
 
   useEffect(() => {
     trackProductView(product.id);
-    setSelectedVariantId(product.variants[0]?.id || '');
-    setQuantity(1);
-    setActiveImageIndex(0);
-  }, [product.id, product.variants, trackProductView]);
+  }, [product.id, trackProductView]);
 
   const activeVariant =
     product.variants.find((v) => v.id === selectedVariantId) || product.variants[0];
