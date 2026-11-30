@@ -8,7 +8,6 @@ import {
   Building2,
   CheckCircle2,
   ChevronRight,
-  CreditCard,
   Leaf,
   Lock,
   ShieldCheck,
@@ -36,7 +35,6 @@ export default function CheckoutPage() {
     cartCount,
     cartSubtotal,
     emptyCart,
-    signInWithGoogle,
     showToast,
   } = useStore();
 
@@ -400,27 +398,6 @@ export default function CheckoutPage() {
           >
             {/* Left Form Column */}
             <div className="lg:col-span-7 space-y-6">
-              {/* Sign-in Recommendation Banner */}
-              {!user && (
-                <div className="bg-[#f0f5ee] border border-[#a5d6a7]/70 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="text-xs text-[#171c18]">
-                    <p className="font-bold text-[#1b5e20]">
-                      Sign in with Google to save your order to Firestore history
-                    </p>
-                    <p className="text-[#4a554a] mt-0.5">
-                      You can also check out as a guest (receipt saved to this browser session).
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void signInWithGoogle()}
-                    className="shrink-0 px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold transition-colors"
-                  >
-                    Sign In with Google
-                  </button>
-                </div>
-              )}
-
               {/* Saved Address Selector for Signed-In Users */}
               {user && addresses.length > 0 && (
                 <div className="bg-white border border-[#e2e8e2] rounded-2xl p-5 shadow-xs">
@@ -700,23 +677,6 @@ export default function CheckoutPage() {
                       )}
                     </div>
                   </label>
-
-                  {/* Online Card Gateway — Honestly Disabled */}
-                  <div className="flex items-start gap-3 p-4 rounded-xl border border-dashed border-[#c0c9bb] bg-[#fafcfb] opacity-75">
-                    <CreditCard className="w-4 h-4 text-[#717a6d] mt-1 shrink-0" />
-                    <div className="text-xs">
-                      <div className="flex items-center gap-2 font-bold text-[#4a554a]">
-                        <span>Online Card Payment (Visa / Mastercard)</span>
-                        <span className="text-[10px] uppercase bg-[#e2e8e2] text-[#4a554a] px-2 py-0.5 rounded">
-                          Not Configured
-                        </span>
-                      </div>
-                      <p className="text-[#717a6d] mt-1">
-                        Online payment gateway integration is currently disabled in this demo build.
-                        Please select Cash on Delivery or Bank Transfer.
-                      </p>
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>

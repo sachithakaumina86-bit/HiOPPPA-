@@ -73,7 +73,7 @@ export function Header() {
               DIRECT SEOUL FREIGHT
             </span>
             <span className="text-white text-center md:text-left">
-              100% Genuine Korean Imports • Free Islandwide Delivery on Orders Over Rs. 15,000
+              100% Genuine Korean Imports
             </span>
           </div>
           <div className="hidden sm:flex items-center gap-5 text-[11px] text-white/90">

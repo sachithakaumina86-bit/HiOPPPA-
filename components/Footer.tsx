@@ -220,9 +220,6 @@ export function Footer() {
             <span className="bg-white/10 px-2.5 py-1 rounded font-mono text-[10px] text-white">
               Bank Transfer (Configurable)
             </span>
-            <span className="bg-white/5 px-2.5 py-1 rounded font-mono text-[10px] text-white/60">
-              Online Card Gateway: Not Enabled
-            </span>
           </div>
         </div>
       </div>
