@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0" name="viewport"/><meta content="web_standard" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base { html, body { margin: 0; padding: 0; } body { overscroll-behavior: none; } main > :first-child { margin-top: 0 !important; } main > :last-child { margin-bottom: 0 !important; } } ::-webkit-scrollbar { display: none; }</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { "colors": { "surface-container-high": "#e5e9e3", "on-secondary-fixed": "#002204", "error": "#ba1a1a", "on-tertiary-container": "#8fd691", "outline": "#717a6d", "on-primary-container": "#90d689", "on-background": "#181d19", "on-secondary": "#ffffff", "outline-variant": "#c0c9bb", "secondary-fixed": "#94f990", "primary-fixed-dim": "#91d78a", "tertiary-fixed-dim": "#90d792", "surface": "#f6fbf4", "inverse-primary": "#91d78a", "tertiary-container": "#185e27", "error-container": "#ffdad6", "surface-bright": "#f6fbf4", "on-error-container": "#93000a", "on-surface-variant": "#41493e", "primary-container": "#1b5e20", "on-secondary-container": "#00731e", "surface-container-low": "#f0f5ee", "primary-fixed": "#acf4a4", "background": "#f6fbf4", "surface-container": "#ebefe8", "surface-container-lowest": "#ffffff", "surface-container-highest": "#dfe4dd", "primary": "#00450d", "surface-variant": "#dfe4dd", "on-secondary-fixed-variant": "#005313", "inverse-surface": "#2d322d", "on-tertiary-fixed-variant": "#07521d", "secondary-fixed-dim": "#78dc77", "surface-dim": "#d7dbd5", "on-primary-fixed-variant": "#0c5216", "on-tertiary": "#ffffff", "tertiary": "#004516", "on-primary-fixed": "#002203", "secondary-container": "#91f78e", "inverse-on-surface": "#edf2eb", "on-error": "#ffffff", "secondary": "#006e1c", "tertiary-fixed": "#abf4ac", "on-primary": "#ffffff", "on-tertiary-fixed": "#002107", "surface-tint": "#2a6b2c", "on-surface": "#181d19" }, "borderRadius": { "DEFAULT": "0.125rem", "lg": "0.25rem", "xl": "0.5rem", "full": "0.75rem" }, "spacing": { "margin": "2rem", "gutter-sm": "1rem", "space-2xl": "4rem", "space-sm": "0.5rem", "margin-sm": "1rem", "space-xl": "2.5rem", "gutter": "1.5rem", "space-xs": "0.25rem", "space-lg": "1.5rem", "space-md": "1rem" }, "fontFamily": { "label-md": ["Plus Jakarta Sans"], "body-md": ["Inter"], "display-lg": ["Plus Jakarta Sans"], "headline-md": ["Plus Jakarta Sans"], "display-md": ["Plus Jakarta Sans"], "display-md-mobile": ["Plus Jakarta Sans"], "label-sm": ["Plus Jakarta Sans"], "label-lg": ["Plus Jakarta Sans"], "display-lg-mobile": ["Plus Jakarta Sans"], "body-lg": ["Inter"], "headline-lg": ["Plus Jakarta Sans"], "body-sm": ["Inter"], "headline-sm": ["Plus Jakarta Sans"] }, "fontSize": { "label-md": ["12px", { "lineHeight": "16px", "letterSpacing": "0.06em", "fontWeight": "600" }], "body-md": ["15px", { "lineHeight": "24px", "letterSpacing": "0em", "fontWeight": "400" }], "display-lg": ["56px", { "lineHeight": "64px", "letterSpacing": "-0.03em", "fontWeight": "600" }], "headline-md": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "600" }], "display-md": ["40px", { "lineHeight": "48px", "letterSpacing": "-0.02em", "fontWeight": "600" }], "display-md-mobile": ["28px", { "lineHeight": "36px", "letterSpacing": "-0.02em", "fontWeight": "600" }], "label-sm": ["10px", { "lineHeight": "14px", "letterSpacing": "0.08em", "fontWeight": "600" }], "label-lg": ["14px", { "lineHeight": "20px", "letterSpacing": "0.04em", "fontWeight": "600" }], "display-lg-mobile": ["36px", { "lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "600" }], "body-lg": ["18px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "400" }], "headline-lg": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "600" }], "body-sm": ["13px", { "lineHeight": "20px", "letterSpacing": "0em", "fontWeight": "400" }], "headline-sm": ["20px", { "lineHeight": "28px", "letterSpacing": "-0.01em", "fontWeight": "600" }] } } } };</script></head><body class="bg-surface font-body-md text-body-md text-on-surface"><header class="fixed top-0 left-0 right-0 z-50 bg-surface-container-lowest shadow-[0_1px_8px_rgba(0,0,0,0.04)]"><div class="bg-secondary text-on-secondary px-margin"><div class="max-w-[1440px] mx-auto h-9 flex items-center justify-between font-label-sm text-label-sm"><div class="flex items-center gap-space-sm"><span class="material-symbols-outlined text-[14px]">local_shipping</span><span>Discover Your Favourite International Brands • Free Delivery on Orders Over Rs. 15,000 • Authentic Korean &amp; Global Imports</span></div><div class="flex items-center gap-space-lg"><div class="flex items-center gap-space-xs cursor-pointer"><span>LK / LKR</span><span class="material-symbols-outlined text-[14px]">expand_more</span></div><a class="hover:underline" data-path="help-support" href="#">Help / Support</a><a class="hover:underline" data-path="order-tracking" href="#">Order Tracking</a></div></div></div><div class="px-margin bg-surface-container-lowest"><div class="max-w-[1440px] mx-auto h-20 flex items-center justify-between gap-gutter"><div class="flex items-center gap-space-md"><img alt="hi-oppa-logo.png" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida/ALJJyrC46Q47Gcsi7YuM5clpMUa6KbNnhWkv-U1u2qLAvjVzIAR9Qmx8Vwp6iyAexdLbaWGjbTnPoDw3xijqETKZ9_awuQSQNM5P3fOYcMzykBvQyNbJNricc3f7gQMQK9m9CWSjJkL2P4Z4KG0fOe25nkILH2O-5LWEi4CBZdhkG31Fkc2sSt-Puj5xpcSoGst5QjfFvonvTH_QCqTOMPDZpfoudOJc2OxXpGlo2WiCBCQwZfMEf_MhjpkK4MGB"/><div class="flex flex-col"><span class="font-headline-sm text-headline-sm text-primary tracking-tight font-bold">HI OPPA</span><span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Hanguk Eco Trade</span></div></div><div class="flex-1 max-w-2xl"><div class="flex items-center bg-surface-container-low rounded-lg px-space-md h-12 shadow-inner"><span class="material-symbols-outlined text-outline mr-space-sm text-[20px]">search</span><span class="bg-surface-container-high text-on-surface font-label-sm text-label-sm px-space-sm py-1 rounded-DEFAULT mr-space-sm">All Stores</span><input class="bg-transparent w-full text-on-surface placeholder:text-outline focus:outline-none font-body-sm text-body-sm" placeholder="Search across Korean skincare, ramen, cosmetics, wellness..." type="text"/></div></div><div class="flex items-center gap-gutter"><a class="relative flex items-center text-on-surface hover:text-primary transition-colors" data-path="wishlist" href="#"><span class="material-symbols-outlined text-[24px]">favorite</span><span class="absolute -top-1 -right-2 bg-primary text-on-primary font-label-sm text-[10px] w-4 h-4 rounded-full flex items-center justify-center">0</span></a><div class="flex items-center gap-space-xs cursor-pointer group"><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div><div class="flex flex-col text-left"><span class="font-label-sm text-label-sm text-on-surface-variant">Hello, Sign In</span><span class="font-label-md text-label-md text-on-surface flex items-center">Account <span class="material-symbols-outlined text-[16px]">expand_more</span></span></div></div><a class="relative flex items-center gap-space-xs bg-primary text-on-primary px-space-md py-2 rounded-lg hover:bg-secondary transition-colors" data-path="cart" href="#"><span class="material-symbols-outlined text-[20px]">shopping_bag</span><span class="font-label-md text-label-md">Cart</span><span class="bg-secondary-fixed text-on-secondary-fixed font-label-sm text-label-sm px-1.5 py-0.5 rounded-full ml-1">3</span></a></div></div></div><div class="px-margin bg-surface-container-lowest"><div class="max-w-[1440px] mx-auto"><nav class="flex items-center gap-gutter h-11" data-active-classes="text-primary font-bold"><a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface uppercase transition-colors" data-path="home" href="#">Home</a><a aria-current="page" class="uppercase transition-colors flex items-center gap-1 text-primary font-bold" data-path="shop-all" href="#">Shop All <span class="material-symbols-outlined text-[14px]">expand_more</span></a><a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface uppercase transition-colors flex items-center gap-1" data-path="cosmetics-skincare" href="#">Cosmetics &amp; Skincare <span class="material-symbols-outlined text-[14px]">expand_more</span></a><a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface uppercase transition-colors flex items-center gap-1" data-path="korean-products" href="#">Korean Products <span class="material-symbols-outlined text-[14px]">expand_more</span></a><a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface uppercase transition-colors" data-path="food-beverages" href="#">Food &amp; Beverages</a><a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface uppercase transition-colors" data-path="health-beauty" href="#">Health &amp; Beauty</a><a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface uppercase transition-colors" data-path="brands" href="#">Brands</a><a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface uppercase transition-colors flex items-center gap-1 text-secondary" data-path="special-offers" href="#"><span class="material-symbols-outlined text-[14px]">local_offer</span>Special Offers</a><a class="font-label-md text-label-md text-on-surface-variant hover:text-on-surface uppercase transition-colors" data-path="about-us" href="#">About Us</a></nav></div></div></header><main class="w-full pt-[163px] bg-surface"><div class="flex flex-col w-full">
+<!-- Top Utility Banner / Category Navigation Track -->
+<section class="w-full bg-surface-container-low border-b border-surface-container-high/60">
+<div class="max-w-[1440px] mx-auto px-margin py-space-md">
+<!-- Breadcrumb & Status Tracker -->
+<div class="flex flex-wrap items-center justify-between gap-space-sm mb-space-sm">
+<nav aria-label="Breadcrumb" class="flex items-center gap-space-xs font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">
+<a class="hover:text-primary transition-colors" href="#">Home</a>
+<span class="material-symbols-outlined text-[13px] text-outline">chevron_right</span>
+<span class="text-primary font-bold">Shop All Products</span>
+</nav>
+<div class="flex items-center gap-space-sm font-label-sm text-label-sm text-on-surface-variant">
+<span class="flex items-center gap-1.5 text-secondary">
+<span class="inline-block w-2 h-2 rounded-full bg-secondary animate-pulse"></span>
+            Direct Air Freight Inbound
+          </span>
+<span class="text-outline">/</span>
+<span class="font-medium text-on-surface">100% Guaranteed Authentic</span>
+</div>
+</div>
+<!-- Main Catalogue Title Bar -->
+<div class="flex flex-col lg:flex-row lg:items-end justify-between gap-gutter pt-space-xs pb-space-sm">
+<div class="max-w-2xl">
+<h1 class="font-headline-lg text-headline-lg text-on-surface tracking-tight font-bold mb-space-xs">
+            Curated Catalogue &amp; Direct Imports
+          </h1>
+<p class="font-body-md text-body-md text-on-surface-variant leading-relaxed">
+            Explore authentic Korean dermatological skincare, cult-favorite spicy ramyun, functional wellness foods, and apothecary essentials directly sourced via Hanguk Eco Trade compliance.
+          </p>
+</div>
+<!-- Visual Guarantee Badges -->
+<div class="flex items-center gap-space-md flex-shrink-0">
+<div class="flex items-center gap-space-xs bg-surface-container-lowest px-space-md py-2 rounded-lg shadow-sm">
+<span class="material-symbols-outlined text-primary text-[20px]">verified</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase leading-none">Customs Cleared</span>
+<span class="font-label-md text-label-md text-on-surface leading-tight">Authentic Import</span>
+</div>
+</div>
+<div class="flex items-center gap-space-xs bg-surface-container-lowest px-space-md py-2 rounded-lg shadow-sm">
+<span class="material-symbols-outlined text-secondary text-[20px]">ecg_heart</span>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase leading-none">Optimal Freshness</span>
+<span class="font-label-md text-label-md text-on-surface leading-tight">Batch Tracked</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- Controls Bar: Result Count, Filter Toggle (Mobile/Desktop), Sort & Grid Mode -->
+<section class="sticky top-[163px] z-30 bg-surface-container-lowest/95 backdrop-blur-md border-b border-surface-container-high/80 shadow-[0_2px_8px_rgba(0,0,0,0.02)]">
+<div class="max-w-[1440px] mx-auto px-margin py-space-sm flex flex-wrap items-center justify-between gap-gutter">
+<!-- Result counter and active tags pill list -->
+<div class="flex items-center gap-space-md min-w-0">
+<span class="font-label-md text-label-md text-on-surface whitespace-nowrap">
+          Showing <span class="text-primary font-bold">48</span> of 124 products
+        </span>
+<div class="hidden xl:flex items-center gap-space-xs overflow-x-auto py-1">
+<span class="inline-flex items-center gap-1 bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm px-2.5 py-1 rounded-full">
+            In Stock
+            <button class="hover:text-error transition-colors" title="Remove filter"><span class="material-symbols-outlined text-[14px]">close</span></button>
+</span>
+<span class="inline-flex items-center gap-1 bg-surface-container-high text-on-surface-variant font-label-sm text-label-sm px-2.5 py-1 rounded-full">
+            Direct Air Freight
+            <button class="hover:text-error transition-colors" title="Remove filter"><span class="material-symbols-outlined text-[14px]">close</span></button>
+</span>
+</div>
+</div>
+<!-- Controls Right: View Toggles & Sorting -->
+<div class="flex items-center gap-space-md">
+<!-- Grid View Switcher -->
+<div class="flex items-center bg-surface-container-low p-1 rounded-lg">
+<button aria-label="Grid View" class="p-1.5 rounded-DEFAULT bg-surface-container-lowest text-primary shadow-sm hover:text-primary transition-all" id="view-grid-btn">
+<span class="material-symbols-outlined text-[20px] block">grid_view</span>
+</button>
+<button aria-label="List View" class="p-1.5 rounded-DEFAULT text-outline hover:text-on-surface transition-all" id="view-list-btn">
+<span class="material-symbols-outlined text-[20px] block">view_list</span>
+</button>
+</div>
+<!-- Sort Select -->
+<div class="flex items-center gap-space-xs bg-surface-container-lowest pl-space-md pr-space-sm py-2 rounded-lg shadow-sm">
+<span class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider whitespace-nowrap">Sort By:</span>
+<select class="bg-transparent font-label-md text-label-md text-on-surface focus:outline-none cursor-pointer pr-1">
+<option selected="" value="featured">Featured Curation</option>
+<option value="newest">New Arrivals</option>
+<option value="price-asc">Price: Low to High</option>
+<option value="price-desc">Price: High to Low</option>
+<option value="popularity">Most Popular / K-Rank</option>
+</select>
+</div>
+</div>
+</div>
+</section>
+<!-- Two-Column Product Listing Layout -->
+<section class="max-w-[1440px] mx-auto w-full px-margin py-space-xl">
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-start">
+<!-- LEFT SIDEBAR: FILTERS -->
+<aside class="lg:col-span-3 flex flex-col gap-space-lg">
+<div class="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-lg">
+<!-- Filter Head: Header + Reset -->
+<div class="flex items-center justify-between pb-space-sm border-b border-surface-container-high">
+<div class="flex items-center gap-space-xs">
+<span class="material-symbols-outlined text-primary text-[20px]">tune</span>
+<h2 class="font-headline-sm text-headline-sm text-on-surface tracking-tight">Filter Goods</h2>
+</div>
+<button class="font-label-sm text-label-sm text-secondary hover:text-primary transition-colors uppercase tracking-wider" type="button">
+              Reset All
+            </button>
+</div>
+<!-- 1. Categories Accordion/Group -->
+<div class="flex flex-col gap-space-sm">
+<div class="flex items-center justify-between cursor-pointer">
+<span class="font-label-md text-label-md text-on-surface uppercase tracking-wider">Categories</span>
+<span class="material-symbols-outlined text-outline text-[18px]">expand_less</span>
+</div>
+<ul class="space-y-2 pt-1 font-body-sm text-body-sm text-on-surface">
+<li class="flex items-center justify-between group cursor-pointer">
+<label class="flex items-center gap-space-sm cursor-pointer select-none">
+<input checked="" class="w-4 h-4 rounded text-primary accent-primary bg-surface-container-high border-outline cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary font-medium text-primary transition-colors">Cosmetics &amp; Skincare</span>
+</label>
+<span class="font-label-sm text-[11px] text-outline-variant bg-surface-container-high px-2 py-0.5 rounded-full">28</span>
+</li>
+<li class="flex items-center justify-between group cursor-pointer">
+<label class="flex items-center gap-space-sm cursor-pointer select-none">
+<input class="w-4 h-4 rounded text-primary accent-primary bg-surface-container-high border-outline cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary transition-colors">Korean Specialty Imports</span>
+</label>
+<span class="font-label-sm text-[11px] text-outline-variant bg-surface-container-high px-2 py-0.5 rounded-full">34</span>
+</li>
+<li class="flex items-center justify-between group cursor-pointer">
+<label class="flex items-center gap-space-sm cursor-pointer select-none">
+<input checked="" class="w-4 h-4 rounded text-primary accent-primary bg-surface-container-high border-outline cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary font-medium text-primary transition-colors">Food &amp; Beverages (Ramen)</span>
+</label>
+<span class="font-label-sm text-[11px] text-outline-variant bg-surface-container-high px-2 py-0.5 rounded-full">19</span>
+</li>
+<li class="flex items-center justify-between group cursor-pointer">
+<label class="flex items-center gap-space-sm cursor-pointer select-none">
+<input class="w-4 h-4 rounded text-primary accent-primary bg-surface-container-high border-outline cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary transition-colors">Health &amp; Botanical Beauty</span>
+</label>
+<span class="font-label-sm text-[11px] text-outline-variant bg-surface-container-high px-2 py-0.5 rounded-full">15</span>
+</li>
+<li class="flex items-center justify-between group cursor-pointer">
+<label class="flex items-center gap-space-sm cursor-pointer select-none">
+<input class="w-4 h-4 rounded text-primary accent-primary bg-surface-container-high border-outline cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary transition-colors">Fashion &amp; Accessories</span>
+</label>
+<span class="font-label-sm text-[11px] text-outline-variant bg-surface-container-high px-2 py-0.5 rounded-full">12</span>
+</li>
+<li class="flex items-center justify-between group cursor-pointer">
+<label class="flex items-center gap-space-sm cursor-pointer select-none">
+<input class="w-4 h-4 rounded text-primary accent-primary bg-surface-container-high border-outline cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary transition-colors">Home &amp; Smart Electronics</span>
+</label>
+<span class="font-label-sm text-[11px] text-outline-variant bg-surface-container-high px-2 py-0.5 rounded-full">8</span>
+</li>
+<li class="flex items-center justify-between group cursor-pointer">
+<label class="flex items-center gap-space-sm cursor-pointer select-none">
+<input class="w-4 h-4 rounded text-primary accent-primary bg-surface-container-high border-outline cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary transition-colors">Other Curated Products</span>
+</label>
+<span class="font-label-sm text-[11px] text-outline-variant bg-surface-container-high px-2 py-0.5 rounded-full">8</span>
+</li>
+</ul>
+</div>
+<!-- 2. Brands Filter -->
+<div class="flex flex-col gap-space-sm pt-space-sm border-t border-surface-container-high">
+<div class="flex items-center justify-between cursor-pointer">
+<span class="font-label-md text-label-md text-on-surface uppercase tracking-wider">Featured Brands</span>
+<span class="material-symbols-outlined text-outline text-[18px]">expand_less</span>
+</div>
+<div class="relative mt-1 mb-2">
+<input class="w-full bg-surface-container-low text-on-surface font-body-sm text-body-sm pl-8 pr-3 py-1.5 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary" placeholder="Search brand..." type="text"/>
+<span class="material-symbols-outlined absolute left-2.5 top-2 text-outline text-[16px]">search</span>
+</div>
+<div class="space-y-2 max-h-48 overflow-y-auto pr-1">
+<label class="flex items-center justify-between group cursor-pointer text-body-sm">
+<span class="flex items-center gap-space-sm">
+<input checked="" class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary font-medium text-primary">Medicube</span>
+</span>
+<span class="font-label-sm text-[11px] text-outline-variant">6</span>
+</label>
+<label class="flex items-center justify-between group cursor-pointer text-body-sm">
+<span class="flex items-center gap-space-sm">
+<input checked="" class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary">Nongshim</span>
+</span>
+<span class="font-label-sm text-[11px] text-outline-variant">7</span>
+</label>
+<label class="flex items-center justify-between group cursor-pointer text-body-sm">
+<span class="flex items-center gap-space-sm">
+<input class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary">Anua</span>
+</span>
+<span class="font-label-sm text-[11px] text-outline-variant">4</span>
+</label>
+<label class="flex items-center justify-between group cursor-pointer text-body-sm">
+<span class="flex items-center gap-space-sm">
+<input class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary">COSRX</span>
+</span>
+<span class="font-label-sm text-[11px] text-outline-variant">8</span>
+</label>
+<label class="flex items-center justify-between group cursor-pointer text-body-sm">
+<span class="flex items-center gap-space-sm">
+<input class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary">Beauty of Joseon</span>
+</span>
+<span class="font-label-sm text-[11px] text-outline-variant">5</span>
+</label>
+<label class="flex items-center justify-between group cursor-pointer text-body-sm">
+<span class="flex items-center gap-space-sm">
+<input class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary">SKIN1004 Madagascar</span>
+</span>
+<span class="font-label-sm text-[11px] text-outline-variant">4</span>
+</label>
+<label class="flex items-center justify-between group cursor-pointer text-body-sm">
+<span class="flex items-center gap-space-sm">
+<input class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary">Torriden</span>
+</span>
+<span class="font-label-sm text-[11px] text-outline-variant">3</span>
+</label>
+<label class="flex items-center justify-between group cursor-pointer text-body-sm">
+<span class="flex items-center gap-space-sm">
+<input class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span class="group-hover:text-primary">Round Lab</span>
+</span>
+<span class="font-label-sm text-[11px] text-outline-variant">4</span>
+</label>
+</div>
+</div>
+<!-- 3. Price Range Slider -->
+<div class="flex flex-col gap-space-sm pt-space-sm border-t border-surface-container-high">
+<span class="font-label-md text-label-md text-on-surface uppercase tracking-wider">Price Range (LKR)</span>
+<div class="pt-2 px-1">
+<input class="w-full accent-primary h-1.5 bg-surface-container-high rounded-lg cursor-pointer" max="25000" min="500" type="range" value="16000"/>
+</div>
+<div class="grid grid-cols-2 gap-space-sm pt-1">
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase">Min Price</span>
+<div class="relative mt-1">
+<span class="absolute left-2.5 top-2 text-[11px] font-label-md text-outline">Rs.</span>
+<input class="w-full bg-surface-container-low text-on-surface font-label-md text-label-md pl-8 pr-2 py-1.5 rounded-lg border-0 focus:ring-1 focus:ring-primary" type="text" value="500"/>
+</div>
+</div>
+<div class="flex flex-col">
+<span class="font-label-sm text-[10px] text-on-surface-variant uppercase">Max Price</span>
+<div class="relative mt-1">
+<span class="absolute left-2.5 top-2 text-[11px] font-label-md text-outline">Rs.</span>
+<input class="w-full bg-surface-container-low text-on-surface font-label-md text-label-md pl-8 pr-2 py-1.5 rounded-lg border-0 focus:ring-1 focus:ring-primary" type="text" value="25,000"/>
+</div>
+</div>
+</div>
+<button class="w-full mt-2 bg-secondary text-on-secondary font-label-md text-label-md py-2 rounded-lg hover:bg-primary transition-colors uppercase tracking-wider" type="button">
+              Apply Filter
+            </button>
+</div>
+<!-- 4. Collections & Badges Filter -->
+<div class="flex flex-col gap-space-sm pt-space-sm border-t border-surface-container-high">
+<span class="font-label-md text-label-md text-on-surface uppercase tracking-wider">Product Collections</span>
+<div class="flex flex-wrap gap-1.5">
+<button class="bg-surface-container-low hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm px-3 py-1.5 rounded-full transition-colors flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px] text-secondary">new_releases</span>
+                New Arrivals
+              </button>
+<button class="bg-primary text-on-primary font-label-sm text-label-sm px-3 py-1.5 rounded-full flex items-center gap-1 shadow-sm">
+<span class="material-symbols-outlined text-[14px]">local_fire_department</span>
+                Best Sellers
+              </button>
+<button class="bg-surface-container-low hover:bg-surface-container-high text-on-surface font-label-sm text-label-sm px-3 py-1.5 rounded-full transition-colors flex items-center gap-1">
+<span class="material-symbols-outlined text-[14px] text-tertiary">high_res</span>
+                Special Offers
+              </button>
+</div>
+</div>
+<!-- 5. Stock Status -->
+<div class="flex flex-col gap-space-sm pt-space-sm border-t border-surface-container-high">
+<span class="font-label-md text-label-md text-on-surface uppercase tracking-wider">Stock Availability</span>
+<div class="space-y-2">
+<label class="flex items-center gap-space-sm cursor-pointer text-body-sm">
+<input checked="" class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span>In Stock at Colombo Warehouse (42)</span>
+</label>
+<label class="flex items-center gap-space-sm cursor-pointer text-body-sm">
+<input class="w-4 h-4 rounded text-primary accent-primary cursor-pointer" type="checkbox"/>
+<span>Direct Air Pre-Order (6)</span>
+</label>
+</div>
+</div>
+<!-- Eco-Trade Assurance Box -->
+<div class="bg-surface-container-low rounded-lg p-space-md mt-space-xs">
+<div class="flex items-center gap-space-xs text-secondary mb-1">
+<span class="material-symbols-outlined text-[18px]">verified_user</span>
+<span class="font-label-sm text-label-sm uppercase font-bold tracking-wider">Official Partner</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-tight">
+              All cosmetics and edibles imported under Hanguk Eco Trade Lanka license with batch testing verification.
+            </p>
+</div>
+</div>
+</aside>
+<!-- RIGHT COLUMN: PRODUCT CATALOGUE GRID -->
+<main class="lg:col-span-9 flex flex-col gap-space-xl">
+<!-- Grid of 8 Curated Cards -->
+<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-gutter" id="product-grid">
+<!-- PRODUCT CARD 1: Medicube Zero Pore One Day Cream -->
+<article class="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between">
+<div class="relative bg-surface-container-low aspect-square w-full flex items-center justify-center p-space-md overflow-hidden">
+<!-- Discount Pill -->
+<span class="absolute top-3 left-3 z-10 bg-primary text-on-primary font-label-sm text-[10px] uppercase font-bold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                -18% OFF
+              </span>
+<!-- Direct Origin Badge -->
+<span class="absolute bottom-3 left-3 z-10 bg-surface-container-lowest/90 backdrop-blur-sm text-secondary font-label-sm text-[10px] uppercase font-semibold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                K-Beauty Direct
+              </span>
+<!-- Quick Wishlist Button -->
+<button aria-label="Add to Wishlist" class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-sm text-on-surface-variant hover:text-error hover:bg-surface-container-lowest flex items-center justify-center shadow-sm transition-colors">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+<!-- Product Image -->
+<img class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out" data-alt="Medicube Zero Pore One Day Cream in a deep cobalt blue and dark metallic jar on a modern minimalist navy pedestal with soft studio light" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBa3l3fddbIVYT4RGdNTL9an33diaRq4Aj0cxflBsn2s6J-8oZgFg6LqkDtjCcdG0vB-pSQ0vh5fHIJN9DrdC_PKfZPQJJD_0Gzby7J7i-10etHWyrvrJJhRUn6h6JB4W7jGEFIg8Hn0yYKPF1E6mjpkDTHGhg-Apdxa99qCuAq2C8fbG9vxHkJ7vFSibcK08QiBame4Xs0mPXLdJ8kTXmB3up_7JXY2K4vhRhSg-r2"/>
+<!-- Quick View / Add Hover Overlay -->
+<div class="absolute inset-x-3 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20 flex gap-2">
+<button class="flex-1 bg-primary hover:bg-secondary text-on-primary font-label-sm text-label-sm py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                  Quick Add
+                </button>
+<button class="bg-surface-container-lowest text-on-surface hover:text-primary font-label-sm text-label-sm p-2 rounded-lg shadow-md transition-colors" title="Quick Preview">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</div>
+<!-- Card Content Body -->
+<div class="p-space-md flex flex-col flex-1 justify-between gap-space-sm">
+<div>
+<div class="flex items-center justify-between text-on-surface-variant mb-1">
+<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Medicube</span>
+<div class="flex items-center gap-0.5 text-secondary">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="font-label-sm text-label-sm font-bold text-on-surface">4.9</span>
+<span class="font-label-sm text-[10px] text-outline">(128)</span>
+</div>
+</div>
+<h3 class="font-headline-sm text-[16px] leading-snug font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">
+                  Zero Pore One Day Cream (Panthenol 5% + BHA)
+                </h3>
+<p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                  Refines skin texture &amp; tightens enlarged pore walls in 24h.
+                </p>
+</div>
+<div class="pt-space-xs border-t border-surface-container-high/60 flex items-baseline justify-between">
+<div class="flex flex-col">
+<div class="flex items-baseline gap-1.5">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">Rs. 11,800</span>
+<span class="font-label-sm text-[11px] text-outline line-through">Rs. 14,500</span>
+</div>
+<span class="font-label-sm text-[10px] text-secondary">Earn 118 Oppa Points</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary bg-surface-container-low px-2 py-0.5 rounded">In Stock</span>
+</div>
+</div>
+</article>
+<!-- PRODUCT CARD 2: Hotdak Carbo Stir-Fry Ramen -->
+<article class="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between">
+<div class="relative bg-surface-container-low aspect-square w-full flex items-center justify-center p-space-md overflow-hidden">
+<span class="absolute top-3 left-3 z-10 bg-secondary-fixed text-on-secondary-fixed font-label-sm text-[10px] uppercase font-bold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Save 22%
+              </span>
+<span class="absolute bottom-3 left-3 z-10 bg-surface-container-lowest/90 backdrop-blur-sm text-primary font-label-sm text-[10px] uppercase font-semibold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Ramyun Bar
+              </span>
+<button aria-label="Add to Wishlist" class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-sm text-on-surface-variant hover:text-error hover:bg-surface-container-lowest flex items-center justify-center shadow-sm transition-colors">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+<img alt="Hotdak Carbo Stir-Fry Ramen package" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDPg8wvNxMQtdazJwW69yQi3NrbtBPd_s-KyKlhCiP83IP04I2pVdP3kHnKRqjIBWINPcRb47fcjXZy15h8-jm1b-qONmwNKZIq76pmay-pSlBp5JbmMQRYJZkR7jWhpdMfdm4sKqWWvxi0OlIgr4Z1rNMgwf1L0D_YwEYfuxN_V7kLiezLSiVGFvHeA1HnEz7-J-jBn_Xh3aGxvsPljlasOzDzetZaZ-U3iWszTAoPOusH4QdW2AQFQQ"/>
+<div class="absolute inset-x-3 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20 flex gap-2">
+<button class="flex-1 bg-primary hover:bg-secondary text-on-primary font-label-sm text-label-sm py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                  Quick Add
+                </button>
+<button class="bg-surface-container-lowest text-on-surface hover:text-primary font-label-sm text-label-sm p-2 rounded-lg shadow-md transition-colors" title="Quick Preview">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</div>
+<div class="p-space-md flex flex-col flex-1 justify-between gap-space-sm">
+<div>
+<div class="flex items-center justify-between text-on-surface-variant mb-1">
+<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Migawon Korea</span>
+<div class="flex items-center gap-0.5 text-secondary">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="font-label-sm text-label-sm font-bold text-on-surface">4.8</span>
+<span class="font-label-sm text-[10px] text-outline">(64)</span>
+</div>
+</div>
+<h3 class="font-headline-sm text-[16px] leading-snug font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">
+                  Hotdak Carbo Creamy Stir-Fry Spicy Ramen 140g
+                </h3>
+<p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                  Rich Italian creamy carbonara blended with fiery Korean chili sauce.
+                </p>
+</div>
+<div class="pt-space-xs border-t border-surface-container-high/60 flex items-baseline justify-between">
+<div class="flex flex-col">
+<div class="flex items-baseline gap-1.5">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">Rs. 980</span>
+<span class="font-label-sm text-[11px] text-outline line-through">Rs. 1,250</span>
+</div>
+<span class="font-label-sm text-[10px] text-secondary">Pack of 1 (140g)</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary bg-surface-container-low px-2 py-0.5 rounded">In Stock</span>
+</div>
+</div>
+</article>
+<!-- PRODUCT CARD 3: Medicube PDRN Pink Peptide Eye Cream 30ml -->
+<article class="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between">
+<div class="relative bg-surface-container-low aspect-square w-full flex items-center justify-center p-space-md overflow-hidden">
+<span class="absolute top-3 left-3 z-10 bg-primary text-on-primary font-label-sm text-[10px] uppercase font-bold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                -17% OFF
+              </span>
+<span class="absolute bottom-3 left-3 z-10 bg-surface-container-lowest/90 backdrop-blur-sm text-secondary font-label-sm text-[10px] uppercase font-semibold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Salmon PDRN
+              </span>
+<button aria-label="Add to Wishlist" class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-sm text-on-surface-variant hover:text-error hover:bg-surface-container-lowest flex items-center justify-center shadow-sm transition-colors">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+<img class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out" data-alt="Medicube PDRN Pink Peptide Eye Cream pale pink slender tube with transparent pump cap and luminous pink gel texture swirl swatch on pristine white background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuASuDtE9IBujwKS2gG81cbV7ZkSer_oeYjcRFz-VNEmsn9kHjkROAAPQjFw4BfZnPAYgv7nmBhEfPt6OpwZMOoVWcXo-BWxRmgAjiNyNHp1PDHR34TrkzO21NUAMyYv5wizHUKNRdxd8Mpospp5upM8sX048s7nSj_N_kltXEzNFOOujSZbV0_foYzSGT4kEE9dL9Hee0vXAEK29DRAVmEUM7TcrCAOpzsy-b6JoLEJ"/>
+<div class="absolute inset-x-3 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20 flex gap-2">
+<button class="flex-1 bg-primary hover:bg-secondary text-on-primary font-label-sm text-label-sm py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                  Quick Add
+                </button>
+<button class="bg-surface-container-lowest text-on-surface hover:text-primary font-label-sm text-label-sm p-2 rounded-lg shadow-md transition-colors" title="Quick Preview">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</div>
+<div class="p-space-md flex flex-col flex-1 justify-between gap-space-sm">
+<div>
+<div class="flex items-center justify-between text-on-surface-variant mb-1">
+<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Medicube</span>
+<div class="flex items-center gap-0.5 text-secondary">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="font-label-sm text-label-sm font-bold text-on-surface">5.0</span>
+<span class="font-label-sm text-[10px] text-outline">(89)</span>
+</div>
+</div>
+<h3 class="font-headline-sm text-[16px] leading-snug font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">
+                  PDRN Pink Peptide Eye Cream 30ml
+                </h3>
+<p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                  Niacinamide 5% + Sodium DNA for firming fatigue lines &amp; dark circles.
+                </p>
+</div>
+<div class="pt-space-xs border-t border-surface-container-high/60 flex items-baseline justify-between">
+<div class="flex flex-col">
+<div class="flex items-baseline gap-1.5">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">Rs. 13,900</span>
+<span class="font-label-sm text-[11px] text-outline line-through">Rs. 16,800</span>
+</div>
+<span class="font-label-sm text-[10px] text-secondary">Earn 139 Oppa Points</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary bg-surface-container-low px-2 py-0.5 rounded">In Stock</span>
+</div>
+</div>
+</article>
+<!-- PRODUCT CARD 4: Hotdak Original Stir-Fry Ramen -->
+<article class="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between">
+<div class="relative bg-surface-container-low aspect-square w-full flex items-center justify-center p-space-md overflow-hidden">
+<span class="absolute top-3 left-3 z-10 bg-tertiary text-on-tertiary font-label-sm text-[10px] uppercase font-bold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Hot Seller
+              </span>
+<span class="absolute bottom-3 left-3 z-10 bg-surface-container-lowest/90 backdrop-blur-sm text-primary font-label-sm text-[10px] uppercase font-semibold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Spicy Level 3/5
+              </span>
+<button aria-label="Add to Wishlist" class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-sm text-on-surface-variant hover:text-error hover:bg-surface-container-lowest flex items-center justify-center shadow-sm transition-colors">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+<img class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out" data-alt="Hotdak Original Stir-Fry Ramen Korean instant noodle packet in sleek glossy black with spicy red noodles in cast iron wok and cartoon chicken graphic" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA5XraAGLVMGiBeZqLAwXqygvAl_ENx2kNJv7D5blQVq8X0NwhPdLbxS8fMh836Mus6g_XfdgVwpSAUGUaMeFnV2I9M-ZTZDGk0rZNiIX63-3raAlg91KdKWwimlHHzy_pPUU1-6JUM4RZp5F4uOwRxlTKkNSpYjTWYALPO72W3hNc61dPlTQbafEUYBSc_BlMjJ4tFMOgU2ASYDYxH815oZqtteNGKh4194EBH-vus"/>
+<div class="absolute inset-x-3 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20 flex gap-2">
+<button class="flex-1 bg-primary hover:bg-secondary text-on-primary font-label-sm text-label-sm py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                  Quick Add
+                </button>
+<button class="bg-surface-container-lowest text-on-surface hover:text-primary font-label-sm text-label-sm p-2 rounded-lg shadow-md transition-colors" title="Quick Preview">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</div>
+<div class="p-space-md flex flex-col flex-1 justify-between gap-space-sm">
+<div>
+<div class="flex items-center justify-between text-on-surface-variant mb-1">
+<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Hotdak Korea</span>
+<div class="flex items-center gap-0.5 text-secondary">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="font-label-sm text-label-sm font-bold text-on-surface">4.7</span>
+<span class="font-label-sm text-[10px] text-outline">(210)</span>
+</div>
+</div>
+<h3 class="font-headline-sm text-[16px] leading-snug font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">
+                  Hotdak Original Stir-Fry Spicy Chicken Ramen
+                </h3>
+<p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                  Signature roasted sesame seeds and grilled seaweed flakes. Net Wt 140g.
+                </p>
+</div>
+<div class="pt-space-xs border-t border-surface-container-high/60 flex items-baseline justify-between">
+<div class="flex flex-col">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">Rs. 980</span>
+<span class="font-label-sm text-[10px] text-outline">Imported Directly</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary bg-surface-container-low px-2 py-0.5 rounded">In Stock</span>
+</div>
+</div>
+</article>
+<!-- PRODUCT CARD 5: Nongshim Shin Ramyun Stir Fry Cheese -->
+<article class="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between">
+<div class="relative bg-surface-container-low aspect-square w-full flex items-center justify-center p-space-md overflow-hidden">
+<span class="absolute top-3 left-3 z-10 bg-primary-container text-on-primary font-label-sm text-[10px] uppercase font-bold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Authentic Nongshim
+              </span>
+<button aria-label="Add to Wishlist" class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-sm text-on-surface-variant hover:text-error hover:bg-surface-container-lowest flex items-center justify-center shadow-sm transition-colors">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+<img alt="Shin Ramyun Stir Fry Cheese packet" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAcz8EaMj-2OelvOoYB-j6_i6n8pWH1tInmFLiJVVf6BcRdFaXHRydMNkguhcayCtMk-1brX9S4r7vFq2Dj0hbRTs5LSvkIOG_VkQ2pyhHvGc6UI3iqqb3dtV_tviQiVG2IcceXpuRlRMTWY4-NH-0PJvYViZdtHVFdKIblWIKSpjXs6k1oFHOhFndfpO-O0slf1qZURbbzsmyOERWziQKxjZbQD3MQu1cxLABBJDwbqUBByW2_chyZWw"/>
+<div class="absolute inset-x-3 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20 flex gap-2">
+<button class="flex-1 bg-primary hover:bg-secondary text-on-primary font-label-sm text-label-sm py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                  Quick Add
+                </button>
+<button class="bg-surface-container-lowest text-on-surface hover:text-primary font-label-sm text-label-sm p-2 rounded-lg shadow-md transition-colors" title="Quick Preview">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</div>
+<div class="p-space-md flex flex-col flex-1 justify-between gap-space-sm">
+<div>
+<div class="flex items-center justify-between text-on-surface-variant mb-1">
+<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Nongshim</span>
+<div class="flex items-center gap-0.5 text-secondary">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="font-label-sm text-label-sm font-bold text-on-surface">4.9</span>
+<span class="font-label-sm text-[10px] text-outline">(342)</span>
+</div>
+</div>
+<h3 class="font-headline-sm text-[16px] leading-snug font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">
+                  Shin Ramyun Stir Fry with Melted Cheese
+                </h3>
+<p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                  Thick springy noodles with iconic Shin spice &amp; velvety cheddar seasoning.
+                </p>
+</div>
+<div class="pt-space-xs border-t border-surface-container-high/60 flex items-baseline justify-between">
+<div class="flex flex-col">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">Rs. 1,150</span>
+<span class="font-label-sm text-[10px] text-secondary">Halal Certified</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary bg-surface-container-low px-2 py-0.5 rounded">In Stock</span>
+</div>
+</div>
+</article>
+<!-- PRODUCT CARD 6: Neoguri Spicy Seafood Noodles -->
+<article class="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between">
+<div class="relative bg-surface-container-low aspect-square w-full flex items-center justify-center p-space-md overflow-hidden">
+<span class="absolute bottom-3 left-3 z-10 bg-surface-container-lowest/90 backdrop-blur-sm text-primary font-label-sm text-[10px] uppercase font-semibold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Seafood Udon Style
+              </span>
+<button aria-label="Add to Wishlist" class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-sm text-on-surface-variant hover:text-error hover:bg-surface-container-lowest flex items-center justify-center shadow-sm transition-colors">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+<img alt="Neoguri Spicy Seafood Noodles packet" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAkGbKoARp0YQbuM2buuqIY4yxqSmrtaPgkUSjtVg4Nas0LOHTZd9gKanGiANnm8ZQidY8LOjQckX5Hkd1JHqd0t99G7SB5nWQ8PN80XV5NvZxu5tgH19E7riv17tUWu_l_0p4d_JY-JrveWEJ1ftvI8MpBkftRYOxcKql-sUvOe99a1UM5hZGxEN7sK8fjm4iFNpYnSBsNqBJopxJfmlXxQ53yGsidG_22qQdY1XmyRA_wJStIU4g6hg"/>
+<div class="absolute inset-x-3 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20 flex gap-2">
+<button class="flex-1 bg-primary hover:bg-secondary text-on-primary font-label-sm text-label-sm py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                  Quick Add
+                </button>
+<button class="bg-surface-container-lowest text-on-surface hover:text-primary font-label-sm text-label-sm p-2 rounded-lg shadow-md transition-colors" title="Quick Preview">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</div>
+<div class="p-space-md flex flex-col flex-1 justify-between gap-space-sm">
+<div>
+<div class="flex items-center justify-between text-on-surface-variant mb-1">
+<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Nongshim</span>
+<div class="flex items-center gap-0.5 text-secondary">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="font-label-sm text-label-sm font-bold text-on-surface">4.8</span>
+<span class="font-label-sm text-[10px] text-outline">(188)</span>
+</div>
+</div>
+<h3 class="font-headline-sm text-[16px] leading-snug font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">
+                  Neoguri Spicy Seafood Noodles (Ramyun Udon)
+                </h3>
+<p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                  Deep broth infused with genuine Korean kelp and dried vegetable chunks.
+                </p>
+</div>
+<div class="pt-space-xs border-t border-surface-container-high/60 flex items-baseline justify-between">
+<div class="flex flex-col">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">Rs. 1,100</span>
+<span class="font-label-sm text-[10px] text-outline">120g Soup Pack</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary bg-surface-container-low px-2 py-0.5 rounded">In Stock</span>
+</div>
+</div>
+</article>
+<!-- PRODUCT CARD 7: Cheese Hotdak Stir-Fry Ramen -->
+<article class="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between">
+<div class="relative bg-surface-container-low aspect-square w-full flex items-center justify-center p-space-md overflow-hidden">
+<span class="absolute top-3 left-3 z-10 bg-secondary text-on-secondary font-label-sm text-[10px] uppercase font-bold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Special Edition
+              </span>
+<button aria-label="Add to Wishlist" class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-sm text-on-surface-variant hover:text-error hover:bg-surface-container-lowest flex items-center justify-center shadow-sm transition-colors">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+<img alt="Cheese Hotdak Stir-Fry Ramen packaging" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out" src="https://lh3.googleusercontent.com/aida-public/AB6AXuA2adqo3vksxhpp6XRSmCAY9Gcrjq_VnsdIyPG-dvqtGGk8pOzPkcRJX-pg42ZX5mCokBuD4LMbfN4jGnyZIzFdOgNvDXfj0rxGsUmayz7B-ew38WYrEqY7egVHZi09exT7bgCbvw6KxBIxlqBu4p7kI1DVCHPmMjQbSO_1f_U46ZW_eg9TZu2SdNsa0H6TqDmHPIjrhhpLMYXis42S4ZaTPqNHfOr1dV_ZlN46641W9kEPXvvGOo6HAA"/>
+<div class="absolute inset-x-3 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20 flex gap-2">
+<button class="flex-1 bg-primary hover:bg-secondary text-on-primary font-label-sm text-label-sm py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                  Quick Add
+                </button>
+<button class="bg-surface-container-lowest text-on-surface hover:text-primary font-label-sm text-label-sm p-2 rounded-lg shadow-md transition-colors" title="Quick Preview">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</div>
+<div class="p-space-md flex flex-col flex-1 justify-between gap-space-sm">
+<div>
+<div class="flex items-center justify-between text-on-surface-variant mb-1">
+<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Hotdak Korea</span>
+<div class="flex items-center gap-0.5 text-secondary">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="font-label-sm text-label-sm font-bold text-on-surface">4.8</span>
+<span class="font-label-sm text-[10px] text-outline">(153)</span>
+</div>
+</div>
+<h3 class="font-headline-sm text-[16px] leading-snug font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">
+                  Cheese Hotdak Stir-Fry Ramen (Golden Mozzarella)
+                </h3>
+<p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                  Balanced fire and mild creamy mozzarella powder packet included.
+                </p>
+</div>
+<div class="pt-space-xs border-t border-surface-container-high/60 flex items-baseline justify-between">
+<div class="flex flex-col">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">Rs. 1,050</span>
+<span class="font-label-sm text-[10px] text-outline">140g Single Pack</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary bg-surface-container-low px-2 py-0.5 rounded">In Stock</span>
+</div>
+</div>
+</article>
+<!-- PRODUCT CARD 8: Nongshim Ansung Noodle Soup -->
+<article class="group bg-surface-container-lowest rounded-xl overflow-hidden shadow-sm hover:shadow-xl transition-all duration-300 flex flex-col justify-between">
+<div class="relative bg-surface-container-low aspect-square w-full flex items-center justify-center p-space-md overflow-hidden">
+<span class="absolute bottom-3 left-3 z-10 bg-surface-container-lowest/90 backdrop-blur-sm text-primary font-label-sm text-[10px] uppercase font-semibold px-2 py-0.5 rounded-DEFAULT shadow-sm">
+                Korean Heritage
+              </span>
+<button aria-label="Add to Wishlist" class="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-surface-container-lowest/80 backdrop-blur-sm text-on-surface-variant hover:text-error hover:bg-surface-container-lowest flex items-center justify-center shadow-sm transition-colors">
+<span class="material-symbols-outlined text-[18px]">favorite</span>
+</button>
+<img alt="Nongshim Ansung Noodle Soup packaging" class="w-full h-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAMxFGtRhacYtoYOMIhCvVBP9pxgySaGNN2h3rNxGngRnpkwiDUUDL0DqNP23IXbP5w_5xVN0EvD8CAC92XVwMPVEP3bpMQsWYT1aWUn8RpzQ1X7Bhb_JS1fWwPk1-X5F_SJsA8-Kp5891L9VX95fgnMQseILlNG3X0IW0VW4KDBh4L7rdOYZH1-chy1IfqlU4bkBuAdmoGGFRUqyiv96gu-Y2mcnDLDkmWUnx3SzK1mFWm79iLcIYuLg"/>
+<div class="absolute inset-x-3 bottom-3 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20 flex gap-2">
+<button class="flex-1 bg-primary hover:bg-secondary text-on-primary font-label-sm text-label-sm py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1">
+<span class="material-symbols-outlined text-[16px]">shopping_bag</span>
+                  Quick Add
+                </button>
+<button class="bg-surface-container-lowest text-on-surface hover:text-primary font-label-sm text-label-sm p-2 rounded-lg shadow-md transition-colors" title="Quick Preview">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</div>
+<div class="p-space-md flex flex-col flex-1 justify-between gap-space-sm">
+<div>
+<div class="flex items-center justify-between text-on-surface-variant mb-1">
+<span class="font-label-sm text-label-sm text-secondary uppercase font-semibold">Nongshim</span>
+<div class="flex items-center gap-0.5 text-secondary">
+<span class="material-symbols-outlined text-[14px]" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="font-label-sm text-label-sm font-bold text-on-surface">4.7</span>
+<span class="font-label-sm text-[10px] text-outline">(92)</span>
+</div>
+</div>
+<h3 class="font-headline-sm text-[16px] leading-snug font-bold text-on-surface group-hover:text-primary transition-colors line-clamp-2">
+                  Ansungtangmyun Rich Miso &amp; Beef Noodle Soup
+                </h3>
+<p class="font-body-sm text-[12px] text-on-surface-variant line-clamp-1 mt-0.5">
+                  Traditional savory broth infused with fermented soybean paste and garlic.
+                </p>
+</div>
+<div class="pt-space-xs border-t border-surface-container-high/60 flex items-baseline justify-between">
+<div class="flex flex-col">
+<span class="font-label-lg text-label-lg text-on-surface font-bold">Rs. 950</span>
+<span class="font-label-sm text-[10px] text-outline">Classic 125g Pack</span>
+</div>
+<span class="font-label-sm text-[11px] text-secondary bg-surface-container-low px-2 py-0.5 rounded">In Stock</span>
+</div>
+</div>
+</article>
+</div>
+<!-- High-Impact Editorial Feature Split Banner -->
+<div class="relative w-full bg-primary text-on-primary rounded-xl overflow-hidden shadow-lg p-space-xl flex flex-col md:flex-row items-center justify-between gap-gutter">
+<div class="max-w-xl z-10">
+<div class="inline-flex items-center gap-2 bg-secondary/40 text-secondary-fixed font-label-sm text-label-sm px-3 py-1 rounded-full uppercase mb-space-sm">
+<span class="material-symbols-outlined text-[14px]">local_shipping</span>
+              Complimentary Colombo Delivery
+            </div>
+<h2 class="font-headline-lg text-headline-lg font-bold leading-tight mb-space-xs text-on-primary">
+              Direct Air Freight Restocks Every Tuesday
+            </h2>
+<p class="font-body-md text-body-md text-surface-container-high mb-space-md">
+              Looking for hard-to-find Seoul cosmetics or bulk carton noodles? Our concierge service handles personalized orders directly via Incheon customs.
+            </p>
+<div class="flex flex-wrap items-center gap-space-md">
+<a class="bg-secondary-fixed text-on-secondary-fixed hover:bg-white font-label-md text-label-md px-space-lg py-2.5 rounded-lg transition-colors uppercase font-bold tracking-wider inline-flex items-center gap-2" href="#">
+                Order Concierge
+                <span class="material-symbols-outlined text-[18px]">arrow_forward</span>
+</a>
+<span class="font-label-sm text-label-sm text-surface-container-high">Over Rs. 15,000 Ships Free Islandwide</span>
+</div>
+</div>
+<!-- Decorative Korean Character / Graphic SVG -->
+<div class="relative flex-shrink-0 w-48 h-48 flex items-center justify-center text-secondary-fixed/20 pointer-events-none">
+<svg class="w-full h-full" fill="none" stroke="currentColor" viewbox="0 0 200 200">
+<circle cx="100" cy="100" r="80" stroke-dasharray="6 6" stroke-width="1.5"></circle>
+<circle cx="100" cy="100" r="50" stroke-width="1"></circle>
+<path d="M70 100 H130 M100 70 V130" stroke-width="2"></path>
+</svg>
+<span class="absolute font-headline-lg text-4xl font-bold tracking-widest text-secondary-fixed/30 select-none">한국</span>
+</div>
+</div>
+<!-- PAGINATION BAR -->
+<nav aria-label="Page navigation" class="flex flex-col sm:flex-row items-center justify-between gap-space-md pt-space-lg border-t border-surface-container-high">
+<div class="font-label-sm text-label-sm text-on-surface-variant">
+            Showing <span class="font-bold text-on-surface">1 - 8</span> of <span class="font-bold text-on-surface">124</span> total imports
+          </div>
+<div class="flex items-center gap-1.5">
+<!-- Previous Button -->
+<button class="flex items-center gap-1 px-3 py-2 rounded-lg bg-surface-container-low text-outline cursor-not-allowed font-label-md text-label-md opacity-60" disabled="">
+<span class="material-symbols-outlined text-[16px]">chevron_left</span>
+<span>Previous</span>
+</button>
+<!-- Page 1 (Active) -->
+<button aria-current="page" class="w-9 h-9 rounded-lg bg-primary text-on-primary font-label-md text-label-md flex items-center justify-center shadow-sm">
+              1
+            </button>
+<!-- Page 2 -->
+<button class="w-9 h-9 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container-high font-label-md text-label-md flex items-center justify-center transition-colors">
+              2
+            </button>
+<!-- Page 3 -->
+<button class="w-9 h-9 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container-high font-label-md text-label-md flex items-center justify-center transition-colors">
+              3
+            </button>
+<!-- Page 4 -->
+<button class="w-9 h-9 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container-high font-label-md text-label-md flex items-center justify-center transition-colors">
+              4
+            </button>
+<span class="px-1 text-outline font-label-sm">...</span>
+<!-- Next Button -->
+<button class="flex items-center gap-1 px-3 py-2 rounded-lg bg-surface-container-lowest text-on-surface hover:bg-surface-container-high hover:text-primary transition-colors font-label-md text-label-md shadow-sm">
+<span>Next</span>
+<span class="material-symbols-outlined text-[16px]">chevron_right</span>
+</button>
+</div>
+</nav>
+</main>
+</div>
+</section>
+</div>
+<script>
+  // Simple responsive layout mode switch (Grid vs List) for immediate interactivity
+  const gridBtn = document.getElementById('view-grid-btn');
+  const listBtn = document.getElementById('view-list-btn');
+  const productGrid = document.getElementById('product-grid');
+
+  if (gridBtn && listBtn && productGrid) {
+    gridBtn.addEventListener('click', () => {
+      productGrid.className = 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-gutter';
+      gridBtn.classList.add('bg-surface-container-lowest', 'text-primary', 'shadow-sm');
+      gridBtn.classList.remove('text-outline');
+      listBtn.classList.remove('bg-surface-container-lowest', 'text-primary', 'shadow-sm');
+      listBtn.classList.add('text-outline');
+    });
+
+    listBtn.addEventListener('click', () => {
+      productGrid.className = 'grid grid-cols-1 gap-gutter';
+      listBtn.classList.add('bg-surface-container-lowest', 'text-primary', 'shadow-sm');
+      listBtn.classList.remove('text-outline');
+      gridBtn.classList.remove('bg-surface-container-lowest', 'text-primary', 'shadow-sm');
+      gridBtn.classList.add('text-outline');
+    });
+  }
+</script></main><footer class="w-full bg-primary-container text-on-secondary"><div class="max-w-[1440px] mx-auto px-margin py-space-2xl"><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-gutter"><div class="lg:col-span-1"><div class="flex items-center gap-space-sm mb-space-md"><span class="font-headline-sm text-headline-sm text-secondary-fixed tracking-tight font-bold">HI OPPA</span></div><p class="font-body-sm text-body-sm text-surface-container-high mb-space-md leading-relaxed">Premium Korean cosmetics, skincare, and authentic global lifestyle goods. Curated formulations backed by eco-trade integrity.</p><div class="font-label-sm text-label-sm text-surface-variant space-y-1"><p class="font-bold text-on-secondary">HANGUK ECO TRADE LANKA (PVT) LIMITED</p><p>Reg: PV 00284910</p><p>Colombo, Sri Lanka</p></div></div><div><h4 class="font-label-lg text-label-lg text-on-secondary uppercase mb-space-md tracking-wider">Shop &amp; Categories</h4><ul class="space-y-space-sm font-body-sm text-body-sm text-surface-container-high"><li class="hover:text-secondary-fixed transition-colors"><a data-path="cosmetics-skincare" href="#">Cosmetics</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="korean-products" href="#">Korean Favourites</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="food-beverages" href="#">Food &amp; Beverages</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="fashion" href="#">Fashion</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="electronics" href="#">Electronics</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="shop-all" href="#">New In</a></li></ul></div><div><h4 class="font-label-lg text-label-lg text-on-secondary uppercase mb-space-md tracking-wider">Customer Service</h4><ul class="space-y-space-sm font-body-sm text-body-sm text-surface-container-high"><li class="hover:text-secondary-fixed transition-colors"><a data-path="help-support" href="#">Contact Us</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="shipping-information" href="#">Shipping Information</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="order-tracking" href="#">Track Order</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="help-support" href="#">FAQs</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="about-us" href="#">Return Policies</a></li></ul></div><div><h4 class="font-label-lg text-label-lg text-on-secondary uppercase mb-space-md tracking-wider">Legal &amp; Company</h4><ul class="space-y-space-sm font-body-sm text-body-sm text-surface-container-high"><li class="hover:text-secondary-fixed transition-colors"><a data-path="about-us" href="#">About Us</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="about-us" href="#">Company Profile</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="about-us" href="#">Hanguk Eco Trade Lanka</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="terms-conditions" href="#">Terms &amp; Conditions</a></li><li class="hover:text-secondary-fixed transition-colors"><a data-path="privacy-policy" href="#">Privacy Policy</a></li></ul></div><div><h4 class="font-label-lg text-label-lg text-on-secondary uppercase mb-space-md tracking-wider">Stay in the Loop</h4><p class="font-body-sm text-body-sm text-surface-container-high mb-space-md">Subscribe to receive special offers, Korean wellness tips, and direct import launches.</p><div class="flex items-center mb-space-lg"><input class="bg-surface-container-lowest text-on-surface px-space-md py-2.5 rounded-l-lg font-body-sm text-body-sm w-full focus:outline-none" placeholder="Your email address" type="email"/><button class="bg-secondary hover:bg-secondary-container hover:text-on-secondary-container text-on-secondary px-space-md py-2.5 rounded-r-lg font-label-md text-label-md transition-colors"><span class="material-symbols-outlined text-[18px]">arrow_forward</span></button></div><div class="flex items-center gap-space-md text-surface-container-high"><span class="material-symbols-outlined hover:text-secondary-fixed cursor-pointer transition-colors text-[22px]">camera</span><span class="material-symbols-outlined hover:text-secondary-fixed cursor-pointer transition-colors text-[22px]">share</span><span class="material-symbols-outlined hover:text-secondary-fixed cursor-pointer transition-colors text-[22px]">video_camera_front</span><span class="material-symbols-outlined hover:text-secondary-fixed cursor-pointer transition-colors text-[22px]">chat</span></div></div></div></div><div class="bg-primary py-space-md px-margin text-surface-container-high"><div class="max-w-[1440px] mx-auto flex flex-col md:flex-row items-center justify-between gap-space-md font-label-sm text-label-sm"><div>© 2026 HI OPPA. All Rights Reserved. Operated by HANGUK ECO TRADE LANKA (PVT) LIMITED.</div><div class="flex items-center gap-space-md"><span class="bg-surface-container-lowest/10 px-space-sm py-1 rounded-DEFAULT">VISA</span><span class="bg-surface-container-lowest/10 px-space-sm py-1 rounded-DEFAULT">Mastercard</span><span class="bg-surface-container-lowest/10 px-space-sm py-1 rounded-DEFAULT">Bank Transfer</span><span class="bg-surface-container-lowest/10 px-space-sm py-1 rounded-DEFAULT">Cash on Delivery</span></div></div></div></footer></body></html>

@@ -1,0 +1,822 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  BadgeCheck,
+  CheckCircle2,
+  ChevronRight,
+  Droplets,
+  Flame,
+  FlaskConical,
+  Heart,
+  Minus,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
+  Sparkles,
+  Star,
+  Target,
+  Truck,
+  X,
+  ZoomIn,
+  Zap,
+} from 'lucide-react';
+import { COMPANY_INFO, formatLkr, getProductById, PRODUCTS } from '@/lib/catalog';
+import { Product } from '@/lib/types';
+import { ProductCard } from './ProductCard';
+import { useStore } from './StoreContext';
+
+export function ProductDetailClient({ product }: { product: Product }) {
+  const router = useRouter();
+  const {
+    addToCart,
+    isWishlisted,
+    toggleWishlist,
+    trackProductView,
+    recentlyViewedIds,
+    showToast,
+  } = useStore();
+
+  const [selectedVariantId, setSelectedVariantId] = useState(product.variants[0]?.id || '');
+  const [quantity, setQuantity] = useState(1);
+  const [activeTab, setActiveTab] = useState<'details' | 'usage' | 'ingredients' | 'shipping'>(
+    'details'
+  );
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [zoomOpen, setZoomOpen] = useState(false);
+
+  useEffect(() => {
+    trackProductView(product.id);
+    setSelectedVariantId(product.variants[0]?.id || '');
+    setQuantity(1);
+    setActiveImageIndex(0);
+  }, [product.id, product.variants, trackProductView]);
+
+  const activeVariant =
+    product.variants.find((v) => v.id === selectedVariantId) || product.variants[0];
+  const wishlisted = isWishlisted(product.id);
+
+  const images = useMemo(() => {
+    if (product.gallery && product.gallery.length > 0) return product.gallery;
+    if (product.image) return [product.image];
+    return [];
+  }, [product.gallery, product.image]);
+
+  const companionProduct = product.companionProductId
+    ? getProductById(product.companionProductId)
+    : undefined;
+
+  const relatedProducts = useMemo(() => {
+    return PRODUCTS.filter(
+      (p) => p.id !== product.id && p.mainCategory === product.mainCategory
+    ).slice(0, 4);
+  }, [product.id, product.mainCategory]);
+
+  const recentlyViewedProducts = useMemo(() => {
+    return recentlyViewedIds
+      .filter((id) => id !== product.id)
+      .map((id) => getProductById(id))
+      .filter((p): p is Product => Boolean(p))
+      .slice(0, 4);
+  }, [product.id, recentlyViewedIds]);
+
+  const handleAddSingle = async () => {
+    await addToCart(product.id, activeVariant?.id, quantity, true);
+  };
+
+  const handleBuyNow = async () => {
+    await addToCart(product.id, activeVariant?.id, quantity, false);
+    router.push('/checkout');
+  };
+
+  const handleAddBundle = async () => {
+    if (!companionProduct) return;
+    await addToCart(product.id, activeVariant?.id, 1, false);
+    await addToCart(companionProduct.id, companionProduct.variants[0]?.id, 1, true);
+    showToast('Added clinical/pantry duo to your cart.');
+  };
+
+  const currentPrice = activeVariant?.priceLkr ?? product.priceLkr;
+  const currentOriginal = activeVariant?.originalPriceLkr ?? product.originalPriceLkr;
+  const discountPct =
+    currentOriginal && currentOriginal > currentPrice
+      ? Math.round(((currentOriginal - currentPrice) / currentOriginal) * 100)
+      : null;
+
+  return (
+    <div className="w-full bg-[#f5f7f5]">
+      {/* Breadcrumb Bar */}
+      <div className="w-full bg-[#f0f5ee] border-b border-[#e2e8e2] py-3 px-4 md:px-8">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center gap-1.5 text-xs font-semibold text-[#4a554a]">
+          <Link href="/" className="hover:text-[#1b5e20] transition-colors">
+            Home
+          </Link>
+          <ChevronRight className="w-3.5 h-3.5" />
+          <Link
+            href={`/category/${product.mainCategory}`}
+            className="hover:text-[#1b5e20] transition-colors"
+          >
+            {product.mainCategoryLabel}
+          </Link>
+          <ChevronRight className="w-3.5 h-3.5" />
+          <span className="text-[#4a554a]">{product.subcategory}</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+          <span className="text-[#1b5e20] font-bold truncate">{product.name}</span>
+        </div>
+      </div>
+
+      {/* Main PDP Hero Container */}
+      <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-8 lg:py-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left Column: Gallery & Clinical Highlights */}
+          <div className="lg:col-span-6 flex flex-col gap-4">
+            <div className="relative bg-white rounded-2xl border border-[#e2e8e2] shadow-xs overflow-hidden flex items-center justify-center p-6 md:p-8 group">
+              <div className="absolute top-4 left-4 z-10 flex flex-col gap-1.5">
+                <span className="bg-[#1b5e20] text-white text-[10px] font-bold uppercase px-2.5 py-1 rounded-full shadow-xs flex items-center gap-1">
+                  <BadgeCheck className="w-3.5 h-3.5" />
+                  <span>100% Genuine Korean Import</span>
+                </span>
+                <span className="bg-[#e8f5e9] text-[#1b5e20] border border-[#81c784]/50 text-[10px] font-bold uppercase px-2 py-0.5 rounded self-start">
+                  Direct Air-Freighted
+                </span>
+              </div>
+
+              {images.length > 0 && (
+                <button
+                  type="button"
+                  aria-label="Zoom image"
+                  onClick={() => setZoomOpen(true)}
+                  className="absolute top-4 right-4 z-10 w-10 h-10 rounded-full bg-[#f5f7f5] hover:bg-[#e8f5e9] text-[#171c18] hover:text-[#1b5e20] flex items-center justify-center border border-[#e2e8e2] transition-colors"
+                >
+                  <ZoomIn className="w-5 h-5" />
+                </button>
+              )}
+
+              <div className="w-full aspect-square max-h-[460px] flex items-center justify-center overflow-hidden">
+                {images.length > 0 ? (
+                  <img
+                    src={images[activeImageIndex] || images[0]}
+                    alt={product.name}
+                    className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-gradient-to-br from-[#e8f5e9] to-[#f5f7f5] rounded-xl flex flex-col items-center justify-center p-8 text-center">
+                    <Sparkles className="w-12 h-12 text-[#1b5e20] mb-3" />
+                    <span className="font-hangul text-lg font-bold text-[#1b5e20]">
+                      한국 정품 수입원 직송
+                    </span>
+                    <p className="text-xs text-[#4a554a] mt-2 max-w-xs">{product.name}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="absolute bottom-3 left-5 right-5 flex justify-between items-center text-[11px] font-semibold text-[#717a6d]">
+                <span>Lot: {product.lotCode}</span>
+                <span>Sample Catalog Reference</span>
+              </div>
+            </div>
+
+            {images.length > 1 && (
+              <div className="grid grid-cols-4 gap-3">
+                {images.map((src, idx) => (
+                  <button
+                    key={`${src}-${idx}`}
+                    type="button"
+                    onClick={() => setActiveImageIndex(idx)}
+                    className={`aspect-square bg-white rounded-xl p-2 border transition-all flex items-center justify-center ${
+                      activeImageIndex === idx
+                        ? 'border-2 border-[#1b5e20] shadow-xs'
+                        : 'border-[#e2e8e2] opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <img src={src} alt={`${product.name} view ${idx + 1}`} className="w-full h-full object-contain" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* 3 Clinical / Quality Highlight Cards */}
+            <div className="grid grid-cols-3 gap-3 bg-white p-4 rounded-xl border border-[#e2e8e2] shadow-xs">
+              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg">
+                <ShieldCheck className="w-5 h-5 text-[#1b5e20]" />
+                <span className="text-xs font-bold text-[#1b5e20]">Verified Origin</span>
+                <span className="text-[11px] text-[#4a554a]">Seoul Direct</span>
+              </div>
+              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg">
+                <Target className="w-5 h-5 text-[#388e3c]" />
+                <span className="text-xs font-bold text-[#388e3c]">{product.originTag}</span>
+                <span className="text-[11px] text-[#4a554a]">{product.packSummary}</span>
+              </div>
+              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg">
+                <Droplets className="w-5 h-5 text-[#1b5e20]" />
+                <span className="text-xs font-bold text-[#1b5e20]">Batch Tracked</span>
+                <span className="text-[11px] text-[#4a554a]">{product.lotCode}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Right Column: Commercial Overview & Purchase Flow */}
+          <div className="lg:col-span-6 flex flex-col gap-5">
+            <div className="bg-white p-6 md:p-8 rounded-2xl border border-[#e2e8e2] shadow-xs flex flex-col gap-4">
+              <div className="flex items-center justify-between gap-2">
+                <Link
+                  href={`/brand/${product.brandSlug}`}
+                  className="text-xs uppercase tracking-wider text-[#388e3c] font-extrabold hover:underline flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>{product.brand}</span>
+                </Link>
+                <span className="bg-[#f0f5ee] text-[#4a554a] text-[11px] font-bold px-2.5 py-1 rounded border border-[#e2e8e2]">
+                  SKU: {product.sku}
+                </span>
+              </div>
+
+              <h1 className="text-2xl md:text-3xl font-extrabold text-[#171c18] tracking-tight leading-tight">
+                {product.name}
+              </h1>
+
+              {/* Sample Ratings & Social Proof */}
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <div className="flex items-center gap-1 text-[#1b5e20]">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <Star key={star} className="w-4 h-4 fill-[#1b5e20]" />
+                  ))}
+                  <span className="font-extrabold text-[#171c18] ml-1">
+                    {product.rating.toFixed(1)} / 5.0
+                  </span>
+                </div>
+                <span className="text-[#717a6d]">•</span>
+                <a href="#reviews-section" className="text-[#388e3c] hover:underline font-semibold">
+                  {product.reviewCount} Sample Reviews
+                </a>
+                {product.soldCountLabel && (
+                  <>
+                    <span className="text-[#717a6d]">•</span>
+                    <span className="bg-[#e8f5e9] text-[#1b5e20] px-2.5 py-0.5 rounded-full font-bold flex items-center gap-1">
+                      <Flame className="w-3.5 h-3.5" />
+                      <span>{product.soldCountLabel}</span>
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {/* Price & Discount */}
+              <div className="flex flex-wrap items-baseline gap-3 py-1 tabular-nums">
+                <span className="text-3xl md:text-4xl font-extrabold text-[#1b5e20]">
+                  {formatLkr(currentPrice)}
+                </span>
+                {currentOriginal && (
+                  <span className="text-lg text-[#717a6d] line-through">
+                    {formatLkr(currentOriginal)}
+                  </span>
+                )}
+                {discountPct && (
+                  <span className="bg-[#e8f5e9] text-[#1b5e20] text-xs px-2.5 py-1 rounded font-bold uppercase tracking-wider">
+                    -{discountPct}% OFF
+                  </span>
+                )}
+                <span className="text-[11px] font-medium text-[#4a554a]">
+                  (Sample Stitch Catalog Price)
+                </span>
+              </div>
+
+              {/* Dispatch Badge */}
+              <div className="flex items-center gap-2 bg-[#f0f5ee] px-4 py-2.5 rounded-lg text-[#1b5e20] border border-[#e2e8e2]">
+                <Truck className="w-4 h-4 shrink-0" />
+                <span className="text-xs font-bold">
+                  {activeVariant && activeVariant.stockQuantity > 0
+                    ? `In Stock (${activeVariant.stockQuantity} available) — Ships within 24–48 Hours across Sri Lanka`
+                    : 'Currently Out of Stock'}
+                </span>
+              </div>
+
+              <p className="text-sm text-[#4a554a] leading-relaxed">{product.description}</p>
+
+              {/* Variant Selector */}
+              {product.variants.length > 0 && (
+                <div className="pt-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#171c18] block mb-2">
+                    Select Size / Pack:
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {product.variants.map((v) => {
+                      const active = v.id === activeVariant?.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setSelectedVariantId(v.id)}
+                          className={`p-3 rounded-xl text-left border transition-all ${
+                            active
+                              ? 'bg-[#f0f5ee] border-2 border-[#1b5e20] shadow-xs'
+                              : 'bg-[#f5f7f5] border-[#e2e8e2] hover:border-[#388e3c]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <span
+                              className={`text-xs font-bold ${
+                                active ? 'text-[#1b5e20]' : 'text-[#171c18]'
+                              }`}
+                            >
+                              {v.label}
+                            </span>
+                            {active ? (
+                              <CheckCircle2 className="w-4 h-4 text-[#1b5e20]" />
+                            ) : v.badgeText ? (
+                              <span className="text-[10px] font-bold bg-white px-1.5 py-0.5 rounded border border-[#e2e8e2]">
+                                {v.badgeText}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-xs font-semibold text-[#4a554a] tabular-nums">
+                            {formatLkr(v.priceLkr)} ({v.stockQuantity} in stock)
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Quantity & Action CTAs */}
+              <div className="flex flex-col gap-3 pt-2">
+                <div className="flex items-center gap-3">
+                  <div className="flex items-center bg-[#f0f5ee] border border-[#e2e8e2] rounded-lg p-1">
+                    <button
+                      type="button"
+                      aria-label="Decrease quantity"
+                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                      className="w-9 h-9 flex items-center justify-center rounded text-[#171c18] hover:bg-white transition-colors"
+                    >
+                      <Minus className="w-4 h-4" />
+                    </button>
+                    <span className="w-10 text-center text-sm font-bold tabular-nums">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase quantity"
+                      onClick={() =>
+                        setQuantity((q) =>
+                          Math.min(activeVariant?.stockQuantity || 50, q + 1)
+                        )
+                      }
+                      className="w-9 h-9 flex items-center justify-center rounded text-[#171c18] hover:bg-white transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleAddSingle}
+                    className="flex-1 h-12 bg-[#388e3c] hover:bg-[#1b5e20] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors"
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    <span>Add to Cart</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Toggle wishlist"
+                    onClick={() => toggleWishlist(product.id)}
+                    className={`w-12 h-12 rounded-lg border flex items-center justify-center transition-colors ${
+                      wishlisted
+                        ? 'bg-[#e8f5e9] border-[#1b5e20] text-[#1b5e20]'
+                        : 'bg-[#f5f7f5] border-[#e2e8e2] text-[#4a554a] hover:text-[#1b5e20]'
+                    }`}
+                  >
+                    <Heart className={`w-5 h-5 ${wishlisted ? 'fill-[#1b5e20]' : ''}`} />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleBuyNow}
+                  className="w-full h-12 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>Buy Now with Express Checkout</span>
+                </button>
+              </div>
+
+              {/* Hanguk Eco Trade Assurance Guarantee */}
+              <div className="bg-[#f0f5ee] rounded-xl p-4 border border-[#e2e8e2] space-y-2.5 mt-1">
+                <div className="flex items-center gap-2 text-[#1b5e20] font-bold text-xs uppercase tracking-wider">
+                  <BadgeCheck className="w-4 h-4" />
+                  <span>Hanguk Eco Trade Assurance Guarantee</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-[#4a554a]">
+                  <div className="flex items-center gap-1.5">
+                    <Truck className="w-4 h-4 text-[#388e3c] shrink-0" />
+                    <span>Islandwide Courier Dispatch</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-[#388e3c] shrink-0" />
+                    <span>Cash on Delivery (COD) Available</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-[#388e3c] shrink-0" />
+                    <span>Direct Import ({COMPANY_INFO.registrationNo})</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <RefreshCw className="w-4 h-4 text-[#388e3c] shrink-0" />
+                    <span>7-Day Unopened Returns (Policy Placeholder)</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Frequently Bought Together Duo */}
+      {companionProduct && (
+        <section className="w-full bg-[#f0f5ee] border-y border-[#e2e8e2] py-10">
+          <div className="max-w-[1440px] mx-auto px-4 md:px-8">
+            <div className="bg-white p-6 md:p-8 rounded-2xl border border-[#e2e8e2] shadow-sm flex flex-col gap-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11px] uppercase tracking-wider text-[#388e3c] font-bold">
+                    Smart Korean Routine Duo
+                  </span>
+                  <h2 className="text-xl md:text-2xl font-extrabold text-[#171c18]">
+                    Frequently Bought Together
+                  </h2>
+                </div>
+                <span className="bg-[#e8f5e9] text-[#1b5e20] text-xs px-3 py-1 rounded-full font-bold self-start">
+                  Curated Pairing
+                </span>
+              </div>
+
+              <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
+                <div className="flex flex-col sm:flex-row items-center gap-4 flex-1 w-full">
+                  <div className="flex items-center gap-3 p-3 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2] w-full sm:w-auto flex-1">
+                    <div className="w-16 h-16 bg-white rounded-lg p-1 flex items-center justify-center shrink-0">
+                      {product.image ? (
+                        <img
+                          src={product.image}
+                          alt={product.name}
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <Sparkles className="w-6 h-6 text-[#1b5e20]" />
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase font-bold text-[#717a6d]">
+                        This Item
+                      </span>
+                      <div className="text-sm font-bold text-[#171c18] line-clamp-1">
+                        {product.name}
+                      </div>
+                      <div className="text-xs font-extrabold text-[#1b5e20] tabular-nums">
+                        {formatLkr(currentPrice)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="w-8 h-8 rounded-full bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center shrink-0">
+                    <Plus className="w-4 h-4" />
+                  </div>
+
+                  <Link
+                    href={`/product/${companionProduct.slug}`}
+                    className="flex items-center gap-3 p-3 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2] hover:border-[#1b5e20] w-full sm:w-auto flex-1 transition-colors"
+                  >
+                    <div className="w-16 h-16 bg-white rounded-lg p-1 flex items-center justify-center shrink-0">
+                      {companionProduct.image ? (
+                        <img
+                          src={companionProduct.image}
+                          alt={companionProduct.name}
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <Sparkles className="w-6 h-6 text-[#1b5e20]" />
+                      )}
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase font-bold text-[#388e3c]">
+                        Recommended Companion
+                      </span>
+                      <div className="text-sm font-bold text-[#171c18] line-clamp-1">
+                        {companionProduct.name}
+                      </div>
+                      <div className="text-xs font-extrabold text-[#1b5e20] tabular-nums">
+                        {formatLkr(companionProduct.priceLkr)}
+                      </div>
+                    </div>
+                  </Link>
+                </div>
+
+                <div className="flex flex-col sm:flex-row lg:flex-col items-center lg:items-end justify-between w-full lg:w-72 p-4 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] gap-3">
+                  <div className="text-left lg:text-right">
+                    <div className="text-xs text-[#4a554a]">Combined Duo Total:</div>
+                    <div className="text-2xl font-extrabold text-[#1b5e20] tabular-nums">
+                      {formatLkr(currentPrice + companionProduct.priceLkr)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddBundle}
+                    className="w-full h-11 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>Add Both to Cart</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Detailed Clinical & Product Information Tabs */}
+      <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-12">
+        <div className="bg-white rounded-2xl border border-[#e2e8e2] shadow-xs overflow-hidden">
+          <div className="flex flex-wrap bg-[#f0f5ee] px-4 pt-2 gap-1 border-b border-[#e2e8e2]">
+            {(
+              [
+                { id: 'details', label: 'Product Details & Benefits' },
+                { id: 'usage', label: 'How to Use' },
+                { id: 'ingredients', label: 'Key Ingredients & Science' },
+                { id: 'shipping', label: 'Import Integrity & Shipping' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-5 py-3.5 text-xs uppercase tracking-wider font-bold rounded-t-lg transition-all ${
+                  activeTab === tab.id
+                    ? 'bg-white text-[#1b5e20] shadow-xs'
+                    : 'text-[#4a554a] hover:text-[#171c18]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="p-6 md:p-10">
+            {activeTab === 'details' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+                <div className="space-y-4">
+                  <span className="text-xs uppercase tracking-wider text-[#388e3c] font-bold">
+                    Authentic Korean Specification
+                  </span>
+                  <h3 className="text-2xl font-extrabold text-[#171c18]">{product.name}</h3>
+                  <p className="text-sm text-[#4a554a] leading-relaxed">{product.description}</p>
+                  <div className="space-y-2.5 text-sm text-[#171c18]">
+                    {product.benefits.map((benefit, idx) => (
+                      <div key={idx} className="flex items-start gap-2.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#388e3c] shrink-0 mt-1" />
+                        <span>{benefit}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="bg-[#f0f5ee] rounded-xl p-6 border border-[#e2e8e2] space-y-4">
+                  <h4 className="text-base font-bold text-[#171c18]">
+                    {product.clinicalMetrics
+                      ? 'Sample Study / Spec Highlights'
+                      : 'Quality & Packaging Highlights'}
+                  </h4>
+                  {product.clinicalMetrics ? (
+                    <div className="space-y-4">
+                      {product.clinicalMetrics.map((metric) => (
+                        <div key={metric.label}>
+                          <div className="flex justify-between text-xs font-semibold mb-1">
+                            <span>{metric.label}</span>
+                            <span className="font-bold text-[#1b5e20] tabular-nums">
+                              {metric.value}
+                            </span>
+                          </div>
+                          <div className="w-full bg-[#dfe4dd] h-2.5 rounded-full overflow-hidden">
+                            <div
+                              className="bg-[#388e3c] h-full rounded-full"
+                              style={{ width: `${metric.percent}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                      {product.clinicalNote && (
+                        <p className="text-xs text-[#4a554a] italic pt-1">{product.clinicalNote}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2 text-xs text-[#4a554a] leading-relaxed">
+                      <p>• Direct Seoul export lot verification ({product.lotCode}).</p>
+                      <p>• Stored in temperature-shielded Colombo fulfillment warehouse.</p>
+                      <p>• Packed in recyclable protective cartons for Sri Lanka courier transit.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'usage' && (
+              <div className="space-y-5">
+                <h3 className="text-xl font-bold text-[#171c18]">Recommended Usage Steps</h3>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {product.usageSteps.map((step) => (
+                    <div
+                      key={step.step}
+                      className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
+                    >
+                      <span className="w-8 h-8 rounded-full bg-[#1b5e20] text-white flex items-center justify-center text-sm font-bold">
+                        {step.step}
+                      </span>
+                      <h4 className="text-sm font-bold text-[#171c18]">{step.title}</h4>
+                      <p className="text-xs text-[#4a554a] leading-relaxed">{step.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'ingredients' && (
+              <div className="space-y-5">
+                <h3 className="text-xl font-bold text-[#171c18]">Key Ingredients & Formulation</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {product.keyIngredients.map((ing) => (
+                    <div
+                      key={ing.name}
+                      className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
+                    >
+                      <div className="flex items-center gap-2 text-[#1b5e20] font-bold text-sm">
+                        <FlaskConical className="w-4 h-4" />
+                        <span>{ing.name}</span>
+                      </div>
+                      <p className="text-xs text-[#4a554a] leading-relaxed">{ing.role}</p>
+                    </div>
+                  ))}
+                </div>
+                {product.inciFormula && (
+                  <div className="p-4 bg-[#f5f7f5] rounded-lg border border-[#e2e8e2] text-xs text-[#4a554a]">
+                    <strong className="text-[#171c18]">Sample INCI List: </strong>
+                    {product.inciFormula}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'shipping' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-xs text-[#4a554a] leading-relaxed">
+                <div className="space-y-2">
+                  <h4 className="text-sm font-bold text-[#171c18] uppercase">
+                    Islandwide Sri Lanka Delivery
+                  </h4>
+                  <p>• Colombo & Suburbs: 1 – 2 business days via prompt express courier.</p>
+                  <p>• Outstation / All 25 Districts: 2 – 4 business days.</p>
+                  <p>• Free shipping applies automatically to orders over Rs. 15,000.</p>
+                </div>
+                <div className="space-y-2">
+                  <h4 className="text-sm font-bold text-[#171c18] uppercase">
+                    100% Genuine Direct Import Guarantee
+                  </h4>
+                  <p>
+                    Imported directly from Seoul, South Korea under trading compliance by{' '}
+                    {COMPANY_INFO.legalEntity} ({COMPANY_INFO.registrationNo}). Every product
+                    includes factory seals and batch identifiers.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Related Products */}
+      <section className="max-w-[1440px] mx-auto px-4 md:px-8 pb-12">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <span className="text-xs uppercase tracking-wider text-[#388e3c] font-bold">
+              Curated Korean Selection
+            </span>
+            <h2 className="text-2xl font-extrabold text-[#171c18]">You May Also Like</h2>
+          </div>
+          <Link
+            href={`/category/${product.mainCategory}`}
+            className="text-xs font-bold text-[#1b5e20] hover:underline uppercase"
+          >
+            View Category →
+          </Link>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {relatedProducts.map((rel) => (
+            <ProductCard key={rel.id} product={rel} />
+          ))}
+        </div>
+      </section>
+
+      {/* Recently Viewed */}
+      {recentlyViewedProducts.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4 md:px-8 pb-12">
+          <div className="mb-5">
+            <span className="text-xs uppercase tracking-wider text-[#388e3c] font-bold">
+              Your Browsing History
+            </span>
+            <h2 className="text-xl font-extrabold text-[#171c18]">Recently Viewed</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {recentlyViewedProducts.map((item) => (
+              <ProductCard key={item.id} product={item} variant="compact" />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Sample Customer Reviews Section */}
+      <section className="max-w-[1440px] mx-auto px-4 md:px-8 pb-16" id="reviews-section">
+        <div className="bg-white rounded-2xl border border-[#e2e8e2] p-6 md:p-8 shadow-xs space-y-6">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="flex items-center gap-6">
+              <div className="flex flex-col items-center">
+                <span className="text-4xl font-extrabold text-[#1b5e20] tabular-nums">
+                  {product.rating.toFixed(1)}
+                </span>
+                <div className="flex items-center text-[#1b5e20] mt-1">
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <Star key={s} className="w-4 h-4 fill-[#1b5e20]" />
+                  ))}
+                </div>
+                <span className="text-xs text-[#4a554a] mt-1">
+                  {product.reviewCount} sample ratings
+                </span>
+              </div>
+              <div className="text-xs text-[#4a554a] max-w-md">
+                <span className="inline-block bg-[#e8f5e9] text-[#1b5e20] font-bold px-2.5 py-0.5 rounded mb-1">
+                  Sample Reviews Reference
+                </span>
+                <p>
+                  Ratings and customer reviews below come from the Stitch design reference as sample
+                  catalog data until live verified buyer reviews are connected.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {product.sampleReviews.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {product.sampleReviews.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="bg-[#f0f5ee] p-5 rounded-xl border border-[#e2e8e2] space-y-2"
+                >
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-[#171c18]">{rev.author}</span>
+                        <span className="bg-[#94f990]/50 text-[#002204] text-[10px] px-2 py-0.5 rounded font-bold">
+                          Sample Entry
+                        </span>
+                      </div>
+                      <span className="text-xs text-[#4a554a]">{rev.location}</span>
+                    </div>
+                    <div className="flex text-[#1b5e20]">
+                      {Array.from({ length: rev.rating }).map((_, idx) => (
+                        <Star key={idx} className="w-3.5 h-3.5 fill-[#1b5e20]" />
+                      ))}
+                    </div>
+                  </div>
+                  <h4 className="text-sm font-bold text-[#171c18]">{rev.title}</h4>
+                  <p className="text-xs text-[#4a554a] leading-relaxed">{rev.comment}</p>
+                  <div className="text-[11px] font-semibold text-[#717a6d]">
+                    Variant: {rev.purchasedVariant}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Lightbox Zoom Modal */}
+      {zoomOpen && images.length > 0 && (
+        <div className="fixed inset-0 z-[85] bg-black/75 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close zoom"
+            onClick={() => setZoomOpen(false)}
+            className="absolute top-6 right-6 w-10 h-10 rounded-full bg-white text-[#171c18] flex items-center justify-center"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div className="bg-white rounded-2xl p-6 max-w-2xl w-full aspect-square flex items-center justify-center">
+            <img
+              src={images[activeImageIndex] || images[0]}
+              alt={product.name}
+              className="max-h-full max-w-full object-contain"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
