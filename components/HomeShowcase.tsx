@@ -183,40 +183,48 @@ export function HomeShowcase() {
       {/* ========================================================
           HERO CAMPAIGN: EDITORIAL 3-SLIDE INTERACTIVE SHOWCASE
          ======================================================== */}
-      <section className="bg-gradient-to-b from-white via-[#e8f5e9]/35 to-[#f5f7f5] border-b border-[#e2e8e2] py-8 lg:py-12">
-        <div className="max-w-[1440px] mx-auto px-4 md:px-8">
-          {/* Interactive Pillar Tabs */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 max-w-2xl mb-8 bg-white p-1 rounded-xl border border-[#e2e8e2] shadow-xs text-xs font-bold gap-1">
-            {HERO_SLIDES.map((slide, idx) => {
-              const active = idx === activeSlideIndex;
-              return (
-                <button
-                  key={slide.id}
-                  type="button"
-                  onClick={() => setActiveSlideIndex(idx)}
-                  className={`py-2.5 px-3 rounded-lg text-center flex items-center justify-center gap-2 transition-all ${
-                    active
-                      ? 'bg-[#1b5e20] text-white shadow-xs'
-                      : 'text-[#4a554a] hover:text-[#1b5e20] hover:bg-[#e8f5e9]/50'
-                  }`}
-                >
-                  {active && <span className="w-1.5 h-1.5 rounded-full bg-[#4caf50]" />}
-                  <span>{slide.tabLabel}</span>
-                </button>
-              );
-            })}
+      <section className="bg-gradient-to-b from-white via-[#e8f5e9]/35 to-[#f5f7f5] border-b border-[#e2e8e2]">
+        {/* Compact Pillar Category Selector Bar directly below main navigation */}
+        <div className="border-b border-[#e2e8e2]/80 bg-white/80">
+          <div className="max-w-[1440px] mx-auto px-4 md:px-8 py-2 flex items-center justify-between gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 w-full sm:w-auto sm:min-w-[540px] bg-[#f5f7f5] p-1 rounded-lg border border-[#e2e8e2] text-xs font-bold gap-1">
+              {HERO_SLIDES.map((slide, idx) => {
+                const active = idx === activeSlideIndex;
+                return (
+                  <button
+                    key={slide.id}
+                    type="button"
+                    onClick={() => setActiveSlideIndex(idx)}
+                    className={`py-1.5 px-3 rounded-md text-center flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
+                      active
+                        ? 'bg-[#1b5e20] text-white shadow-xs'
+                        : 'text-[#4a554a] hover:text-[#1b5e20] hover:bg-[#e8f5e9]/60'
+                    }`}
+                  >
+                    {active && <span className="w-1.5 h-1.5 rounded-full bg-[#4caf50] shrink-0" />}
+                    <span>{slide.tabLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#388e3c]">
+              <BadgeCheck className="w-3.5 h-3.5" />
+              Direct Incheon Air Freight • Authentic Korean Imports
+            </span>
           </div>
+        </div>
 
-          {/* Hero Content Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        {/* Hero Content Grid */}
+        <div className="max-w-[1440px] mx-auto px-4 md:px-8 pt-4 pb-7 lg:pt-5 lg:pb-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-start">
             <motion.div
               key={currentSlide.id}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25 }}
-              className="lg:col-span-6 flex flex-col justify-center"
+              className="lg:col-span-6 flex flex-col justify-start"
             >
-              <div className="inline-flex flex-wrap items-center gap-2 bg-white px-3 py-1.5 rounded-full border border-[#e2e8e2] w-fit mb-4 shadow-xs">
+              <div className="inline-flex flex-wrap items-center gap-2 bg-white px-3 py-1 rounded-full border border-[#e2e8e2] w-fit mb-3 shadow-xs">
                 <BadgeCheck className="w-4 h-4 text-[#388e3c]" />
                 <span className="text-xs uppercase font-extrabold tracking-wider text-[#1b5e20]">
                   {currentSlide.badge}
@@ -227,7 +235,7 @@ export function HomeShowcase() {
                 </span>
               </div>
 
-              <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold tracking-tight text-[#171c18] leading-[1.08] mb-4">
+              <h1 className="text-4xl md:text-5xl lg:text-[54px] font-extrabold tracking-tight text-[#171c18] leading-[1.06] mb-3">
                 {currentSlide.headlineLine1}
                 <br />
                 <span className="text-[#1b5e20] underline decoration-[#4caf50] decoration-4 underline-offset-8">
@@ -235,41 +243,41 @@ export function HomeShowcase() {
                 </span>
               </h1>
 
-              <p className="text-base md:text-lg text-[#4a554a] max-w-xl mb-8 leading-relaxed">
+              <p className="text-sm md:text-base text-[#4a554a] max-w-xl mb-5 leading-relaxed">
                 {currentSlide.copy}
               </p>
 
-              <div className="flex flex-wrap items-center gap-4 mb-8">
+              <div className="flex flex-wrap items-center gap-3.5 mb-5">
                 <Link
                   href={currentSlide.ctaHref}
-                  className="inline-flex items-center justify-center h-13 px-7 bg-[#4caf50] hover:bg-[#388e3c] text-white font-bold text-sm rounded-lg shadow-md hover:shadow-lg transition-all gap-2 tracking-wide uppercase"
+                  className="inline-flex items-center justify-center h-11 md:h-12 px-6 bg-[#4caf50] hover:bg-[#388e3c] text-white font-bold text-xs md:text-sm rounded-lg shadow-md hover:shadow-lg transition-all gap-2 tracking-wide uppercase"
                 >
                   <span>{currentSlide.ctaLabel}</span>
                   <ArrowRight className="w-4 h-4" />
                 </Link>
                 <Link
                   href={currentSlide.secondaryHref}
-                  className="inline-flex items-center justify-center h-13 px-6 bg-white hover:bg-[#e8f5e9]/60 text-[#1b5e20] border-2 border-[#1b5e20] font-bold text-sm rounded-lg transition-all tracking-wide uppercase"
+                  className="inline-flex items-center justify-center h-11 md:h-12 px-5 bg-white hover:bg-[#e8f5e9]/60 text-[#1b5e20] border-2 border-[#1b5e20] font-bold text-xs md:text-sm rounded-lg transition-all tracking-wide uppercase"
                 >
                   EXPLORE COLLECTIONS
                 </Link>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 pt-6 border-t border-[#e2e8e2]">
+              <div className="grid grid-cols-3 gap-4 pt-4 border-t border-[#e2e8e2]">
                 <div>
-                  <div className="text-xl md:text-2xl font-extrabold text-[#1b5e20]">100%</div>
+                  <div className="text-lg md:text-2xl font-extrabold text-[#1b5e20]">100%</div>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#4a554a]">
                     Korean Authenticity
                   </div>
                 </div>
                 <div>
-                  <div className="text-xl md:text-2xl font-extrabold text-[#1b5e20]">Direct</div>
+                  <div className="text-lg md:text-2xl font-extrabold text-[#1b5e20]">Direct</div>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#4a554a]">
                     Incheon Air Freight
                   </div>
                 </div>
                 <div>
-                  <div className="text-xl md:text-2xl font-extrabold text-[#1b5e20] tabular-nums">
+                  <div className="text-lg md:text-2xl font-extrabold text-[#1b5e20] tabular-nums">
                     Rs. 15,000+
                   </div>
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#4a554a]">
@@ -281,16 +289,16 @@ export function HomeShowcase() {
 
             {/* Right Showcase: 2x2 Real Korean Product Collage */}
             <div className="lg:col-span-6 relative">
-              <div className="relative bg-white rounded-2xl p-5 md:p-6 border border-[#e2e8e2] shadow-md overflow-hidden">
+              <div className="relative bg-white rounded-2xl p-4 md:p-5 border border-[#e2e8e2] shadow-md overflow-hidden">
                 <div className="absolute -top-12 -right-12 w-64 h-64 bg-[#e8f5e9] rounded-full blur-3xl opacity-80 pointer-events-none" />
-                <div className="grid grid-cols-2 gap-4 relative z-10">
+                <div className="grid grid-cols-2 gap-3 relative z-10">
                   {heroProducts.map((item, index) => {
                     if (!item) return null;
                     return (
                       <Link
                         key={item.id}
                         href={`/product/${item.slug}`}
-                        className="bg-[#f5f7f5] rounded-xl p-4 border border-[#e2e8e2] flex flex-col justify-between group hover:border-[#388e3c] transition-all shadow-xs"
+                        className="bg-[#f5f7f5] rounded-xl p-3 border border-[#e2e8e2] flex flex-col justify-between group hover:border-[#388e3c] transition-all shadow-xs"
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span
@@ -308,7 +316,7 @@ export function HomeShowcase() {
                             {item.brand}
                           </span>
                         </div>
-                        <div className="h-36 sm:h-40 w-full flex items-center justify-center my-2 p-2">
+                        <div className="h-28 sm:h-32 w-full flex items-center justify-center my-1.5 p-1.5">
                           <img
                             src={item.image}
                             alt={item.name}
@@ -319,7 +327,7 @@ export function HomeShowcase() {
                           <h4 className="font-bold text-xs text-[#171c18] line-clamp-1">
                             {item.name}
                           </h4>
-                          <div className="text-sm font-extrabold text-[#1b5e20] mt-1 tabular-nums">
+                          <div className="text-sm font-extrabold text-[#1b5e20] mt-0.5 tabular-nums">
                             {formatLkr(item.priceLkr)}
                           </div>
                         </div>
@@ -327,7 +335,7 @@ export function HomeShowcase() {
                     );
                   })}
                 </div>
-                <div className="mt-4 pt-3 border-t border-[#e2e8e2] flex flex-wrap items-center justify-between gap-2 text-xs text-[#4a554a]">
+                <div className="mt-3 pt-2.5 border-t border-[#e2e8e2] flex flex-wrap items-center justify-between gap-2 text-xs text-[#4a554a]">
                   <span className="font-hangul font-bold text-[#1b5e20]">
                     한국 정품 수입원 직송 • Direct from Korea
                   </span>
