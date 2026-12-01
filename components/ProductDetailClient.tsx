@@ -671,7 +671,6 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   </h4>
                   <p>• Colombo & Suburbs: 1 – 2 business days via prompt express courier.</p>
                   <p>• Outstation / All 25 Districts: 2 – 4 business days.</p>
-                  <p>• Free shipping applies automatically to orders over Rs. 15,000.</p>
                 </div>
                 <div className="space-y-2">
                   <h4 className="text-sm font-bold text-[#171c18] uppercase">

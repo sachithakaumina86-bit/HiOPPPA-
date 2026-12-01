@@ -21,7 +21,6 @@ import {
 import {
   BRANDS,
   CATEGORIES,
-  formatLkr,
   PRODUCTS,
 } from '@/lib/catalog';
 import { MainCategorySlug, Product } from '@/lib/types';
@@ -586,7 +585,7 @@ export function CatalogBrowser({
               <div className="max-w-xl">
                 <div className="inline-flex items-center gap-1.5 bg-[#388e3c]/60 text-[#94f990] text-[11px] font-bold px-3 py-1 rounded uppercase mb-2">
                   <Truck className="w-3.5 h-3.5" />
-                  <span>Complimentary Sri Lanka Delivery</span>
+                  <span>Direct Seoul-Colombo Air Freight</span>
                 </div>
                 <h2 className="text-xl md:text-2xl font-extrabold leading-tight">
                   Direct Air Freight Restocks Every Tuesday
@@ -603,9 +602,6 @@ export function CatalogBrowser({
                     <span>Order Concierge</span>
                     <ArrowRight className="w-4 h-4" />
                   </Link>
-                  <span className="text-xs text-white/80">
-                    Over {formatLkr(15000)} Ships Free Islandwide
-                  </span>
                 </div>
               </div>
               <div className="w-28 h-28 rounded-full border border-dashed border-[#94f990]/40 flex items-center justify-center shrink-0">

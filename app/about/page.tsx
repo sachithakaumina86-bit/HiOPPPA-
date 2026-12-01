@@ -671,7 +671,7 @@ export default function AboutPage() {
                     </p>
                   </div>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs sm:text-sm">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
                   <div className="bg-[#f0f5ee] p-4 rounded-lg">
                     <span className="text-[10px] text-[#00450d] uppercase font-bold block mb-1">
                       Western Province
@@ -681,7 +681,7 @@ export default function AboutPage() {
                     </span>
                     <p className="text-[#41493e] text-xs">
                       Colombo, Gampaha, and Kalutara districts. Configurable placeholder flat fee Rs.
-                      450 below threshold.
+                      450.
                     </p>
                   </div>
                   <div className="bg-[#f0f5ee] p-4 rounded-lg">
@@ -694,17 +694,6 @@ export default function AboutPage() {
                     <p className="text-[#41493e] text-xs">
                       All remaining 22 Sri Lankan districts via domestic courier partners (Rs. 600
                       placeholder fee).
-                    </p>
-                  </div>
-                  <div className="bg-[#f0f5ee] p-4 rounded-lg">
-                    <span className="text-[10px] text-[#41493e] uppercase font-bold block mb-1">
-                      Complimentary Threshold
-                    </span>
-                    <span className="text-lg font-extrabold text-[#00450d] block mb-1">
-                      Orders &gt; Rs. 15,000
-                    </span>
-                    <p className="text-[#41493e] text-xs">
-                      Free tracked islandwide courier delivery automatically calculated at checkout.
                     </p>
                   </div>
                 </div>

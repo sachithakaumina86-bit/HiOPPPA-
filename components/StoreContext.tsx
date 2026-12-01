@@ -4,7 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { CheckCircle2, Info, X } from 'lucide-react';
 import { auth, googleProvider, testConnection } from '@/lib/firebase';
-import { getProductById, PRODUCTS, SHIPPING_CONFIG } from '@/lib/catalog';
+import { getProductById, PRODUCTS } from '@/lib/catalog';
 import {
   clearCustomerCart,
   ensureCustomerProfile,
@@ -51,8 +51,6 @@ interface StoreContextValue {
   hydratedCart: HydratedCartLine[];
   cartCount: number;
   cartSubtotal: number;
-  freeShippingProgress: number;
-  amountToFreeShipping: number;
   addToCart: (productId: string, variantId?: string, quantity?: number, openDrawer?: boolean) => Promise<void>;
   updateCartQuantity: (itemId: string, quantity: number) => Promise<void>;
   removeFromCart: (itemId: string) => Promise<void>;
@@ -207,16 +205,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [hydratedCart]
   );
 
-  const amountToFreeShipping = Math.max(
-    0,
-    SHIPPING_CONFIG.freeShippingThresholdLkr - cartSubtotal
-  );
-
-  const freeShippingProgress = Math.min(
-    100,
-    Math.round((cartSubtotal / SHIPPING_CONFIG.freeShippingThresholdLkr) * 100)
-  );
-
   const addToCart = useCallback(
     async (productId: string, variantId?: string, quantity = 1, openDrawer = true) => {
       const product = getProductById(productId);
@@ -368,8 +356,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         hydratedCart,
         cartCount,
         cartSubtotal,
-        freeShippingProgress,
-        amountToFreeShipping,
         addToCart,
         updateCartQuantity,
         removeFromCart,

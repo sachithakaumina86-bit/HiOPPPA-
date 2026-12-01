@@ -12,13 +12,11 @@ import {
   ShoppingBag,
   Sparkles,
   Trash2,
-  Truck,
 } from 'lucide-react';
 import {
   calculateShippingLkr,
   formatLkr,
   PRODUCTS,
-  SHIPPING_CONFIG,
   SRI_LANKA_DISTRICTS,
 } from '@/lib/catalog';
 import { ProductCard } from '@/components/ProductCard';
@@ -29,8 +27,6 @@ export default function CartPage() {
     hydratedCart,
     cartCount,
     cartSubtotal,
-    amountToFreeShipping,
-    freeShippingProgress,
     updateCartQuantity,
     removeFromCart,
     emptyCart,
@@ -97,8 +93,7 @@ export default function CartPage() {
             </h2>
             <p className="text-sm text-[#4a554a] max-w-md mx-auto mb-6 leading-relaxed">
               Explore clinical Korean skincare from Medicube, authentic Nongshim &amp; Hotdak ramyun,
-              and curated Seoul lifestyle picks. Free islandwide delivery applies above{' '}
-              {formatLkr(SHIPPING_CONFIG.freeShippingThresholdLkr)}.
+              and curated Seoul lifestyle picks.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Link
@@ -120,27 +115,6 @@ export default function CartPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Cart Items Table / List */}
             <div className="lg:col-span-8 space-y-4">
-              {/* Free shipping threshold bar */}
-              <div className="bg-white border border-[#e2e8e2] rounded-xl p-4 shadow-xs">
-                <div className="flex items-center justify-between text-xs font-semibold text-[#171c18] mb-2">
-                  <span className="flex items-center gap-2">
-                    <Truck className="w-4 h-4 text-[#1b5e20]" />
-                    {amountToFreeShipping === 0
-                      ? 'Complimentary Islandwide Delivery Unlocked!'
-                      : `Add ${formatLkr(amountToFreeShipping)} more for Free Islandwide Delivery`}
-                  </span>
-                  <span className="tabular-nums text-[#388e3c] font-bold">
-                    {freeShippingProgress}%
-                  </span>
-                </div>
-                <div className="w-full h-2 bg-[#f0f5ee] rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-[#1b5e20] transition-all duration-300"
-                    style={{ width: `${freeShippingProgress}%` }}
-                  />
-                </div>
-              </div>
-
               {/* Lines */}
               <div className="bg-white border border-[#e2e8e2] rounded-2xl divide-y divide-[#e2e8e2] shadow-xs overflow-hidden">
                 {hydratedCart.map((line) => (
@@ -274,7 +248,7 @@ export default function CartPage() {
                 </select>
                 <p className="text-[11px] text-[#717a6d] mt-1.5">
                   Configurable domestic placeholder rates: Western Province Rs. 450, Outstation Rs.
-                  600, Free over Rs. 15,000.
+                  600.
                 </p>
               </div>
 

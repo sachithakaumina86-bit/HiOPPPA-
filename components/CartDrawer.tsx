@@ -2,8 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { ArrowRight, Minus, Plus, ShoppingBag, Sparkles, Trash2, Truck, X } from 'lucide-react';
-import { formatLkr, SHIPPING_CONFIG } from '@/lib/catalog';
+import { ArrowRight, Minus, Plus, ShoppingBag, Sparkles, Trash2, X } from 'lucide-react';
+import { formatLkr } from '@/lib/catalog';
 import { useStore } from './StoreContext';
 
 export function CartDrawer() {
@@ -13,8 +13,6 @@ export function CartDrawer() {
     hydratedCart,
     cartCount,
     cartSubtotal,
-    amountToFreeShipping,
-    freeShippingProgress,
     updateCartQuantity,
     removeFromCart,
   } = useStore();
@@ -52,27 +50,6 @@ export function CartDrawer() {
           >
             <X className="w-5 h-5" />
           </button>
-        </div>
-
-        {/* Free Shipping Bar */}
-        <div className="px-6 py-3 bg-[#f0f5ee] border-b border-[#e2e8e2]">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#1b5e20] mb-1.5">
-            <Truck className="w-4 h-4 text-[#388e3c] shrink-0" />
-            {amountToFreeShipping > 0 ? (
-              <span>
-                Add <strong className="tabular-nums">{formatLkr(amountToFreeShipping)}</strong> more
-                for Free Islandwide Delivery (Over {formatLkr(SHIPPING_CONFIG.freeShippingThresholdLkr)})
-              </span>
-            ) : (
-              <span>Complimentary Islandwide Delivery unlocked!</span>
-            )}
-          </div>
-          <div className="w-full h-1.5 bg-[#dfe4dd] rounded-full overflow-hidden">
-            <div
-              className="h-full bg-[#388e3c] rounded-full transition-all duration-300"
-              style={{ width: `${freeShippingProgress}%` }}
-            />
-          </div>
         </div>
 
         {/* Items */}

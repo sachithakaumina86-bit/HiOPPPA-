@@ -143,7 +143,6 @@ export const BANK_TRANSFER_PLACEHOLDER = {
 };
 
 export const SHIPPING_CONFIG = {
-  freeShippingThresholdLkr: 15000,
   standardDeliveryFeeLkr: 450, // Configurable placeholder standard domestic courier rate
   outstationDeliveryFeeLkr: 600,
   westernDistricts: ['Colombo', 'Gampaha', 'Kalutara'],
@@ -178,7 +177,7 @@ export const SRI_LANKA_DISTRICTS: string[] = [
 ];
 
 export function calculateShippingLkr(subtotalLkr: number, district: string): number {
-  if (subtotalLkr <= 0 || subtotalLkr >= SHIPPING_CONFIG.freeShippingThresholdLkr) {
+  if (subtotalLkr <= 0) {
     return 0;
   }
   return SHIPPING_CONFIG.westernDistricts.includes(district)
