@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { motion } from 'motion/react';
 import {
@@ -86,6 +86,17 @@ export function HomeShowcase() {
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterBusy, setNewsletterBusy] = useState(false);
   const [countdown, setCountdown] = useState({ hours: 18, mins: 45, secs: 22 });
+  const [isHeroVideoReady, setIsHeroVideoReady] = useState(false);
+  const heroVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const videoEl = heroVideoRef.current;
+    if (!videoEl) return;
+    videoEl.playbackRate = 0.9;
+    if (videoEl.readyState >= 4) {
+      setIsHeroVideoReady(true);
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -209,13 +220,20 @@ export function HomeShowcase() {
       <section className="relative w-full min-h-[520px] lg:min-h-[600px] flex items-center overflow-hidden bg-[#0a2910]">
         {/* Full-screen background looping video */}
         <video
+          ref={heroVideoRef}
           autoPlay
           muted
           loop
           playsInline
           preload="auto"
           aria-hidden="true"
-          className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
+          onLoadedMetadata={(e) => {
+            e.currentTarget.playbackRate = 0.9;
+          }}
+          onCanPlayThrough={() => setIsHeroVideoReady(true)}
+          className={`absolute inset-0 w-full h-full object-cover z-0 pointer-events-none transform-gpu will-change-transform transition-opacity duration-1000 ${
+            isHeroVideoReady ? 'opacity-100' : 'opacity-0'
+          }`}
           src="https://files.catbox.moe/alea6q.mp4"
         />
 
