@@ -39,6 +39,7 @@ import {
 } from '@/lib/catalog';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { ProductCard } from './ProductCard';
+import { SocialLinks } from './SocialLinks';
 import { useStore } from './StoreContext';
 
 const HERO_SLIDES = [
@@ -905,7 +906,8 @@ export function HomeShowcase() {
               <div>
                 <h4 className="font-extrabold text-sm text-[#171c18]">Colombo Support</h4>
                 <p className="text-xs text-[#4a554a] mt-1 leading-relaxed">
-                  Dedicated local team ready to assist with Korean routines and order status.
+                  Local care team on WhatsApp ({COMPANY_INFO.whatsappDisplay}) &amp;{' '}
+                  {COMPANY_INFO.email}.
                 </p>
               </div>
             </div>
@@ -948,9 +950,12 @@ export function HomeShowcase() {
                   {newsletterBusy ? 'Subscribing...' : 'SUBSCRIBE'}
                 </button>
               </form>
-              <p className="text-[11px] text-white/70 mt-3">
-                Operated by {COMPANY_INFO.legalEntity}. We respect your privacy and never spam.
-              </p>
+              <div className="mt-4 pt-4 border-t border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-[11px] text-white/75">
+                  Operated by {COMPANY_INFO.legalEntity}. Follow HI OPPA:
+                </p>
+                <SocialLinks variant="dark" />
+              </div>
             </div>
           </div>
         </div>

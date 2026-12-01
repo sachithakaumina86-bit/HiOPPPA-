@@ -8,8 +8,10 @@ import {
   Building2,
   CheckCircle2,
   ChevronRight,
+  Copy,
   Leaf,
   Lock,
+  MessageCircle,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -17,6 +19,8 @@ import {
 } from 'lucide-react';
 import {
   BANK_TRANSFER_PLACEHOLDER,
+  buildWhatsAppOrderMessage,
+  buildWhatsAppOrderUrl,
   calculateShippingLkr,
   COMPANY_INFO,
   formatLkr,
@@ -55,6 +59,7 @@ export default function CheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
+  const [copiedWhatsappMsg, setCopiedWhatsappMsg] = useState(false);
   const [prefilledOnce, setPrefilledOnce] = useState(false);
   const [idempotencyKey] = useState(
     () => `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
@@ -196,7 +201,18 @@ export default function CheckoutPage() {
 
       await emptyCart();
       setConfirmedOrder(created);
-      showToast(`Order ${created.orderId} confirmed!`);
+
+      // Automatically direct formatted order details to official HI OPPA WhatsApp (+94770847071)
+      const whatsappUrl = buildWhatsAppOrderUrl(created);
+      const waAnchor = document.createElement('a');
+      waAnchor.href = whatsappUrl;
+      waAnchor.target = '_blank';
+      waAnchor.rel = 'noopener noreferrer';
+      document.body.appendChild(waAnchor);
+      waAnchor.click();
+      waAnchor.remove();
+
+      showToast(`Order ${created.orderId} confirmed! Opening WhatsApp to send order details.`);
     } catch (err: unknown) {
       setFormError(
         err instanceof Error ? err.message : 'Unable to complete checkout. Please try again.'
@@ -207,6 +223,20 @@ export default function CheckoutPage() {
   };
 
   if (confirmedOrder) {
+    const whatsappOrderUrl = buildWhatsAppOrderUrl(confirmedOrder);
+    const whatsappOrderText = buildWhatsAppOrderMessage(confirmedOrder);
+
+    const handleCopyWhatsappMessage = async () => {
+      try {
+        await navigator.clipboard.writeText(whatsappOrderText);
+        setCopiedWhatsappMsg(true);
+        showToast('Formatted WhatsApp order message copied.');
+        setTimeout(() => setCopiedWhatsappMsg(false), 2500);
+      } catch {
+        showToast('Could not copy automatically. Please use the Send via WhatsApp button.', 'error');
+      }
+    };
+
     return (
       <div className="bg-[#f0f5ee] min-h-screen py-12 px-4 lg:px-8">
         <div className="max-w-3xl mx-auto bg-white border border-[#e2e8e2] rounded-2xl p-6 sm:p-10 shadow-sm space-y-6">
@@ -234,6 +264,49 @@ export default function CheckoutPage() {
             </div>
           </div>
 
+          {/* Direct WhatsApp Order Dispatch Box */}
+          <div className="bg-[#e8f5e9]/70 border border-[#81c784] rounded-xl p-5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#1b5e20] flex items-center gap-2">
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Direct WhatsApp Order Dispatch ({COMPANY_INFO.whatsappDisplay})</span>
+                </h2>
+                <p className="text-xs text-[#4a554a] mt-0.5">
+                  Your order details have been formatted for WhatsApp. If WhatsApp did not open
+                  automatically, click below to send your order now.
+                </p>
+              </div>
+              <a
+                href={whatsappOrderUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-xs"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Send via WhatsApp</span>
+              </a>
+            </div>
+
+            <pre className="bg-white border border-[#e2e8e2] rounded-lg p-3 text-[11px] font-sans text-[#171c18] whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
+              {whatsappOrderText}
+            </pre>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4a554a]">
+              <span>
+                Official Support Email: <strong>{COMPANY_INFO.email}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyWhatsappMessage()}
+                className="inline-flex items-center gap-1.5 font-bold text-[#1b5e20] hover:underline"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedWhatsappMsg ? 'Copied Message!' : 'Copy WhatsApp Message'}</span>
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="bg-[#fafcfb] border border-[#e2e8e2] rounded-xl p-4 space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[#717a6d] block">
@@ -255,7 +328,7 @@ export default function CheckoutPage() {
               <p className="font-bold text-[#171c18]">
                 {confirmedOrder.paymentMethod === 'cod'
                   ? 'Cash on Delivery (COD)'
-                  : 'Bank Transfer (Configurable Placeholder)'}
+                  : 'Bank Transfer (HNB / BOC)'}
               </p>
               <p className="text-[#4a554a]">
                 Order Status:{' '}
@@ -273,30 +346,78 @@ export default function CheckoutPage() {
           </div>
 
           {confirmedOrder.paymentMethod === 'bank_transfer' && (
-            <div className="bg-[#f0f5ee] border border-[#a5d6a7] rounded-xl p-5 space-y-2 text-xs">
-              <div className="flex items-center gap-2 font-bold text-[#1b5e20]">
-                <Building2 className="w-4 h-4" />
-                <span>Bank Transfer Instructions (Configurable Store Placeholder)</span>
+            <div className="bg-[#f0f5ee] border border-[#a5d6a7] rounded-xl p-5 space-y-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-[#1b5e20]">
+                  <Building2 className="w-4 h-4" />
+                  <span>Bank Transfer Instructions</span>
+                </div>
+                <span className="text-[11px] font-semibold text-[#1b5e20]">
+                  Reference: <strong className="font-mono">{confirmedOrder.orderId}</strong>
+                </span>
               </div>
               <p className="text-[#4a554a]">{BANK_TRANSFER_PLACEHOLDER.instructions}</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-[11px] bg-white rounded-lg p-3 border border-[#e2e8e2]">
-                <div>
-                  <span className="text-[#717a6d] block">Bank</span>
-                  <strong className="text-[#171c18]">{BANK_TRANSFER_PLACEHOLDER.bankName}</strong>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                <div className="bg-white rounded-lg p-3.5 border border-[#e2e8e2] space-y-1.5">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#388e3c]">
+                    Primary Corporate Account
+                  </div>
+                  <p>
+                    <span className="text-[#717a6d]">Bank:</span>{' '}
+                    <strong className="text-[#171c18]">{BANK_TRANSFER_PLACEHOLDER.bankName}</strong>
+                  </p>
+                  <p>
+                    <span className="text-[#717a6d]">Account Type:</span>{' '}
+                    <strong className="text-[#171c18]">
+                      {BANK_TRANSFER_PLACEHOLDER.accountType}
+                    </strong>
+                  </p>
+                  <p>
+                    <span className="text-[#717a6d]">Account Name:</span>{' '}
+                    <strong className="text-[#171c18]">
+                      {BANK_TRANSFER_PLACEHOLDER.accountName}
+                    </strong>
+                  </p>
+                  <p>
+                    <span className="text-[#717a6d]">Account Number:</span>{' '}
+                    <strong className="text-[#1b5e20] font-mono">
+                      {BANK_TRANSFER_PLACEHOLDER.accountNumber}
+                    </strong>
+                  </p>
+                  <p>
+                    <span className="text-[#717a6d]">Branch:</span>{' '}
+                    <strong className="text-[#171c18]">{BANK_TRANSFER_PLACEHOLDER.branch}</strong>
+                  </p>
                 </div>
-                <div>
-                  <span className="text-[#717a6d] block">Account Name</span>
-                  <strong className="text-[#171c18]">{BANK_TRANSFER_PLACEHOLDER.accountName}</strong>
-                </div>
-                <div>
-                  <span className="text-[#717a6d] block">Account Number</span>
-                  <strong className="text-[#171c18]">
-                    {BANK_TRANSFER_PLACEHOLDER.accountNumber}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-[#717a6d] block">Payment Reference</span>
-                  <strong className="text-[#1b5e20] font-mono">{confirmedOrder.orderId}</strong>
+
+                <div className="bg-white rounded-lg p-3.5 border border-[#e2e8e2] space-y-1.5">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#388e3c]">
+                    Alternative Bank Account
+                  </div>
+                  <p>
+                    <span className="text-[#717a6d]">Bank:</span>{' '}
+                    <strong className="text-[#171c18]">
+                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.bankName}
+                    </strong>
+                  </p>
+                  <p>
+                    <span className="text-[#717a6d]">Branch:</span>{' '}
+                    <strong className="text-[#171c18]">
+                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.branch}
+                    </strong>
+                  </p>
+                  <p>
+                    <span className="text-[#717a6d]">Account Holder:</span>{' '}
+                    <strong className="text-[#171c18]">
+                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountHolder}
+                    </strong>
+                  </p>
+                  <p>
+                    <span className="text-[#717a6d]">Account Number:</span>{' '}
+                    <strong className="text-[#1b5e20] font-mono">
+                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountNumber}
+                    </strong>
+                  </p>
                 </div>
               </div>
             </div>
@@ -474,7 +595,7 @@ export default function CheckoutPage() {
                       required
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="+94 77 123 4567"
+                      placeholder="+94 7X XXX XXXX"
                       className="w-full px-3.5 py-2.5 rounded-lg border border-[#e2e8e2] text-sm focus:outline-none focus:border-[#1b5e20]"
                     />
                   </div>
@@ -652,10 +773,10 @@ export default function CheckoutPage() {
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-bold text-[#171c18] flex items-center gap-2">
                           <Building2 className="w-4 h-4 text-[#1b5e20]" />
-                          Bank Transfer (Configurable Store Placeholder)
+                          Bank Transfer
                         </span>
-                        <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-white border border-[#e2e8e2] text-[#4a554a]">
-                          Placeholder Details
+                        <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-white border border-[#e2e8e2] text-[#1b5e20]">
+                          HNB &amp; BOC
                         </span>
                       </div>
                       <p className="text-xs text-[#4a554a] mt-1">
@@ -663,16 +784,54 @@ export default function CheckoutPage() {
                         your Order ID reference.
                       </p>
                       {paymentMethod === 'bank_transfer' && (
-                        <div className="mt-3 p-3 rounded-lg bg-white border border-[#e2e8e2] text-[11px] space-y-1 text-[#4a554a]">
-                          <p>
-                            <strong>Bank:</strong> {BANK_TRANSFER_PLACEHOLDER.bankName}
-                          </p>
-                          <p>
-                            <strong>Beneficiary:</strong> {BANK_TRANSFER_PLACEHOLDER.accountName}
-                          </p>
-                          <p>
-                            <strong>Account:</strong> {BANK_TRANSFER_PLACEHOLDER.accountNumber}
-                          </p>
+                        <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px] text-[#4a554a]">
+                          <div className="p-3 rounded-lg bg-white border border-[#e2e8e2] space-y-1">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#388e3c]">
+                              Primary Corporate Account
+                            </p>
+                            <p>
+                              <strong>Bank:</strong> {BANK_TRANSFER_PLACEHOLDER.bankName}
+                            </p>
+                            <p>
+                              <strong>Account Type:</strong> {BANK_TRANSFER_PLACEHOLDER.accountType}
+                            </p>
+                            <p>
+                              <strong>Account Name:</strong> {BANK_TRANSFER_PLACEHOLDER.accountName}
+                            </p>
+                            <p>
+                              <strong>Account Number:</strong>{' '}
+                              <span className="font-mono font-bold text-[#1b5e20]">
+                                {BANK_TRANSFER_PLACEHOLDER.accountNumber}
+                              </span>
+                            </p>
+                            <p>
+                              <strong>Branch:</strong> {BANK_TRANSFER_PLACEHOLDER.branch}
+                            </p>
+                          </div>
+
+                          <div className="p-3 rounded-lg bg-white border border-[#e2e8e2] space-y-1">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#388e3c]">
+                              Alternative Bank Account
+                            </p>
+                            <p>
+                              <strong>Bank:</strong>{' '}
+                              {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.bankName}
+                            </p>
+                            <p>
+                              <strong>Branch:</strong>{' '}
+                              {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.branch}
+                            </p>
+                            <p>
+                              <strong>Account Holder:</strong>{' '}
+                              {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountHolder}
+                            </p>
+                            <p>
+                              <strong>Account Number:</strong>{' '}
+                              <span className="font-mono font-bold text-[#1b5e20]">
+                                {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountNumber}
+                              </span>
+                            </p>
+                          </div>
                         </div>
                       )}
                     </div>
@@ -761,7 +920,8 @@ export default function CheckoutPage() {
               <div className="bg-[#f0f5ee] rounded-xl p-3.5 flex items-start gap-2.5 text-[11px] text-[#4a554a]">
                 <ShieldCheck className="w-4 h-4 text-[#1b5e20] shrink-0 mt-0.5" />
                 <span>
-                  Server-verified stock &amp; LKR pricing. Every parcel is sealed and dispatched by{' '}
+                  Submitting formats your order details and sends them directly to our official
+                  WhatsApp ({COMPANY_INFO.whatsappDisplay}). Sealed and dispatched by{' '}
                   <strong>{COMPANY_INFO.legalEntity}</strong>.
                 </span>
               </div>

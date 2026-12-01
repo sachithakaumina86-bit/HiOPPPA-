@@ -1,0 +1,52 @@
+'use client';
+
+import React from 'react';
+import { FaFacebookF, FaInstagram, FaTiktok, FaYoutube } from 'react-icons/fa';
+import { SOCIAL_LINKS, SocialPlatformId } from '@/lib/catalog';
+
+function renderSocialLogo(id: SocialPlatformId) {
+  switch (id) {
+    case 'facebook':
+      return <FaFacebookF className="w-4 h-4" aria-hidden="true" />;
+    case 'instagram':
+      return <FaInstagram className="w-4 h-4" aria-hidden="true" />;
+    case 'tiktok':
+      return <FaTiktok className="w-4 h-4" aria-hidden="true" />;
+    case 'youtube':
+      return <FaYoutube className="w-4 h-4" aria-hidden="true" />;
+  }
+}
+
+export function SocialLinks({
+  variant = 'dark',
+  className = '',
+}: {
+  variant?: 'dark' | 'light';
+  className?: string;
+}) {
+  return (
+    <div
+      className={`flex items-center gap-2.5 ${className}`}
+      role="group"
+      aria-label="Social media channels"
+    >
+      {SOCIAL_LINKS.map((item) => (
+        <a
+          key={item.id}
+          href={item.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`HI OPPA on ${item.label}`}
+          title={item.label}
+          className={
+            variant === 'dark'
+              ? 'w-9 h-9 rounded-full bg-white/10 hover:bg-[#4caf50] border border-white/20 hover:border-[#94f990] text-white hover:text-[#002204] flex items-center justify-center transition-all shadow-xs'
+              : 'w-9 h-9 rounded-full bg-[#f0f5ee] hover:bg-[#1b5e20] border border-[#e2e8e2] hover:border-[#1b5e20] text-[#1b5e20] hover:text-white flex items-center justify-center transition-all shadow-xs'
+          }
+        >
+          {renderSocialLogo(item.id)}
+        </a>
+      ))}
+    </div>
+  );
+}

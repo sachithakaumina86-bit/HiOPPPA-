@@ -190,15 +190,45 @@ export default function OrderDetailPage({
           </div>
 
           {order.paymentMethod === 'bank_transfer' && order.orderStatus !== 'cancelled' && (
-            <div className="bg-[#f0f5ee] border border-[#a5d6a7] rounded-xl p-4 text-xs space-y-1.5">
+            <div className="bg-[#f0f5ee] border border-[#a5d6a7] rounded-xl p-4 text-xs space-y-2.5">
               <div className="flex items-center gap-1.5 font-bold text-[#1b5e20]">
                 <Building2 className="w-4 h-4" />
-                <span>Bank Transfer Reference Details (Configurable Placeholder)</span>
+                <span>Bank Transfer Reference Details</span>
               </div>
-              <p className="text-[#4a554a]">
-                {BANK_TRANSFER_PLACEHOLDER.bankName} • {BANK_TRANSFER_PLACEHOLDER.accountName} •{' '}
-                {BANK_TRANSFER_PLACEHOLDER.accountNumber}
-              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px] text-[#4a554a]">
+                <div className="bg-white rounded-lg p-3 border border-[#e2e8e2] space-y-0.5">
+                  <p>
+                    <strong>Bank:</strong> {BANK_TRANSFER_PLACEHOLDER.bankName} (
+                    {BANK_TRANSFER_PLACEHOLDER.accountType})
+                  </p>
+                  <p>
+                    <strong>Account Name:</strong> {BANK_TRANSFER_PLACEHOLDER.accountName}
+                  </p>
+                  <p>
+                    <strong>Account Number:</strong>{' '}
+                    <span className="font-mono font-bold text-[#1b5e20]">
+                      {BANK_TRANSFER_PLACEHOLDER.accountNumber}
+                    </span>{' '}
+                    • <strong>Branch:</strong> {BANK_TRANSFER_PLACEHOLDER.branch}
+                  </p>
+                </div>
+                <div className="bg-white rounded-lg p-3 border border-[#e2e8e2] space-y-0.5">
+                  <p>
+                    <strong>Bank:</strong> {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.bankName}
+                  </p>
+                  <p>
+                    <strong>Account Holder:</strong>{' '}
+                    {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountHolder}
+                  </p>
+                  <p>
+                    <strong>Account Number:</strong>{' '}
+                    <span className="font-mono font-bold text-[#1b5e20]">
+                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountNumber}
+                    </span>{' '}
+                    • <strong>Branch:</strong> {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.branch}
+                  </p>
+                </div>
+              </div>
             </div>
           )}
 

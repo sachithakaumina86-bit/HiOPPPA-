@@ -24,6 +24,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { ASSETS, COMPANY_INFO } from '@/lib/catalog';
+import { SocialLinks } from '@/components/SocialLinks';
 
 type PolicyTab = 'privacy' | 'terms' | 'shipping' | 'returns';
 
@@ -413,7 +414,7 @@ export default function AboutPage() {
                       Liaison &amp; Customer Support
                     </span>
                     <span className="text-[10px] font-semibold bg-[#f0f5ee] text-[#388e3c] px-2 py-0.5 rounded">
-                      Configurable Placeholders
+                      Official Channels
                     </span>
                   </div>
                   <h3 className="text-xl font-extrabold mb-2">Get in Touch with Our Team</h3>
@@ -423,8 +424,10 @@ export default function AboutPage() {
                   </p>
 
                   <div className="space-y-3">
-                    <Link
-                      href="/contact"
+                    <a
+                      href={COMPANY_INFO.whatsappHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       className="flex items-center gap-3 p-3 rounded-lg bg-[#f0f5ee] hover:bg-[#e5e9e3] transition-colors group"
                     >
                       <div className="w-10 h-10 rounded-full bg-[#006e1c] text-white flex items-center justify-center shrink-0">
@@ -432,27 +435,30 @@ export default function AboutPage() {
                       </div>
                       <div>
                         <span className="text-[10px] text-[#41493e] block">
-                          Direct WhatsApp Care (Placeholder)
+                          Official WhatsApp Order &amp; Care Desk
                         </span>
                         <span className="text-xs font-bold text-[#181d19] group-hover:text-[#00450d]">
                           {COMPANY_INFO.whatsappDisplay}
                         </span>
                       </div>
-                    </Link>
+                    </a>
 
-                    <div className="flex items-center gap-3 p-3 rounded-lg bg-[#f0f5ee]">
+                    <a
+                      href={`mailto:${COMPANY_INFO.email}`}
+                      className="flex items-center gap-3 p-3 rounded-lg bg-[#f0f5ee] hover:bg-[#e5e9e3] transition-colors group"
+                    >
                       <div className="w-10 h-10 rounded-full bg-[#00450d] text-white flex items-center justify-center shrink-0">
                         <Mail className="w-5 h-5" />
                       </div>
                       <div>
                         <span className="text-[10px] text-[#41493e] block">
-                          Official Corporate Inquiries (Placeholder)
+                          Official Email Inquiries
                         </span>
-                        <span className="text-xs font-bold text-[#181d19]">
+                        <span className="text-xs font-bold text-[#181d19] group-hover:text-[#00450d]">
                           {COMPANY_INFO.email}
                         </span>
                       </div>
-                    </div>
+                    </a>
 
                     <div className="flex items-center gap-3 p-3 rounded-lg bg-[#f0f5ee]">
                       <div className="w-10 h-10 rounded-full bg-[#dfe4dd] text-[#181d19] flex items-center justify-center shrink-0">
@@ -470,10 +476,8 @@ export default function AboutPage() {
                   </div>
                 </div>
 
-                <div className="mt-5 pt-4 border-t border-[#ebefe8] flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-[#717a6d]">
-                    Official Trade Partner of authentic Korean imports in Sri Lanka.
-                  </span>
+                <div className="mt-5 pt-4 border-t border-[#ebefe8] flex flex-wrap items-center justify-between gap-3">
+                  <SocialLinks variant="light" />
                   <Link
                     href="/contact"
                     className="text-xs font-bold text-[#00450d] hover:underline shrink-0"
@@ -585,7 +589,7 @@ export default function AboutPage() {
                 <div className="bg-[#f0f5ee] p-4 rounded-lg flex items-start gap-2.5 text-xs text-[#41493e]">
                   <Info className="w-4 h-4 text-[#006e1c] shrink-0 mt-0.5" />
                   <span>
-                    Placeholder privacy desk contact: <strong>{COMPANY_INFO.privacyEmail}</strong>
+                    Privacy desk contact: <strong>{COMPANY_INFO.privacyEmail}</strong>
                   </span>
                 </div>
               </div>
@@ -758,8 +762,8 @@ export default function AboutPage() {
                         4. Lodging a Claim
                       </h4>
                       <p className="text-[#41493e] leading-relaxed">
-                        Placeholder care channels: <strong>{COMPANY_INFO.whatsappDisplay}</strong>{' '}
-                        or <strong>{COMPANY_INFO.supportEmail}</strong>.
+                        Official care channels: <strong>{COMPANY_INFO.whatsappDisplay}</strong> or{' '}
+                        <strong>{COMPANY_INFO.supportEmail}</strong>.
                       </p>
                     </div>
                   </div>

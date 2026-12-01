@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { COMPANY_INFO } from '@/lib/catalog';
 import { saveContactSubmission } from '@/lib/store-service';
+import { SocialLinks } from '@/components/SocialLinks';
 import { useStore } from '@/components/StoreContext';
 
 export default function ContactPage() {
@@ -84,7 +85,7 @@ export default function ContactPage() {
                   Colombo Liaison Office
                 </span>
                 <span className="text-[10px] font-semibold bg-white/15 px-2 py-0.5 rounded">
-                  Configurable Placeholders
+                  Official Contact Channels
                 </span>
               </div>
 
@@ -112,28 +113,33 @@ export default function ContactPage() {
                   </div>
                 </div>
 
-                <div className="flex items-start gap-3 bg-white/10 p-4 rounded-xl">
+                <a
+                  href={COMPANY_INFO.whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-start gap-3 bg-white/10 hover:bg-white/15 p-4 rounded-xl transition-colors"
+                >
                   <MessageCircle className="w-5 h-5 text-[#94f990] shrink-0 mt-0.5" />
                   <div>
                     <span className="text-[10px] uppercase tracking-wider text-[#94f990] block">
-                      WhatsApp Care (Placeholder)
+                      Official WhatsApp Order &amp; Care Desk
                     </span>
                     <p className="font-bold text-sm">{COMPANY_INFO.whatsappDisplay}</p>
                   </div>
-                </div>
+                </a>
 
-                <div className="flex items-start gap-3 bg-white/10 p-4 rounded-xl">
+                <a
+                  href={`mailto:${COMPANY_INFO.email}`}
+                  className="flex items-start gap-3 bg-white/10 hover:bg-white/15 p-4 rounded-xl transition-colors"
+                >
                   <Mail className="w-5 h-5 text-[#94f990] shrink-0 mt-0.5" />
                   <div>
                     <span className="text-[10px] uppercase tracking-wider text-[#94f990] block">
-                      Email Support (Placeholder)
+                      Official Email
                     </span>
-                    <p className="font-bold text-sm">{COMPANY_INFO.supportEmail}</p>
-                    <p className="text-[#c0c9bb] text-[11px] mt-0.5">
-                      Corporate: {COMPANY_INFO.email}
-                    </p>
+                    <p className="font-bold text-sm">{COMPANY_INFO.email}</p>
                   </div>
-                </div>
+                </a>
 
                 <div className="flex items-start gap-3 bg-white/10 p-4 rounded-xl">
                   <Clock className="w-5 h-5 text-[#94f990] shrink-0 mt-0.5" />
@@ -143,6 +149,13 @@ export default function ContactPage() {
                     </span>
                     <p className="font-semibold text-sm">{COMPANY_INFO.hours}</p>
                   </div>
+                </div>
+
+                <div className="bg-white/10 p-4 rounded-xl space-y-2.5">
+                  <span className="text-[10px] uppercase tracking-wider text-[#94f990] block">
+                    Follow HI OPPA
+                  </span>
+                  <SocialLinks variant="dark" />
                 </div>
               </div>
             </div>
@@ -238,7 +251,7 @@ export default function ContactPage() {
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+94 77 123 4567"
+                    placeholder="+94 7X XXX XXXX"
                     className="w-full px-3.5 py-2.5 rounded-lg border border-[#e2e8e2] text-sm focus:outline-none focus:border-[#1b5e20]"
                   />
                 </div>

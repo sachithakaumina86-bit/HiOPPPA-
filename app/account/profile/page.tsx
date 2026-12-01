@@ -163,7 +163,7 @@ export default function AccountProfilePage() {
               type="tel"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              placeholder="+94 77 123 4567"
+              placeholder="+94 7X XXX XXXX"
               className="w-full px-3.5 py-2.5 rounded-lg border border-[#e2e8e2] text-sm focus:outline-none focus:border-[#1b5e20]"
             />
           </div>
@@ -311,7 +311,7 @@ export default function AccountProfilePage() {
               required
               value={addrPhone}
               onChange={(e) => setAddrPhone(e.target.value)}
-              placeholder="+94 77 123 4567"
+              placeholder="+94 7X XXX XXXX"
               className="w-full px-3.5 py-2.5 rounded-lg border border-[#e2e8e2] text-sm focus:outline-none focus:border-[#1b5e20]"
             />
           </div>

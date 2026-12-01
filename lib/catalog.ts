@@ -21,23 +21,125 @@ export const COMPANY_INFO = {
   registrationNo: 'PV 00294812',
   secondaryRegRef: 'PV 00284910',
   headquarters: 'Colombo, Western Province, Sri Lanka',
-  whatsappDisplay: '+94 (0) 77 123 4567',
-  whatsappHref: 'https://wa.me/94771234567',
-  email: 'inquiries@hangukecotrade.lk',
-  supportEmail: 'care@hangukecotrade.lk',
-  privacyEmail: 'privacy@hangukecotrade.lk',
+  whatsappNumber: '94770847071',
+  whatsappDisplay: '+94 77 084 7071',
+  whatsappHref: 'https://wa.me/94770847071',
+  email: 'hioppa.lk@gmail.com',
+  supportEmail: 'hioppa.lk@gmail.com',
+  privacyEmail: 'hioppa.lk@gmail.com',
   hours: 'Monday – Saturday: 9:00 AM – 6:30 PM (IST)',
-  isContactPlaceholder: true,
+  isContactPlaceholder: false,
 };
 
+export type SocialPlatformId = 'facebook' | 'instagram' | 'tiktok' | 'youtube';
+
+export const SOCIAL_LINKS: ReadonlyArray<{
+  id: SocialPlatformId;
+  label: string;
+  href: string;
+}> = [
+  {
+    id: 'facebook',
+    label: 'Facebook',
+    href: 'https://www.facebook.com/profile.php?id=61593245590093',
+  },
+  {
+    id: 'instagram',
+    label: 'Instagram',
+    href: 'https://www.instagram.com/hioppa.lk/?hl=en',
+  },
+  {
+    id: 'tiktok',
+    label: 'TikTok',
+    href: 'https://www.tiktok.com/@hioppa.lk',
+  },
+  {
+    id: 'youtube',
+    label: 'YouTube',
+    href: 'https://www.youtube.com/@hioppaLK',
+  },
+];
+
+export interface WhatsAppOrderPayload {
+  orderId: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  addressLine: string;
+  city: string;
+  district: string;
+  postalCode?: string;
+  deliveryNotes?: string;
+  paymentMethod: 'cod' | 'bank_transfer';
+  subtotal: number;
+  shippingFee: number;
+  total: number;
+  items?: Array<{
+    productName: string;
+    variantLabel: string;
+    quantity: number;
+    lineTotal: number;
+  }>;
+}
+
+export function buildWhatsAppOrderMessage(order: WhatsAppOrderPayload): string {
+  const itemLines =
+    order.items && order.items.length > 0
+      ? order.items.map(
+          (item, idx) =>
+            `${idx + 1}. ${item.productName} (${item.variantLabel}) x ${item.quantity} - ${formatLkr(item.lineTotal)}`
+        )
+      : ['(Order items attached)'];
+
+  const lines = [
+    '*HI OPPA - New Website Order*',
+    `Order Reference: ${order.orderId}`,
+    '',
+    '*Customer Details*',
+    `Name: ${order.customerName}`,
+    `Mobile: ${order.customerPhone}`,
+    `Email: ${order.customerEmail}`,
+    '',
+    '*Delivery Address*',
+    `Street: ${order.addressLine}`,
+    `City & District: ${order.city}, ${order.district} District`,
+    ...(order.postalCode ? [`Postal Code: ${order.postalCode}`] : []),
+    ...(order.deliveryNotes ? [`Delivery Notes: ${order.deliveryNotes}`] : []),
+    '',
+    '*Payment Method*',
+    order.paymentMethod === 'cod' ? 'Cash on Delivery (COD)' : 'Bank Transfer',
+    '',
+    '*Order Items*',
+    ...itemLines,
+    '',
+    `Subtotal: ${formatLkr(order.subtotal)}`,
+    `Courier Fee: ${order.shippingFee === 0 ? 'FREE' : formatLkr(order.shippingFee)}`,
+    `*Total Payable: ${formatLkr(order.total)}*`,
+  ];
+
+  return lines.join('\n');
+}
+
+export function buildWhatsAppOrderUrl(order: WhatsAppOrderPayload): string {
+  const message = buildWhatsAppOrderMessage(order);
+  return `https://wa.me/${COMPANY_INFO.whatsappNumber}?text=${encodeURIComponent(message)}`;
+}
+
 export const BANK_TRANSFER_PLACEHOLDER = {
-  isConfigurablePlaceholder: true,
-  bankName: 'Commercial Bank of Ceylon PLC (Configurable Store Account)',
-  accountName: 'HANGUK ECO TRADE LANKA (PVT) LIMITED',
-  accountNumber: 'XXXX-XXXX-XXXX (Placeholder — Confirm via Colombo Desk)',
-  branch: 'Colombo Corporate Branch',
+  isConfigurablePlaceholder: false,
+  bankName: 'Hatton National Bank (HNB)',
+  accountType: 'Current Account',
+  accountName: 'HANGUK ECO TRADE LANKA (PVT) LTD',
+  accountNumber: '042010027776',
+  branch: 'Matara',
+  secondaryAccount: {
+    bankName: 'Bank of Ceylon (BOC)',
+    branch: 'Matara Branch (24)',
+    accountHolder: 'Miss L. C. Abesiriwardana',
+    accountNumber: '0001684529',
+  },
   instructions:
-    'Configurable placeholder instructions: After placing your order, please remit the exact LKR total and quote your HI OPPA Order ID as the transfer reference.',
+    'After placing your order, please remit the exact LKR total to either of the official bank accounts below and quote your HI OPPA Order ID as the transfer reference.',
 };
 
 export const SHIPPING_CONFIG = {

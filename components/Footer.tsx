@@ -2,9 +2,10 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CheckCircle2, MessageCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Mail, MessageCircle } from 'lucide-react';
 import { ASSETS, COMPANY_INFO } from '@/lib/catalog';
 import { saveNewsletterSubscription } from '@/lib/store-service';
+import { SocialLinks } from './SocialLinks';
 import { useStore } from './StoreContext';
 
 export function Footer() {
@@ -73,9 +74,26 @@ export function Footer() {
                 Registration No: {COMPANY_INFO.registrationNo} (Ref: {COMPANY_INFO.secondaryRegRef})
               </div>
               <div className="text-white/80">{COMPANY_INFO.headquarters}</div>
-              <div className="text-[#94f990] pt-1 flex items-center gap-1.5 font-semibold">
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>WhatsApp (Placeholder): {COMPANY_INFO.whatsappDisplay}</span>
+              <div className="pt-2 space-y-1.5">
+                <a
+                  href={COMPANY_INFO.whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#94f990] hover:underline flex items-center gap-1.5 font-semibold"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>WhatsApp: {COMPANY_INFO.whatsappDisplay}</span>
+                </a>
+                <a
+                  href={`mailto:${COMPANY_INFO.email}`}
+                  className="text-white/90 hover:text-[#94f990] hover:underline flex items-center gap-1.5 font-medium"
+                >
+                  <Mail className="w-3.5 h-3.5 shrink-0 text-[#94f990]" />
+                  <span>{COMPANY_INFO.email}</span>
+                </a>
+              </div>
+              <div className="pt-3 border-t border-white/15">
+                <SocialLinks variant="dark" />
               </div>
             </div>
           </div>
@@ -218,7 +236,7 @@ export function Footer() {
               Cash on Delivery
             </span>
             <span className="bg-white/10 px-2.5 py-1 rounded font-mono text-[10px] text-white">
-              Bank Transfer (Configurable)
+              Bank Transfer (HNB / BOC)
             </span>
           </div>
         </div>
