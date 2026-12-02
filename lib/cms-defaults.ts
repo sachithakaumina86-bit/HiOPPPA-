@@ -25,7 +25,10 @@ import {
   WebsiteSettings,
 } from './types';
 
-export const OWNER_BOOTSTRAP_EMAIL = 'sanjeewakuma638@gmail.com';
+export const OWNER_FIREBASE_UID = 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3';
+export const OWNER_EMAIL = 'hioppa.lk@gmail.com';
+export const DEFAULT_DIRECTOR_EMAIL = 'director@hioppa.lk';
+
 export const HERO_DEFAULT_VIDEO_URL = 'https://files.catbox.moe/alea6q.mp4';
 
 export const DEFAULT_PRODUCTS: Product[] = PRODUCTS.map((p, index) => ({

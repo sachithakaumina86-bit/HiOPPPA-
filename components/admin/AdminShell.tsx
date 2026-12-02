@@ -74,6 +74,7 @@ const NAV_GROUPS = [
       { href: '/admin/social-links', label: 'Social Media', icon: Share2 },
       { href: '/admin/seo', label: 'SEO Settings', icon: Search },
       { href: '/admin/website-settings', label: 'Website Settings', icon: Settings },
+      { href: '/admin/activity-logs', label: 'Activity Logs', icon: Activity },
       { href: '/admin/profile', label: 'Admin Profile', icon: UserCheck },
     ],
   },

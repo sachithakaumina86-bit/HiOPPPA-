@@ -34,6 +34,7 @@ import {
   DEFAULT_SEO_SETTINGS,
   DEFAULT_SOCIAL_LINKS,
   DEFAULT_WEBSITE_SETTINGS,
+  DEFAULT_DIRECTOR_EMAIL,
 } from './cms-defaults';
 import { db, handleFirestoreError, OperationType, storage } from './firebase';
 import {
@@ -52,6 +53,7 @@ import {
   SocialLinkItem,
   WebsitePolicy,
   WebsiteSettings,
+  WorkspaceAccessConfig,
 } from './types';
 
 export function toSlug(input: string): string {
@@ -490,11 +492,22 @@ export async function uploadMediaFile(params: {
 }): Promise<MediaItem> {
   const { file, mediaType, altText, onProgress, actor } = params;
   const maxBytes = 10 * 1024 * 1024;
-  if (file.size > maxBytes) {
-    throw new Error('File exceeds the 10 MB upload limit.');
+  if (file.size <= 0 || file.size > maxBytes) {
+    throw new Error('File must be between 1 byte and 10 MB.');
   }
-  if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
-    throw new Error('Only image and video files are supported.');
+  const allowedMimeTypes = new Set([
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/webp',
+    'image/gif',
+    'image/avif',
+    'video/mp4',
+    'video/webm',
+    'video/quicktime',
+  ]);
+  if (!allowedMimeTypes.has(file.type)) {
+    throw new Error('Unsupported media format. Allowed: JPG, PNG, WebP, GIF, AVIF, MP4, WebM, MOV.');
   }
 
   const id = `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -819,4 +832,78 @@ export async function migrateStorefrontToFirestore(actor: {
   });
 
   return { counts };
+}
+
+export async function getDirectorAccessConfig(): Promise<WorkspaceAccessConfig> {
+  const fallback: WorkspaceAccessConfig = {
+    id: 'director',
+    role: 'director',
+    email: DEFAULT_DIRECTOR_EMAIL,
+    displayName: 'HI OPPA Director',
+    active: true,
+  };
+
+  try {
+    const snap = await getDoc(doc(db, 'workspaceAccess', 'director'));
+    if (!snap.exists()) {
+      return fallback;
+    }
+    const data = snap.data();
+    return {
+      id: 'director',
+      role: 'director',
+      email: typeof data.email === 'string' && data.email ? data.email : DEFAULT_DIRECTOR_EMAIL,
+      displayName:
+        typeof data.displayName === 'string' && data.displayName
+          ? data.displayName
+          : 'HI OPPA Director',
+      active: typeof data.active === 'boolean' ? data.active : true,
+      updatedAt: normalizeDoc<WorkspaceAccessConfig>(data, 'director').updatedAt,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function saveDirectorAccessConfig(
+  config: { email: string; displayName: string; active: boolean },
+  actor: { uid: string; email: string }
+): Promise<WorkspaceAccessConfig> {
+  const normalizedEmail = config.email.trim().toLowerCase();
+  const displayName = config.displayName.trim() || 'HI OPPA Director';
+
+  try {
+    await setDoc(
+      doc(db, 'workspaceAccess', 'director'),
+      {
+        id: 'director',
+        role: 'director',
+        email: normalizedEmail,
+        displayName,
+        active: config.active,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: false }
+    );
+
+    await logAdminActivity({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      action: 'update',
+      entityType: 'workspaceAccess',
+      entityId: 'director',
+      summary: `Updated Director Dashboard authorized email to ${normalizedEmail} (${config.active ? 'active' : 'disabled'}).`,
+    });
+
+    return {
+      id: 'director',
+      role: 'director',
+      email: normalizedEmail,
+      displayName,
+      active: config.active,
+      updatedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'workspaceAccess/director');
+  }
 }

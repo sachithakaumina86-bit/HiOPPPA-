@@ -1,174 +1,269 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   onAuthStateChanged,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signInWithPopup,
   signOut,
   User,
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { OWNER_BOOTSTRAP_EMAIL } from './cms-defaults';
-import { auth, db, googleProvider } from './firebase';
-import { AdminUser } from './types';
+import { OWNER_EMAIL, OWNER_FIREBASE_UID } from './cms-defaults';
+import { auth, db, ensureAuthPersistence } from './firebase';
+import { AdminUser, WorkspaceRole } from './types';
 
 interface AdminAuthContextValue {
   user: User | null;
   authReady: boolean;
+  role: WorkspaceRole | null;
   isAuthorizedOwner: boolean;
+  isAuthorizedDirector: boolean;
   adminProfile: AdminUser | null;
   authError: string | null;
+  authNotice: string | null;
   clearAuthError: () => void;
-  signInWithEmail: (email: string, password: string) => Promise<boolean>;
-  signInWithGoogle: () => Promise<boolean>;
+  clearAuthNotice: () => void;
+  signInWithEmail: (
+    email: string,
+    password: string,
+    expectedRole?: WorkspaceRole
+  ) => Promise<boolean>;
+  refreshOwnerClaims: () => Promise<boolean>;
   sendResetEmail: (email: string) => Promise<boolean>;
   logout: () => Promise<void>;
 }
 
 const AdminAuthContext = createContext<AdminAuthContextValue | undefined>(undefined);
 
-function mapAuthError(err: unknown): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: string }).code)
-      : '';
-
-  if (code.includes('auth/invalid-credential') || code.includes('auth/wrong-password')) {
-    return 'Invalid Owner email or password. Please verify your credentials and try again.';
+function extractFirebaseErrorCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    return String((err as { code?: string }).code || '');
   }
-  if (code.includes('auth/user-not-found')) {
-    return 'No Firebase Auth account exists for this email. Sign in with your authorized Google account or create the Owner user in Firebase Authentication.';
-  }
-  if (code.includes('auth/operation-not-allowed')) {
-    return 'Email/Password sign-in is not yet enabled in Firebase Console -> Authentication -> Sign-in method. You can sign in immediately using "Continue with Google".';
-  }
-  if (code.includes('auth/popup-closed-by-user')) {
-    return 'Google sign-in popup was closed before completing.';
-  }
-  if (code.includes('auth/too-many-requests')) {
-    return 'Too many attempts. Please wait a few minutes or reset your password.';
-  }
-  return err instanceof Error ? err.message : 'Authentication failed. Please try again.';
+  return '';
 }
 
-async function resolveOwnerAuthorization(firebaseUser: User): Promise<{
-  authorized: boolean;
-  profile: AdminUser | null;
-}> {
-  const email = (firebaseUser.email || '').toLowerCase();
-  const isVerified = firebaseUser.emailVerified;
+function mapAuthError(err: unknown): string {
+  const code = extractFirebaseErrorCode(err);
 
-  // Bootstrapped primary Owner email check
-  if (isVerified && email === OWNER_BOOTSTRAP_EMAIL) {
-    try {
-      const refDoc = doc(db, 'adminUsers', firebaseUser.uid);
-      const snap = await getDoc(refDoc);
-      const nowIso = new Date().toISOString();
-      if (snap.exists()) {
-        const data = snap.data() as AdminUser;
-        await setDoc(
-          refDoc,
-          {
-            uid: firebaseUser.uid,
-            email: firebaseUser.email || OWNER_BOOTSTRAP_EMAIL,
-            displayName: firebaseUser.displayName || data.displayName || 'HI OPPA Owner',
-            role: 'owner',
-            active: true,
-            lastLoginAt: nowIso,
-            createdAt: snap.data().createdAt || serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: false }
-        );
-        return {
-          authorized: true,
-          profile: {
-            uid: firebaseUser.uid,
-            email: firebaseUser.email || OWNER_BOOTSTRAP_EMAIL,
-            displayName: firebaseUser.displayName || data.displayName || 'HI OPPA Owner',
-            role: 'owner',
-            active: true,
-            lastLoginAt: nowIso,
-          },
-        };
-      }
+  if (code.includes('auth/invalid-email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (code.includes('auth/missing-password')) {
+    return 'Please enter your password.';
+  }
+  if (code.includes('auth/wrong-password')) {
+    return 'Incorrect password. Please check your password or use Forgot Password.';
+  }
+  if (code.includes('auth/invalid-credential')) {
+    return 'Invalid email address or password. Please verify your credentials and try again.';
+  }
+  if (code.includes('auth/user-not-found')) {
+    return 'No Firebase Authentication account exists for that email address.';
+  }
+  if (code.includes('auth/user-disabled')) {
+    return 'This account has been disabled in Firebase Authentication.';
+  }
+  if (code.includes('auth/operation-not-allowed')) {
+    return 'Email/Password sign-in is currently disabled in Firebase Console. Enable it under Firebase Console → Authentication → Sign-in method → Email/Password → Enable → Save.';
+  }
+  if (code.includes('auth/too-many-requests')) {
+    return 'Too many attempts. Please wait a few minutes before trying again or reset your password.';
+  }
+  if (code.includes('auth/network-request-failed')) {
+    return 'Network error while connecting to Firebase Authentication. Check your internet connection and try again.';
+  }
+  return 'Authentication could not be completed. Please try again.';
+}
 
-      await setDoc(refDoc, {
-        uid: firebaseUser.uid,
-        email: firebaseUser.email || OWNER_BOOTSTRAP_EMAIL,
-        displayName: firebaseUser.displayName || 'HI OPPA Owner',
-        role: 'owner',
-        active: true,
-        lastLoginAt: nowIso,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+async function syncOwnerFirestoreRecord(firebaseUser: User, fallbackName?: string): Promise<AdminUser> {
+  const nowIso = new Date().toISOString();
+  const baseProfile: AdminUser = {
+    uid: firebaseUser.uid,
+    email: firebaseUser.email || OWNER_EMAIL,
+    displayName: firebaseUser.displayName || fallbackName || 'HI OPPA Owner',
+    role: 'owner',
+    active: true,
+    lastLoginAt: nowIso,
+  };
 
-      return {
-        authorized: true,
-        profile: {
+  if (firebaseUser.uid !== OWNER_FIREBASE_UID) {
+    return baseProfile;
+  }
+
+  try {
+    const refDoc = doc(db, 'adminUsers', firebaseUser.uid);
+    const snap = await getDoc(refDoc);
+    if (snap.exists()) {
+      const data = snap.data() as AdminUser;
+      const resolvedName = firebaseUser.displayName || data.displayName || 'HI OPPA Owner';
+      await setDoc(
+        refDoc,
+        {
           uid: firebaseUser.uid,
-          email: firebaseUser.email || OWNER_BOOTSTRAP_EMAIL,
-          displayName: firebaseUser.displayName || 'HI OPPA Owner',
+          email: baseProfile.email,
+          displayName: resolvedName,
           role: 'owner',
           active: true,
           lastLoginAt: nowIso,
+          createdAt: snap.data().createdAt || serverTimestamp(),
+          updatedAt: serverTimestamp(),
         },
-      };
-    } catch {
-      return {
-        authorized: true,
-        profile: {
-          uid: firebaseUser.uid,
-          email: firebaseUser.email || OWNER_BOOTSTRAP_EMAIL,
-          displayName: firebaseUser.displayName || 'HI OPPA Owner',
-          role: 'owner',
-          active: true,
-        },
-      };
+        { merge: false }
+      );
+      return { ...baseProfile, displayName: resolvedName };
     }
+
+    await setDoc(refDoc, {
+      uid: firebaseUser.uid,
+      email: baseProfile.email,
+      displayName: baseProfile.displayName,
+      role: 'owner',
+      active: true,
+      lastLoginAt: nowIso,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal
   }
 
-  // Secondary check against Firestore adminUsers collection
-  if (isVerified) {
-    try {
-      const snap = await getDoc(doc(db, 'adminUsers', firebaseUser.uid));
-      if (snap.exists()) {
-        const data = snap.data() as AdminUser;
-        if (data.role === 'owner' && data.active === true) {
-          return { authorized: true, profile: data };
-        }
+  return baseProfile;
+}
+
+async function verifyWorkspaceSession(
+  firebaseUser: User,
+  forceRefreshToken = false
+): Promise<{
+  authorized: boolean;
+  role: WorkspaceRole | null;
+  reason?: string;
+  message?: string;
+  profile: AdminUser | null;
+}> {
+  try {
+    const idToken = await firebaseUser.getIdToken(forceRefreshToken);
+    const res = await fetch('/api/admin/verify', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ idToken }),
+      cache: 'no-store',
+    });
+
+    const rawText = await res.text();
+    let data: {
+      authorized?: boolean;
+      role?: WorkspaceRole;
+      reason?: string;
+      message?: string;
+      owner?: {
+        uid: string;
+        email: string;
+        displayName?: string;
+        role?: WorkspaceRole;
+      };
+    } = {};
+
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        return {
+          authorized: false,
+          role: null,
+          reason: 'invalid_server_response',
+          message: `Verification endpoint returned an unexpected response (HTTP ${res.status}). Please refresh the page and try again.`,
+          profile: null,
+        };
       }
-    } catch {
-      // Fall through to unauthorized
     }
-  }
 
-  return { authorized: false, profile: null };
+    if (res.ok && data.authorized && (data.role === 'owner' || data.role === 'director')) {
+      if (data.role === 'owner') {
+        const profile = await syncOwnerFirestoreRecord(firebaseUser, data.owner?.displayName);
+        return { authorized: true, role: 'owner', profile };
+      }
+
+      const directorProfile: AdminUser = {
+        uid: firebaseUser.uid,
+        email: firebaseUser.email || data.owner?.email || '',
+        displayName: data.owner?.displayName || 'HI OPPA Director',
+        role: 'director',
+        active: true,
+        lastLoginAt: new Date().toISOString(),
+      };
+      return { authorized: true, role: 'director', profile: directorProfile };
+    }
+
+    return {
+      authorized: false,
+      role: null,
+      reason: data.reason || 'unauthorized_account',
+      message:
+        data.message ||
+        'Access denied: only the authorized HI OPPA Owner or Director account may sign in.',
+      profile: null,
+    };
+  } catch (err) {
+    console.error('Workspace verification failed:', err);
+    return {
+      authorized: false,
+      role: null,
+      reason: 'verification_error',
+      message: 'Unable to verify authorization right now. Please try again.',
+      profile: null,
+    };
+  }
 }
 
 export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [isAuthorizedOwner, setIsAuthorizedOwner] = useState(false);
+  const [role, setRole] = useState<WorkspaceRole | null>(null);
   const [adminProfile, setAdminProfile] = useState<AdminUser | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const manualSignInRef = useRef(false);
 
   useEffect(() => {
+    void ensureAuthPersistence();
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
+      if (manualSignInRef.current) {
+        return;
+      }
+
       if (!nextUser) {
-        setIsAuthorizedOwner(false);
+        setUser(null);
+        setRole(null);
         setAdminProfile(null);
         setAuthReady(true);
         return;
       }
 
-      const { authorized, profile } = await resolveOwnerAuthorization(nextUser);
-      setIsAuthorizedOwner(authorized);
-      setAdminProfile(profile);
+      const result = await verifyWorkspaceSession(nextUser, false);
+      if (!result.authorized || !result.role) {
+        setUser(nextUser);
+        setRole(null);
+        setAdminProfile(null);
+        setAuthError(result.message || null);
+        setAuthReady(true);
+        return;
+      }
+
+      setUser(nextUser);
+      setRole(result.role);
+      setAdminProfile(result.profile);
+      setAuthError(null);
       setAuthReady(true);
     });
 
@@ -176,51 +271,91 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearAuthError = useCallback(() => setAuthError(null), []);
+  const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
 
-  const signInWithEmail = useCallback(async (email: string, password: string): Promise<boolean> => {
-    setAuthError(null);
-    try {
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      const { authorized, profile } = await resolveOwnerAuthorization(cred.user);
-      if (!authorized) {
-        await signOut(auth);
-        setAuthError('Access denied: this account does not have authorized HI OPPA Owner permissions.');
-        return false;
-      }
-      setIsAuthorizedOwner(true);
-      setAdminProfile(profile);
-      return true;
-    } catch (err) {
-      setAuthError(mapAuthError(err));
+  const refreshOwnerClaims = useCallback(async (): Promise<boolean> => {
+    const current = auth.currentUser;
+    if (!current) {
+      setRole(null);
+      setAdminProfile(null);
       return false;
     }
-  }, []);
 
-  const signInWithGoogle = useCallback(async (): Promise<boolean> => {
-    setAuthError(null);
-    try {
-      const cred = await signInWithPopup(auth, googleProvider);
-      const { authorized, profile } = await resolveOwnerAuthorization(cred.user);
-      if (!authorized) {
-        await signOut(auth);
-        setAuthError(
-          `Access denied for ${cred.user.email || 'this account'}. Only the authorized HI OPPA Owner account can access Website Management.`
-        );
-        return false;
-      }
-      setIsAuthorizedOwner(true);
-      setAdminProfile(profile);
-      return true;
-    } catch (err) {
-      setAuthError(mapAuthError(err));
+    const result = await verifyWorkspaceSession(current, true);
+    if (!result.authorized || !result.role) {
+      setRole(null);
+      setAdminProfile(null);
+      setAuthError(result.message || null);
       return false;
     }
+
+    setUser(current);
+    setRole(result.role);
+    setAdminProfile(result.profile);
+    setAuthError(null);
+    return true;
   }, []);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string, expectedRole?: WorkspaceRole): Promise<boolean> => {
+      setAuthError(null);
+      setAuthNotice(null);
+      manualSignInRef.current = true;
+      try {
+        await ensureAuthPersistence();
+        const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+        const result = await verifyWorkspaceSession(cred.user, true);
+
+        if (!result.authorized || !result.role) {
+          await signOut(auth).catch(() => {});
+          setUser(null);
+          setRole(null);
+          setAdminProfile(null);
+          setAuthError(
+            result.message ||
+              'Access denied: only the authorized HI OPPA Owner or Director account may sign in.'
+          );
+          setAuthReady(true);
+          return false;
+        }
+
+        if (expectedRole && result.role !== expectedRole) {
+          await signOut(auth).catch(() => {});
+          setUser(null);
+          setRole(null);
+          setAdminProfile(null);
+          setAuthError(
+            expectedRole === 'owner'
+              ? 'This account belongs to the Director Dashboard. Please sign in through the Director Dashboard login page.'
+              : 'This account belongs to the Owner / Website Dashboard. Please sign in through the Website or Owner Dashboard login page.'
+          );
+          setAuthReady(true);
+          return false;
+        }
+
+        setUser(cred.user);
+        setRole(result.role);
+        setAdminProfile(result.profile);
+        setAuthReady(true);
+        return true;
+      } catch (err) {
+        setAuthError(mapAuthError(err));
+        return false;
+      } finally {
+        manualSignInRef.current = false;
+      }
+    },
+    []
+  );
 
   const sendResetEmail = useCallback(async (email: string): Promise<boolean> => {
     setAuthError(null);
+    setAuthNotice(null);
     try {
       await sendPasswordResetEmail(auth, email.trim());
+      setAuthNotice(
+        `If an account exists for ${email.trim()}, a Firebase password reset link has been sent to your inbox.`
+      );
       return true;
     } catch (err) {
       setAuthError(mapAuthError(err));
@@ -229,10 +364,17 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await signOut(auth);
-    setUser(null);
-    setIsAuthorizedOwner(false);
-    setAdminProfile(null);
+    manualSignInRef.current = true;
+    try {
+      await signOut(auth);
+      setUser(null);
+      setRole(null);
+      setAdminProfile(null);
+      setAuthError(null);
+      setAuthNotice(null);
+    } finally {
+      manualSignInRef.current = false;
+    }
   }, []);
 
   return (
@@ -240,12 +382,16 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         authReady,
-        isAuthorizedOwner,
+        role,
+        isAuthorizedOwner: role === 'owner',
+        isAuthorizedDirector: role === 'director',
         adminProfile,
         authError,
+        authNotice,
         clearAuthError,
+        clearAuthNotice,
         signInWithEmail,
-        signInWithGoogle,
+        refreshOwnerClaims,
         sendResetEmail,
         logout,
       }}

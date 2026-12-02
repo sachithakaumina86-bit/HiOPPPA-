@@ -412,11 +412,22 @@ export interface SeoSettings {
   updatedAt?: string;
 }
 
+export type WorkspaceRole = 'owner' | 'director';
+
+export interface WorkspaceAccessConfig {
+  id: 'director';
+  role: 'director';
+  email: string;
+  displayName: string;
+  active: boolean;
+  updatedAt?: string;
+}
+
 export interface AdminUser {
   uid: string;
   email: string;
   displayName?: string;
-  role: 'owner';
+  role: WorkspaceRole;
   active: boolean;
   lastLoginAt?: string;
   createdAt?: string;

@@ -2,24 +2,14 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
-    }
-
-    function isVerifiedOwnerEmail() {
-      return isVerifiedUser() && request.auth.token.email == 'sanjeewakuma638@gmail.com';
+    function isOwner() {
+      return request.auth != null
+        && request.auth.uid == 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3'
+        && request.auth.token.email == 'hioppa.lk@gmail.com';
     }
 
     function isOwnerAdmin() {
-      return isVerifiedOwnerEmail()
-        || (isVerifiedUser()
-          && exists(/databases/$(database)/documents/adminUsers/$(request.auth.uid))
-          && get(/databases/$(database)/documents/adminUsers/$(request.auth.uid)).data.role == 'owner'
-          && get(/databases/$(database)/documents/adminUsers/$(request.auth.uid)).data.active == true);
+      return isOwner();
     }
 
     function isValidId(id) {
@@ -292,10 +282,22 @@ service cloud.firestore {
     function isValidAdminUser(data, uid) {
       return data.keys().hasAll(['uid', 'email', 'role', 'active', 'createdAt', 'updatedAt'])
         && data.uid == uid
-        && isValidString(data.email, 5, 160)
+        && isValidString(data.email, 0, 160)
         && data.role == 'owner'
         && data.active is bool
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceAccess(data, docId) {
+      return data.keys().hasAll(['id', 'role', 'email', 'displayName', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'role', 'email', 'displayName', 'active', 'updatedAt'])
+        && data.id == docId
+        && docId == 'director'
+        && data.role == 'director'
+        && isValidString(data.email, 5, 160)
+        && isValidString(data.displayName, 1, 120)
+        && data.active is bool
         && data.updatedAt is timestamp;
     }
 
@@ -319,7 +321,7 @@ service cloud.firestore {
     // Status-gated public CMS collections
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isVerifiedOwnerEmail();
+      allow list: if resource.data.status == 'published' || isOwnerAdmin();
       allow create: if isValidId(productId)
         && isOwnerAdmin()
         && isValidProduct(incoming())
@@ -337,7 +339,7 @@ service cloud.firestore {
 
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isVerifiedOwnerEmail();
+      allow list: if resource.data.status == 'published' || isOwnerAdmin();
       allow create: if isValidId(categoryId)
         && isOwnerAdmin()
         && isValidCategory(incoming())
@@ -355,7 +357,7 @@ service cloud.firestore {
 
     match /brands/{brandId} {
       allow get: if isValidId(brandId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isVerifiedOwnerEmail();
+      allow list: if resource.data.status == 'published' || isOwnerAdmin();
       allow create: if isValidId(brandId)
         && isOwnerAdmin()
         && isValidBrand(incoming())
@@ -373,7 +375,7 @@ service cloud.firestore {
 
     match /collections/{collectionId} {
       allow get: if isValidId(collectionId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isVerifiedOwnerEmail();
+      allow list: if resource.data.status == 'published' || isOwnerAdmin();
       allow create: if isValidId(collectionId)
         && isOwnerAdmin()
         && isValidCollection(incoming())
@@ -391,7 +393,7 @@ service cloud.firestore {
 
     match /offers/{offerId} {
       allow get: if isValidId(offerId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isVerifiedOwnerEmail();
+      allow list: if resource.data.status == 'published' || isOwnerAdmin();
       allow create: if isValidId(offerId)
         && isOwnerAdmin()
         && isValidOffer(incoming())
@@ -409,7 +411,7 @@ service cloud.firestore {
 
     match /homepageSections/{sectionId} {
       allow get: if isValidId(sectionId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isVerifiedOwnerEmail();
+      allow list: if resource.data.status == 'published' || isOwnerAdmin();
       allow create: if isValidId(sectionId)
         && isOwnerAdmin()
         && isValidHomepageSection(incoming())
@@ -427,7 +429,7 @@ service cloud.firestore {
 
     match /websitePolicies/{policyId} {
       allow get: if isValidId(policyId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isVerifiedOwnerEmail();
+      allow list: if resource.data.status == 'published' || isOwnerAdmin();
       allow create: if isValidId(policyId)
         && isOwnerAdmin()
         && isValidPolicy(incoming())
@@ -446,7 +448,7 @@ service cloud.firestore {
     // Enabled-gated social links
     match /socialLinks/{linkId} {
       allow get: if isValidId(linkId) && (existing().enabled == true || isOwnerAdmin());
-      allow list: if resource.data.enabled == true || isVerifiedOwnerEmail();
+      allow list: if resource.data.enabled == true || isOwnerAdmin();
       allow create: if isValidId(linkId)
         && isOwnerAdmin()
         && isValidSocialLink(incoming())
@@ -465,7 +467,7 @@ service cloud.firestore {
     // Singleton public storefront configuration documents (docId == 'main')
     match /navigation/{docId} {
       allow get: if isValidId(docId) && (docId == 'main' || isOwnerAdmin());
-      allow list: if isVerifiedOwnerEmail();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(docId)
         && isOwnerAdmin()
         && isValidNavigation(incoming())
@@ -479,7 +481,7 @@ service cloud.firestore {
 
     match /contactSettings/{docId} {
       allow get: if isValidId(docId) && (docId == 'main' || isOwnerAdmin());
-      allow list: if isVerifiedOwnerEmail();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(docId)
         && isOwnerAdmin()
         && isValidContactSettings(incoming())
@@ -493,7 +495,7 @@ service cloud.firestore {
 
     match /footerSettings/{docId} {
       allow get: if isValidId(docId) && (docId == 'main' || isOwnerAdmin());
-      allow list: if isVerifiedOwnerEmail();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(docId)
         && isOwnerAdmin()
         && isValidFooterSettings(incoming())
@@ -507,7 +509,7 @@ service cloud.firestore {
 
     match /websiteSettings/{docId} {
       allow get: if isValidId(docId) && (docId == 'main' || isOwnerAdmin());
-      allow list: if isVerifiedOwnerEmail();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(docId)
         && isOwnerAdmin()
         && isValidWebsiteSettings(incoming())
@@ -521,7 +523,7 @@ service cloud.firestore {
 
     match /seoSettings/{docId} {
       allow get: if isValidId(docId) && (docId == 'main' || isOwnerAdmin());
-      allow list: if isVerifiedOwnerEmail();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(docId)
         && isOwnerAdmin()
         && isValidSeoSettings(incoming())
@@ -533,10 +535,10 @@ service cloud.firestore {
       allow delete: if isValidId(docId) && isOwnerAdmin();
     }
 
-    // Media Library (Owner lists/manages; single metadata doc readable if valid ID)
+    // Media Library (Owner only)
     match /mediaLibrary/{mediaId} {
-      allow get: if isValidId(mediaId);
-      allow list: if isVerifiedOwnerEmail();
+      allow get: if isValidId(mediaId) && isOwnerAdmin();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(mediaId)
         && isOwnerAdmin()
         && isValidMediaItem(incoming())
@@ -554,14 +556,16 @@ service cloud.firestore {
 
     // Owner Admin Users & Immutable Activity Logs
     match /adminUsers/{uid} {
-      allow get: if isValidId(uid) && ((isVerifiedUser() && request.auth.uid == uid) || isOwnerAdmin());
-      allow list: if isVerifiedOwnerEmail();
+      allow get: if isValidId(uid) && isOwnerAdmin();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(uid)
+        && uid == 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3'
         && isOwnerAdmin()
         && isValidAdminUser(incoming(), uid)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(uid)
+        && uid == 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3'
         && isOwnerAdmin()
         && isValidAdminUser(incoming(), uid)
         && incoming().createdAt == existing().createdAt
@@ -569,9 +573,30 @@ service cloud.firestore {
       allow delete: if isValidId(uid) && isOwnerAdmin();
     }
 
+    match /workspaceAccess/{docId} {
+      allow get: if isValidId(docId)
+        && request.auth != null
+        && (
+          isOwnerAdmin()
+          || (docId == 'director'
+            && resource.data.active == true
+            && request.auth.token.email == resource.data.email)
+        );
+      allow list: if isOwnerAdmin();
+      allow create: if isValidId(docId)
+        && isOwnerAdmin()
+        && isValidWorkspaceAccess(incoming(), docId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isOwnerAdmin()
+        && isValidWorkspaceAccess(incoming(), docId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwnerAdmin();
+    }
+
     match /activityLogs/{logId} {
       allow get: if isValidId(logId) && isOwnerAdmin();
-      allow list: if isVerifiedOwnerEmail();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(logId)
         && isOwnerAdmin()
         && isValidActivityLog(incoming())
@@ -583,7 +608,7 @@ service cloud.firestore {
     // Public write-only newsletter and contact concierge intake
     match /newsletter_subscribers/{subscriberId} {
       allow get: if isValidId(subscriberId) && isOwnerAdmin();
-      allow list: if isVerifiedOwnerEmail();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(subscriberId)
         && incoming().keys().hasAll(['email', 'source', 'subscribedAt'])
         && incoming().keys().hasOnly(['email', 'source', 'subscribedAt'])
@@ -595,7 +620,7 @@ service cloud.firestore {
 
     match /contact_messages/{messageId} {
       allow get: if isValidId(messageId) && isOwnerAdmin();
-      allow list: if isVerifiedOwnerEmail();
+      allow list: if isOwnerAdmin();
       allow create: if isValidId(messageId)
         && incoming().keys().hasAll(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt'])
         && incoming().keys().hasOnly(['id', 'name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt'])

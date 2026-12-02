@@ -549,10 +549,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "WorkspaceAccess": {
+      "title": "WorkspaceAccess",
+      "description": "Owner-managed authorization record for the dedicated Director account",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "role": { "type": "string", "enum": ["director"] },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "role", "email", "displayName", "active", "updatedAt"]
     }
   },
   "auth": {
-    "providers": ["google.com", "password"]
+    "providers": ["password"]
   },
   "firestore": {
     "/products/{productId}": {
@@ -614,6 +628,10 @@
     "/adminUsers/{uid}": {
       "schema": "AdminUser",
       "description": "Authorized Owner account registry"
+    },
+    "/workspaceAccess/{docId}": {
+      "schema": "WorkspaceAccess",
+      "description": "Owner-configured Director access record"
     },
     "/activityLogs/{logId}": {
       "schema": "ActivityLog",

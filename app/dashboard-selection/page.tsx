@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -9,35 +9,38 @@ import {
   Briefcase,
   Building2,
   CheckCircle2,
-  Clock,
   Globe,
   ShieldCheck,
-  X,
 } from 'lucide-react';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { useCms } from '@/components/CmsContext';
 
-interface ComingSoonModalState {
-  open: boolean;
-  title: string;
-  message: string;
-}
-
 export default function DashboardSelectionPage() {
   const router = useRouter();
-  const { authReady, isAuthorizedOwner } = useAdminAuth();
+  const { authReady, isAuthorizedOwner, isAuthorizedDirector } = useAdminAuth();
   const { websiteSettings, footerSettings } = useCms();
-  const [modal, setModal] = useState<ComingSoonModalState>({
-    open: false,
-    title: '',
-    message: '',
-  });
 
   const handleOpenWebsiteDashboard = () => {
     if (authReady && isAuthorizedOwner) {
       router.push('/admin');
     } else {
       router.push('/admin/login');
+    }
+  };
+
+  const handleOpenOwnerDashboard = () => {
+    if (authReady && isAuthorizedOwner) {
+      router.push('/owner-dashboard');
+    } else {
+      router.push('/admin/login?next=/owner-dashboard');
+    }
+  };
+
+  const handleOpenDirectorDashboard = () => {
+    if (authReady && isAuthorizedDirector) {
+      router.push('/director-dashboard');
+    } else {
+      router.push('/director-dashboard/login');
     }
   };
 
@@ -90,7 +93,7 @@ export default function DashboardSelectionPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
-          {/* Card 01: Website Dashboard (Available) */}
+          {/* Card 01: Website Dashboard (Owner) */}
           <div
             onClick={handleOpenWebsiteDashboard}
             role="button"
@@ -110,7 +113,7 @@ export default function DashboardSelectionPage() {
                 </div>
                 <span className="inline-flex items-center gap-1.5 bg-[#e8f5e9] text-[#1b5e20] border border-[#81c784] text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full">
                   <CheckCircle2 className="w-3.5 h-3.5 text-[#388e3c]" />
-                  <span>Available</span>
+                  <span>Owner Access</span>
                 </span>
               </div>
 
@@ -141,174 +144,109 @@ export default function DashboardSelectionPage() {
             </div>
           </div>
 
-          {/* Card 02: Owner Dashboard (Coming Soon) */}
+          {/* Card 02: Owner Dashboard (Owner) */}
           <div
-            onClick={() =>
-              setModal({
-                open: true,
-                title: 'Owner Dashboard',
-                message:
-                  'Owner Dashboard is currently under development and will be available in a future update.',
-              })
-            }
+            onClick={handleOpenOwnerDashboard}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                setModal({
-                  open: true,
-                  title: 'Owner Dashboard',
-                  message:
-                    'Owner Dashboard is currently under development and will be available in a future update.',
-                });
+                handleOpenOwnerDashboard();
               }
             }}
-            className="group cursor-pointer bg-white rounded-2xl border border-[#e2e8e2] hover:border-[#81c784] p-7 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between"
+            className="group cursor-pointer bg-white rounded-2xl border-2 border-[#a5d6a7] hover:border-[#1b5e20] p-7 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-3 mb-6">
-                <div className="w-13 h-13 rounded-2xl bg-[#f0f5ee] text-[#388e3c] border border-[#e2e8e2] flex items-center justify-center">
+                <div className="w-13 h-13 rounded-2xl bg-[#1b5e20] text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
                   <Building2 className="w-6 h-6" />
                 </div>
-                <span className="inline-flex items-center gap-1.5 bg-[#f5f7f5] text-[#4a554a] border border-[#e2e8e2] text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full">
-                  <Clock className="w-3.5 h-3.5 text-[#717a6d]" />
-                  <span>Coming Soon</span>
+                <span className="inline-flex items-center gap-1.5 bg-[#e8f5e9] text-[#1b5e20] border border-[#81c784] text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#388e3c]" />
+                  <span>Owner Access</span>
                 </span>
               </div>
 
-              <span className="text-[11px] font-bold uppercase tracking-widest text-[#717a6d]">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-[#388e3c]">
                 Workspace 02
               </span>
-              <h2 className="text-xl font-extrabold text-[#171c18] mt-1">Owner Dashboard</h2>
+              <h2 className="text-xl font-extrabold text-[#171c18] mt-1 group-hover:text-[#1b5e20] transition-colors">
+                Owner Dashboard
+              </h2>
               <p className="text-xs md:text-sm text-[#4a554a] mt-3 leading-relaxed">
-                Manage overall business operations, sales performance, financial information,
-                inventory, reports, business activities, and company-wide management functions.
+                Executive Owner overview of HI OPPA storefront performance, catalog summary,
+                banking details, and Website CMS management shortcuts.
               </p>
             </div>
 
             <div className="mt-8 pt-5 border-t border-[#e2e8e2]">
               <button
                 type="button"
-                className="w-full h-11 rounded-xl bg-[#f5f7f5] hover:bg-[#e8f5e9] text-[#4a554a] hover:text-[#1b5e20] border border-[#e2e8e2] font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenOwnerDashboard();
+                }}
+                className="w-full h-11 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xs transition-colors"
               >
                 <span>Open Owner Dashboard</span>
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </button>
             </div>
           </div>
 
-          {/* Card 03: Director Dashboard (Coming Soon) */}
+          {/* Card 03: Director Dashboard (Director) */}
           <div
-            onClick={() =>
-              setModal({
-                open: true,
-                title: 'Director Dashboard',
-                message:
-                  'Director Dashboard is currently under development and will be available in a future update.',
-              })
-            }
+            onClick={handleOpenDirectorDashboard}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                setModal({
-                  open: true,
-                  title: 'Director Dashboard',
-                  message:
-                    'Director Dashboard is currently under development and will be available in a future update.',
-                });
+                handleOpenDirectorDashboard();
               }
             }}
-            className="group cursor-pointer bg-white rounded-2xl border border-[#e2e8e2] hover:border-[#81c784] p-7 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all flex flex-col justify-between md:col-span-2 lg:col-span-1"
+            className="group cursor-pointer bg-white rounded-2xl border-2 border-[#a5d6a7] hover:border-[#1b5e20] p-7 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all flex flex-col justify-between md:col-span-2 lg:col-span-1"
           >
             <div>
               <div className="flex items-center justify-between gap-3 mb-6">
-                <div className="w-13 h-13 rounded-2xl bg-[#f0f5ee] text-[#388e3c] border border-[#e2e8e2] flex items-center justify-center">
+                <div className="w-13 h-13 rounded-2xl bg-[#388e3c] text-white flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
                   <Briefcase className="w-6 h-6" />
                 </div>
-                <span className="inline-flex items-center gap-1.5 bg-[#f5f7f5] text-[#4a554a] border border-[#e2e8e2] text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full">
-                  <Clock className="w-3.5 h-3.5 text-[#717a6d]" />
-                  <span>Coming Soon</span>
+                <span className="inline-flex items-center gap-1.5 bg-[#e8f5e9] text-[#1b5e20] border border-[#81c784] text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#388e3c]" />
+                  <span>Director Access</span>
                 </span>
               </div>
 
-              <span className="text-[11px] font-bold uppercase tracking-widest text-[#717a6d]">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-[#388e3c]">
                 Workspace 03
               </span>
-              <h2 className="text-xl font-extrabold text-[#171c18] mt-1">Director Dashboard</h2>
+              <h2 className="text-xl font-extrabold text-[#171c18] mt-1 group-hover:text-[#1b5e20] transition-colors">
+                Director Dashboard
+              </h2>
               <p className="text-xs md:text-sm text-[#4a554a] mt-3 leading-relaxed">
-                Manage daily business operations, products, orders, inventory activities, suppliers,
-                purchasing, customer operations, and operational performance.
+                Dedicated Director workspace with separate login credentials for daily product
+                catalog visibility, active promotions, and store operations reference.
               </p>
             </div>
 
             <div className="mt-8 pt-5 border-t border-[#e2e8e2]">
               <button
                 type="button"
-                className="w-full h-11 rounded-xl bg-[#f5f7f5] hover:bg-[#e8f5e9] text-[#4a554a] hover:text-[#1b5e20] border border-[#e2e8e2] font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenDirectorDashboard();
+                }}
+                className="w-full h-11 rounded-xl bg-[#388e3c] hover:bg-[#1b5e20] text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xs transition-colors"
               >
                 <span>Open Director Dashboard</span>
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </button>
             </div>
           </div>
         </div>
       </div>
-
-      {/* Coming Soon Modal */}
-      {modal.open && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-xs"
-            onClick={() => setModal((prev) => ({ ...prev, open: false }))}
-          />
-          <div className="relative z-10 max-w-md w-full bg-white rounded-2xl border border-[#e2e8e2] p-6 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center">
-                  <Clock className="w-5 h-5" />
-                </div>
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#388e3c]">
-                    Coming Soon
-                  </span>
-                  <h3 className="text-lg font-extrabold text-[#171c18]">{modal.title}</h3>
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setModal((prev) => ({ ...prev, open: false }))}
-                className="p-1.5 rounded-lg text-[#4a554a] hover:bg-[#f5f7f5]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-sm text-[#4a554a] leading-relaxed">{modal.message}</p>
-
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setModal((prev) => ({ ...prev, open: false }))}
-                className="px-4 py-2 rounded-lg border border-[#e2e8e2] text-xs font-bold text-[#171c18] hover:bg-[#f5f7f5]"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setModal((prev) => ({ ...prev, open: false }));
-                  handleOpenWebsiteDashboard();
-                }}
-                className="px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider"
-              >
-                Open Website Dashboard
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -4,19 +4,21 @@ service firebase.storage {
   match /b/{bucket}/o {
     function isOwner() {
       return request.auth != null
-        && request.auth.token.email_verified == true
-        && (request.auth.token.email == 'sanjeewakuma638@gmail.com'
-          || (firestore.exists(/databases/(default)/documents/adminUsers/$(request.auth.uid))
-            && firestore.get(/databases/(default)/documents/adminUsers/$(request.auth.uid)).data.role == 'owner'
-            && firestore.get(/databases/(default)/documents/adminUsers/$(request.auth.uid)).data.active == true));
+        && request.auth.uid == 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3'
+        && request.auth.token.email == 'hioppa.lk@gmail.com';
     }
 
     match /cms-media/{allPaths=**} {
       allow read: if true;
-      allow write: if isOwner()
-        && request.resource.size < 10 * 1024 * 1024
-        && (request.resource.contentType.matches('image/.*')
-          || request.resource.contentType.matches('video/.*'));
+      allow create, update: if isOwner()
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType != null
+        && (
+          request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif|avif)')
+          || request.resource.contentType.matches('video/(mp4|webm|quicktime)')
+        );
       allow delete: if isOwner();
     }
 
