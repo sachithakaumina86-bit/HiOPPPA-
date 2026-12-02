@@ -755,7 +755,7 @@ function HomepageBuilderContent() {
               ...editing,
               config: { ...editing.config, heroImageUrl: url },
             });
-          } else {
+          } else if (mediaPickerTarget.type === 'slide') {
             const isVideo =
               item?.mediaType === 'video' ||
               Boolean(item?.contentType?.startsWith('video/')) ||

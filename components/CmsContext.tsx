@@ -121,7 +121,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     void testConnection();
     const unsubs: Array<() => void> = [];
 
-    const listenStatusCollection = <T extends Record<string, unknown>>(
+    const listenStatusCollection = <T extends object>(
       name: string,
       setter: (items: T[]) => void
     ) => {
@@ -165,7 +165,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       )
     );
 
-    const listenSingleton = <T extends Record<string, unknown>>(
+    const listenSingleton = <T extends object>(
       colName: string,
       setter: (item: T | null) => void
     ) => {

@@ -98,7 +98,7 @@ export function timestampToIso(val: unknown): string | undefined {
   return undefined;
 }
 
-export function normalizeDoc<T extends Record<string, unknown>>(raw: Record<string, unknown>, id: string): T {
+export function normalizeDoc<T extends object>(raw: Record<string, unknown>, id: string): T {
   return {
     ...raw,
     id: (raw.id as string) || id,
@@ -199,7 +199,7 @@ export function subscribeActivityLogs(
 }
 
 // Generic admin collection subscription
-export function subscribeAdminCollection<T extends Record<string, unknown>>(
+export function subscribeAdminCollection<T extends object>(
   collectionName: string,
   callback: (items: T[]) => void,
   onError?: (err: unknown) => void
