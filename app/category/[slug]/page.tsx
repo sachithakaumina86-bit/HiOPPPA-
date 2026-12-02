@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
-import { CatalogBrowser } from '@/components/CatalogBrowser';
+import { DynamicCategoryClient } from '@/components/DynamicRouteClients';
 import { CATEGORIES, getCategoryBySlug } from '@/lib/catalog';
 
 export function generateStaticParams() {
@@ -15,7 +14,10 @@ export async function generateMetadata({
   const { slug } = await params;
   const category = getCategoryBySlug(slug);
   if (!category) {
-    return { title: 'Category Not Found | HI OPPA' };
+    return {
+      title: `${slug.replace(/-/g, ' ').toUpperCase()} | HI OPPA`,
+      description: 'Explore authentic South Korean imports at HI OPPA Sri Lanka.',
+    };
   }
   return {
     title: `${category.name} — ${category.subtitle} | HI OPPA`,
@@ -30,16 +32,6 @@ export default async function CategoryPage({
 }) {
   const { slug } = await params;
   const category = getCategoryBySlug(slug);
-  if (!category) {
-    notFound();
-  }
 
-  return (
-    <CatalogBrowser
-      title={`${category.name} — ${category.subtitle}`}
-      subtitle={category.description}
-      breadcrumbLabel={category.name}
-      lockedCategory={category.slug}
-    />
-  );
+  return <DynamicCategoryClient slug={slug} initialCategory={category} />;
 }

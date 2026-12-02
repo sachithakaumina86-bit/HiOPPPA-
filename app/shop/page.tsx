@@ -13,12 +13,7 @@ export default async function ShopPage({
   searchParams: Promise<{ collection?: string; q?: string }>;
 }) {
   const params = await searchParams;
-  const col =
-    params.collection === 'new' ||
-    params.collection === 'bestsellers' ||
-    params.collection === 'offers'
-      ? params.collection
-      : 'all';
+  const col = (params.collection || 'all').trim() || 'all';
 
   return (
     <CatalogBrowser

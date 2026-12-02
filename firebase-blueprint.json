@@ -2,202 +2,630 @@
   "entities": {
     "Product": {
       "title": "Product",
-      "description": "Authentic Korean imported product in the HI OPPA catalog",
+      "description": "HI OPPA CMS product item published to the Sri Lankan storefront",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "slug": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[a-z0-9\\-]+$" },
-        "brand": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "mainCategory": { "type": "string", "enum": ["k-beauty", "k-food", "k-lifestyle", "k-goods"] },
-        "subcategory": { "type": "string", "minLength": 1, "maxLength": 100 },
-        "description": { "type": "string", "maxLength": 4000 },
+        "id": { "type": "string" },
+        "slug": { "type": "string" },
+        "sku": { "type": "string" },
+        "name": { "type": "string" },
+        "brand": { "type": "string" },
+        "brandSlug": { "type": "string" },
+        "mainCategory": { "type": "string" },
+        "mainCategoryLabel": { "type": "string" },
+        "subcategory": { "type": "string" },
+        "shortDescription": { "type": "string" },
+        "description": { "type": "string" },
         "priceLkr": { "type": "number" },
         "originalPriceLkr": { "type": "number" },
-        "stockQuantity": { "type": "integer" },
-        "availabilityStatus": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock", "preorder"] },
-        "sku": { "type": "string", "maxLength": 64 },
-        "isSampleData": { "type": "boolean" }
-      },
-      "required": ["id", "name", "slug", "brand", "mainCategory", "priceLkr", "stockQuantity", "availabilityStatus"]
-    },
-    "CustomerProfile": {
-      "title": "CustomerProfile",
-      "description": "Authenticated customer profile stored privately per UID",
-      "type": "object",
-      "properties": {
-        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "email": { "type": "string", "format": "email", "maxLength": 254 },
-        "phone": { "type": "string", "maxLength": 30 },
-        "preferredDistrict": { "type": "string", "maxLength": 80 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
-    },
-    "CustomerAddress": {
-      "title": "CustomerAddress",
-      "description": "Saved Sri Lankan delivery address belonging to a customer",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "label": { "type": "string", "minLength": 1, "maxLength": 60 },
-        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "phone": { "type": "string", "minLength": 7, "maxLength": 30 },
-        "addressLine": { "type": "string", "minLength": 5, "maxLength": 300 },
-        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "postalCode": { "type": "string", "maxLength": 20 },
-        "isDefault": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["id", "customerId", "label", "fullName", "phone", "addressLine", "district", "city", "isDefault", "createdAt", "updatedAt"]
-    },
-    "CartItem": {
-      "title": "CartItem",
-      "description": "Persisted shopping cart item for an authenticated customer",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "variantId": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "quantity": { "type": "integer" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["id", "customerId", "productId", "variantId", "quantity", "updatedAt"]
-    },
-    "WishlistItem": {
-      "title": "WishlistItem",
-      "description": "Saved wishlist product reference for an authenticated customer",
-      "type": "object",
-      "properties": {
-        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "addedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["productId", "customerId", "addedAt"]
-    },
-    "Order": {
-      "title": "Order",
-      "description": "Validated customer order created via HI OPPA checkout",
-      "type": "object",
-      "properties": {
-        "orderId": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "customerName": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "customerEmail": { "type": "string", "format": "email", "maxLength": 254 },
-        "customerPhone": { "type": "string", "minLength": 7, "maxLength": 30 },
-        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "addressLine": { "type": "string", "minLength": 5, "maxLength": 300 },
-        "postalCode": { "type": "string", "maxLength": 20 },
-        "deliveryNotes": { "type": "string", "maxLength": 500 },
-        "subtotal": { "type": "number" },
-        "shippingFee": { "type": "number" },
-        "discount": { "type": "number" },
-        "total": { "type": "number" },
-        "paymentMethod": { "type": "string", "enum": ["cod", "bank_transfer"] },
-        "paymentStatus": { "type": "string", "enum": ["pending", "cash_on_delivery", "awaiting_transfer"] },
-        "orderStatus": { "type": "string", "enum": ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"] },
-        "itemCount": { "type": "integer" },
+        "badge": { "type": "string" },
+        "originTag": { "type": "string" },
+        "stockQuantity": { "type": "number" },
+        "availabilityStatus": {
+          "type": "string",
+          "enum": ["in_stock", "low_stock", "out_of_stock", "preorder"]
+        },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "soldCountLabel": { "type": "string" },
+        "isFeatured": { "type": "boolean" },
+        "isBestSeller": { "type": "boolean" },
+        "isNewArrival": { "type": "boolean" },
+        "isSpecialOffer": { "type": "boolean" },
+        "isSampleData": { "type": "boolean" },
+        "image": { "type": "string" },
+        "gallery": { "type": "array", "items": { "type": "string" } },
+        "galleryMeta": { "type": "array", "items": { "type": "object" } },
+        "lotCode": { "type": "string" },
+        "packSummary": { "type": "string" },
+        "collectionSlugs": { "type": "array", "items": { "type": "string" } },
+        "benefits": { "type": "array", "items": { "type": "string" } },
+        "specifications": { "type": "array", "items": { "type": "object" } },
+        "usageSteps": { "type": "array", "items": { "type": "object" } },
+        "keyIngredients": { "type": "array", "items": { "type": "object" } },
+        "inciFormula": { "type": "string" },
+        "clinicalMetrics": { "type": "array", "items": { "type": "object" } },
+        "clinicalNote": { "type": "string" },
+        "variants": { "type": "array", "items": { "type": "object" } },
+        "companionProductId": { "type": "string" },
+        "sampleReviews": { "type": "array", "items": { "type": "object" } },
+        "seoTitle": { "type": "string" },
+        "seoDescription": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "displayOrder": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "orderId",
-        "customerId",
-        "customerName",
-        "customerEmail",
-        "customerPhone",
-        "district",
-        "city",
-        "addressLine",
-        "subtotal",
-        "shippingFee",
-        "discount",
-        "total",
-        "paymentMethod",
-        "paymentStatus",
-        "orderStatus",
-        "itemCount",
+        "id",
+        "slug",
+        "sku",
+        "name",
+        "brand",
+        "brandSlug",
+        "mainCategory",
+        "mainCategoryLabel",
+        "subcategory",
+        "shortDescription",
+        "description",
+        "priceLkr",
+        "originTag",
+        "stockQuantity",
+        "availabilityStatus",
+        "rating",
+        "reviewCount",
+        "lotCode",
+        "packSummary",
+        "benefits",
+        "usageSteps",
+        "keyIngredients",
+        "variants",
+        "status",
         "createdAt",
         "updatedAt"
       ]
     },
-    "NewsletterSubscriber": {
-      "title": "NewsletterSubscriber",
-      "description": "Newsletter subscription record keyed by normalized email hash or id",
+    "Category": {
+      "title": "Category",
+      "description": "Storefront category or subcategory definition",
       "type": "object",
       "properties": {
-        "email": { "type": "string", "format": "email", "maxLength": 254 },
-        "source": { "type": "string", "maxLength": 60 },
+        "id": { "type": "string" },
+        "slug": { "type": "string" },
+        "name": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "itemCountLabel": { "type": "string" },
+        "ctaLabel": { "type": "string" },
+        "image": { "type": "string" },
+        "parentSlug": { "type": "string" },
+        "subcategories": { "type": "array", "items": { "type": "string" } },
+        "displayOrder": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "showOnHomepage": { "type": "boolean" },
+        "seoTitle": { "type": "string" },
+        "seoDescription": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "name",
+        "subtitle",
+        "description",
+        "itemCountLabel",
+        "ctaLabel",
+        "displayOrder",
+        "enabled",
+        "showOnHomepage",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Brand": {
+      "title": "Brand",
+      "description": "Korean brand directory item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "slug": { "type": "string" },
+        "name": { "type": "string" },
+        "tagline": { "type": "string" },
+        "specialty": { "type": "string" },
+        "description": { "type": "string" },
+        "countryOrigin": { "type": "string" },
+        "primaryCategory": { "type": "string" },
+        "logoImage": { "type": "string" },
+        "coverImage": { "type": "string" },
+        "featured": { "type": "boolean" },
+        "enabled": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "seoTitle": { "type": "string" },
+        "seoDescription": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "name",
+        "tagline",
+        "specialty",
+        "description",
+        "countryOrigin",
+        "primaryCategory",
+        "featured",
+        "enabled",
+        "displayOrder",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Collection": {
+      "title": "Collection",
+      "description": "Curated product collection managed from CMS",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "slug": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "image": { "type": "string" },
+        "coverImage": { "type": "string" },
+        "productIds": { "type": "array", "items": { "type": "string" } },
+        "featured": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "seoTitle": { "type": "string" },
+        "seoDescription": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "description",
+        "productIds",
+        "featured",
+        "displayOrder",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Offer": {
+      "title": "Offer",
+      "description": "Promotional discount campaign or flash deal",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "slug": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "badgeText": { "type": "string" },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed"] },
+        "discountValue": { "type": "number" },
+        "targetType": { "type": "string", "enum": ["products", "categories", "brands"] },
+        "targetIds": { "type": "array", "items": { "type": "string" } },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "bannerImage": { "type": "string" },
+        "showOnHomepage": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "discountType",
+        "discountValue",
+        "targetType",
+        "targetIds",
+        "startDate",
+        "endDate",
+        "showOnHomepage",
+        "active",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HomepageSection": {
+      "title": "HomepageSection",
+      "description": "Configurable ordered homepage section and content payload",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "sectionKey": { "type": "string" },
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "description": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "order": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "config": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "sectionKey",
+        "title",
+        "enabled",
+        "order",
+        "status",
+        "config",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NavigationConfig": {
+      "title": "NavigationConfig",
+      "description": "Top header and footer navigation configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "headerItems": { "type": "array", "items": { "type": "object" } },
+        "footerGroups": { "type": "array", "items": { "type": "object" } },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "headerItems", "footerGroups", "updatedAt"]
+    },
+    "ContactSettings": {
+      "title": "ContactSettings",
+      "description": "Official contact numbers, WhatsApp, email, address, bank details, and hours",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "whatsappNumber": { "type": "string" },
+        "whatsappDisplay": { "type": "string" },
+        "secondaryPhone": { "type": "string" },
+        "email": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "privacyEmail": { "type": "string" },
+        "officeAddress": { "type": "string" },
+        "city": { "type": "string" },
+        "province": { "type": "string" },
+        "country": { "type": "string" },
+        "businessHours": { "type": "string" },
+        "whatsappButtonLabel": { "type": "string" },
+        "contactButtonLabel": { "type": "string" },
+        "primaryBank": { "type": "object" },
+        "secondaryBank": { "type": "object" },
+        "bankInstructions": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "whatsappNumber",
+        "whatsappDisplay",
+        "email",
+        "supportEmail",
+        "officeAddress",
+        "city",
+        "province",
+        "country",
+        "businessHours",
+        "primaryBank",
+        "secondaryBank",
+        "updatedAt"
+      ]
+    },
+    "SocialLink": {
+      "title": "SocialLink",
+      "description": "Social media platform button item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "platform": { "type": "string" },
+        "label": { "type": "string" },
+        "url": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "platform",
+        "label",
+        "url",
+        "enabled",
+        "order",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebsitePolicy": {
+      "title": "WebsitePolicy",
+      "description": "Editable storefront page and legal/information policy",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "slug": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "content": { "type": "string" },
+        "displayOrder": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "slug",
+        "title",
+        "content",
+        "displayOrder",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FooterSettings": {
+      "title": "FooterSettings",
+      "description": "Global footer layout, brand copy, legal registration notice, and badges",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "footerLogoUrl": { "type": "string" },
+        "hetlLogoUrl": { "type": "string" },
+        "companyDescription": { "type": "string" },
+        "legalEntity": { "type": "string" },
+        "registrationNo": { "type": "string" },
+        "copyrightText": { "type": "string" },
+        "paymentBadges": { "type": "array", "items": { "type": "string" } },
+        "showCompanySection": { "type": "boolean" },
+        "showSocialSection": { "type": "boolean" },
+        "showNewsletterPrompt": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "companyDescription",
+        "legalEntity",
+        "registrationNo",
+        "copyrightText",
+        "paymentBadges",
+        "updatedAt"
+      ]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Uploaded Firebase Storage or local asset metadata record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "altText": { "type": "string" },
+        "url": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "mediaType": { "type": "string" },
+        "contentType": { "type": "string" },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "altText",
+        "url",
+        "mediaType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WebsiteSettings": {
+      "title": "WebsiteSettings",
+      "description": "Global storefront appearance, announcement bar, currency, and publishing state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "websiteName": { "type": "string" },
+        "logoUrl": { "type": "string" },
+        "hetlLogoUrl": { "type": "string" },
+        "faviconUrl": { "type": "string" },
+        "announcementEnabled": { "type": "boolean" },
+        "announcementText": { "type": "string" },
+        "currencyCode": { "type": "string" },
+        "currencySymbol": { "type": "string" },
+        "sitePublished": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "newsletterHeading": { "type": "string" },
+        "newsletterDescription": { "type": "string" },
+        "standardShippingFeeLkr": { "type": "number" },
+        "outstationShippingFeeLkr": { "type": "number" },
+        "gaMeasurementId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "websiteName",
+        "logoUrl",
+        "announcementEnabled",
+        "announcementText",
+        "currencyCode",
+        "currencySymbol",
+        "sitePublished",
+        "updatedAt"
+      ]
+    },
+    "SeoSettings": {
+      "title": "SeoSettings",
+      "description": "Global SEO metadata, OpenGraph assets, and page overrides",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "defaultMetaTitle": { "type": "string" },
+        "defaultMetaDescription": { "type": "string" },
+        "defaultOgImageUrl": { "type": "string" },
+        "keywords": { "type": "string" },
+        "pageOverrides": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "defaultMetaTitle",
+        "defaultMetaDescription",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Owner-only admin authorization record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner"] },
+        "active": { "type": "boolean" },
+        "lastLoginAt": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable CMS administrative audit entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "summary": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["email", "source", "createdAt"]
+      "required": [
+        "id",
+        "actorUid",
+        "actorEmail",
+        "action",
+        "entityType",
+        "entityId",
+        "summary",
+        "createdAt"
+      ]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Email newsletter opt-in",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "source": { "type": "string" },
+        "subscribedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "source", "subscribedAt"]
     },
     "ContactMessage": {
       "title": "ContactMessage",
-      "description": "Customer inquiry submitted via Contact Us form",
+      "description": "Public customer concierge inquiry submission",
       "type": "object",
       "properties": {
-        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
-        "email": { "type": "string", "format": "email", "maxLength": 254 },
-        "phone": { "type": "string", "maxLength": 30 },
-        "subject": { "type": "string", "minLength": 2, "maxLength": 160 },
-        "message": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "phone": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["name", "email", "subject", "message", "createdAt"]
+      "required": ["id", "name", "email", "subject", "message", "status", "createdAt"]
     }
+  },
+  "auth": {
+    "providers": ["google.com", "password"]
   },
   "firestore": {
     "/products/{productId}": {
-      "schema": { "$ref": "#/entities/Product" },
-      "description": "Publicly readable catalog products; writes restricted."
+      "schema": "Product",
+      "description": "Published or draft catalog items"
     },
     "/categories/{categoryId}": {
-      "schema": "string",
-      "description": "Publicly readable category metadata; writes restricted."
+      "schema": "Category",
+      "description": "Storefront categories"
     },
     "/brands/{brandId}": {
-      "schema": "string",
-      "description": "Publicly readable brand metadata; writes restricted."
+      "schema": "Brand",
+      "description": "Korean brand directory"
     },
-    "/customers/{customerId}": {
-      "schema": { "$ref": "#/entities/CustomerProfile" },
-      "description": "Private customer profile accessible strictly to its owner."
+    "/collections/{collectionId}": {
+      "schema": "Collection",
+      "description": "Curated product collections"
     },
-    "/customers/{customerId}/addresses/{addressId}": {
-      "schema": { "$ref": "#/entities/CustomerAddress" },
-      "description": "Saved Sri Lankan delivery addresses strictly owned by customerId."
+    "/offers/{offerId}": {
+      "schema": "Offer",
+      "description": "Promotional offers and flash deals"
     },
-    "/customers/{customerId}/cart/{cartItemId}": {
-      "schema": { "$ref": "#/entities/CartItem" },
-      "description": "Persisted cart items strictly owned by customerId."
+    "/homepageSections/{sectionId}": {
+      "schema": "HomepageSection",
+      "description": "Ordered homepage section blocks"
     },
-    "/customers/{customerId}/wishlist/{productId}": {
-      "schema": { "$ref": "#/entities/WishlistItem" },
-      "description": "Persisted wishlist items strictly owned by customerId."
+    "/navigation/{docId}": {
+      "schema": "NavigationConfig",
+      "description": "Header & footer navigation configuration"
     },
-    "/orders/{orderId}": {
-      "schema": { "$ref": "#/entities/Order" },
-      "description": "Customer orders isolated by customerId."
+    "/contactSettings/{docId}": {
+      "schema": "ContactSettings",
+      "description": "Official contact and bank settings"
     },
-    "/orders/{orderId}/items/{itemId}": {
-      "schema": "string",
-      "description": "Order line-item subcollection strictly bound to parent order owner."
+    "/socialLinks/{linkId}": {
+      "schema": "SocialLink",
+      "description": "Social media platform links"
+    },
+    "/websitePolicies/{policyId}": {
+      "schema": "WebsitePolicy",
+      "description": "About & storefront legal policy pages"
+    },
+    "/footerSettings/{docId}": {
+      "schema": "FooterSettings",
+      "description": "Footer content, legal registration notice, and badges"
+    },
+    "/mediaLibrary/{mediaId}": {
+      "schema": "MediaItem",
+      "description": "Uploaded asset metadata"
+    },
+    "/websiteSettings/{docId}": {
+      "schema": "WebsiteSettings",
+      "description": "Global site name, logos, announcement bar, and publishing status"
+    },
+    "/seoSettings/{docId}": {
+      "schema": "SeoSettings",
+      "description": "Global SEO settings"
+    },
+    "/adminUsers/{uid}": {
+      "schema": "AdminUser",
+      "description": "Authorized Owner account registry"
+    },
+    "/activityLogs/{logId}": {
+      "schema": "ActivityLog",
+      "description": "Immutable CMS administrative action logs"
     },
     "/newsletter_subscribers/{subscriberId}": {
-      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
-      "description": "Write-only newsletter signups from storefront."
+      "schema": "NewsletterSubscriber",
+      "description": "Public newsletter signups"
     },
     "/contact_messages/{messageId}": {
-      "schema": { "$ref": "#/entities/ContactMessage" },
-      "description": "Write-only contact form submissions."
+      "schema": "ContactMessage",
+      "description": "Public contact concierge messages"
     }
   }
 }

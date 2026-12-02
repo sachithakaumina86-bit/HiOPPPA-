@@ -1,28 +1,17 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import { CheckCircle2, Info, X } from 'lucide-react';
-import { auth, googleProvider, testConnection } from '@/lib/firebase';
-import { getProductById, PRODUCTS } from '@/lib/catalog';
 import {
-  clearCustomerCart,
-  ensureCustomerProfile,
   loadGuestCart,
   loadGuestWishlist,
   loadRecentlyViewed,
-  mergeGuestCartToFirestore,
   pushRecentlyViewed,
-  removeCustomerCartItem,
   saveGuestCart,
   saveGuestWishlist,
-  setCustomerWishlistItem,
-  subscribeCustomerAddresses,
-  subscribeCustomerCart,
-  subscribeCustomerWishlist,
-  upsertCustomerCartItem,
 } from '@/lib/store-service';
-import { CartItem, CustomerAddress, CustomerProfile, Product } from '@/lib/types';
+import { CartItem, Product } from '@/lib/types';
+import { useCms } from './CmsContext';
 
 export interface ToastItem {
   id: string;
@@ -40,13 +29,6 @@ export interface HydratedCartLine {
 }
 
 interface StoreContextValue {
-  user: User | null;
-  authReady: boolean;
-  profile: CustomerProfile | null;
-  refreshProfile: () => Promise<void>;
-  addresses: CustomerAddress[];
-  signInWithGoogle: () => Promise<User | null>;
-  logout: () => Promise<void>;
   cart: CartItem[];
   hydratedCart: HydratedCartLine[];
   cartCount: number;
@@ -71,10 +53,7 @@ interface StoreContextValue {
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [profile, setProfile] = useState<CustomerProfile | null>(null);
-  const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
+  const { products, getProductById } = useCms();
   const [cart, setCart] = useState<CartItem[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>([]);
@@ -91,7 +70,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void testConnection();
     queueMicrotask(() => {
       setRecentlyViewedIds(loadRecentlyViewed());
       setCart(loadGuestCart());
@@ -99,101 +77,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  useEffect(() => {
-    let unsubCart: (() => void) | undefined;
-    let unsubWish: (() => void) | undefined;
-    let unsubAddr: (() => void) | undefined;
-
-    const unsubAuth = onAuthStateChanged(auth, async (nextUser) => {
-      if (unsubCart) unsubCart();
-      if (unsubWish) unsubWish();
-      if (unsubAddr) unsubAddr();
-
-      setUser(nextUser);
-
-      if (nextUser) {
-        try {
-          const prof = await ensureCustomerProfile(nextUser);
-          setProfile(prof);
-
-          // Merge guest items seamlessly into authenticated Firestore cart/wishlist
-          const guestCart = loadGuestCart();
-          if (guestCart.length > 0) {
-            await mergeGuestCartToFirestore(nextUser.uid, guestCart);
-            saveGuestCart([]);
-          }
-          const guestWish = loadGuestWishlist();
-          if (guestWish.length > 0) {
-            for (const pid of guestWish) {
-              await setCustomerWishlistItem(nextUser.uid, pid, true);
-            }
-            saveGuestWishlist([]);
-          }
-
-          unsubCart = subscribeCustomerCart(nextUser.uid, setCart);
-          unsubWish = subscribeCustomerWishlist(nextUser.uid, setWishlistIds);
-          unsubAddr = subscribeCustomerAddresses(nextUser.uid, setAddresses);
-        } catch (err) {
-          console.error('Error hydrating customer session:', err);
-        }
-      } else {
-        setProfile(null);
-        setAddresses([]);
-        setCart(loadGuestCart());
-        setWishlistIds(loadGuestWishlist());
-      }
-      setAuthReady(true);
-    });
-
-    return () => {
-      unsubAuth();
-      if (unsubCart) unsubCart();
-      if (unsubWish) unsubWish();
-      if (unsubAddr) unsubAddr();
-    };
-  }, []);
-
-  const refreshProfile = useCallback(async () => {
-    if (!auth.currentUser) return;
-    const prof = await ensureCustomerProfile(auth.currentUser);
-    setProfile(prof);
-  }, []);
-
-  const signInWithGoogle = useCallback(async () => {
-    try {
-      const result = await signInWithPopup(auth, googleProvider);
-      showToast(`Signed in as ${result.user.displayName || result.user.email}`);
-      return result.user;
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Sign-in cancelled or blocked.';
-      showToast(msg.includes('popup-closed') ? 'Google sign-in popup was closed.' : msg, 'error');
-      return null;
-    }
-  }, [showToast]);
-
-  const logout = useCallback(async () => {
-    await signOut(auth);
-    showToast('Signed out of your HI OPPA account.', 'info');
-  }, [showToast]);
-
   const hydratedCart = useMemo<HydratedCartLine[]>(() => {
     const lines: HydratedCartLine[] = [];
     for (const item of cart) {
-      const product = getProductById(item.productId) || PRODUCTS.find((p) => p.id === item.productId);
+      const product = getProductById(item.productId) || products.find((p) => p.id === item.productId);
       if (!product) continue;
-      const variant = product.variants.find((v) => v.id === item.variantId) || product.variants[0];
-      const unitPrice = variant.priceLkr;
+      const variants = product.variants || [];
+      const variant = variants.find((v) => v.id === item.variantId) || variants[0];
+      const isDefaultVariant = !variant || variant.id === variants[0]?.id;
+      const unitPrice = isDefaultVariant ? product.priceLkr : variant.priceLkr;
+      const maxQty = Math.max(25, variant?.stockQuantity || product.stockQuantity || 50);
       lines.push({
         item,
         product,
-        variantLabel: variant.label,
+        variantLabel: variant?.label || product.packSummary || 'Standard',
         unitPrice,
         lineTotal: unitPrice * item.quantity,
-        maxStock: variant.stockQuantity,
+        maxStock: maxQty,
       });
     }
     return lines;
-  }, [cart]);
+  }, [cart, getProductById, products]);
 
   const cartCount = useMemo(
     () => hydratedCart.reduce((sum, line) => sum + line.item.quantity, 0),
@@ -209,40 +113,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async (productId: string, variantId?: string, quantity = 1, openDrawer = true) => {
       const product = getProductById(productId);
       if (!product) return;
-      const variant = product.variants.find((v) => v.id === variantId) || product.variants[0];
-      const itemId = `${product.id}__${variant.id}`;
-      const existing = cart.find((c) => c.id === itemId);
-      const nextQty = Math.min(variant.stockQuantity, (existing?.quantity || 0) + quantity);
-
-      if (nextQty <= 0) {
-        showToast('This variant is currently out of stock.', 'error');
+      if (product.availabilityStatus === 'out_of_stock') {
+        showToast('This item is currently marked unavailable.', 'error');
         return;
       }
+
+      const variants = product.variants || [];
+      const variant = variants.find((v) => v.id === variantId) || variants[0];
+      const resolvedVariantId = variant?.id || 'standard';
+      const maxQty = Math.max(25, variant?.stockQuantity || product.stockQuantity || 50);
+      const itemId = `${product.id}__${resolvedVariantId}`;
+      const existing = cart.find((c) => c.id === itemId);
+      const nextQty = Math.min(maxQty, (existing?.quantity || 0) + quantity);
 
       const nextItem: CartItem = {
         id: itemId,
         productId: product.id,
-        variantId: variant.id,
+        variantId: resolvedVariantId,
         quantity: nextQty,
         updatedAt: new Date().toISOString(),
       };
 
-      if (user) {
-        await upsertCustomerCartItem(user.uid, nextItem);
-      } else {
-        const nextCart = existing
-          ? cart.map((c) => (c.id === itemId ? nextItem : c))
-          : [...cart, nextItem];
-        setCart(nextCart);
-        saveGuestCart(nextCart);
-      }
+      const nextCart = existing
+        ? cart.map((c) => (c.id === itemId ? nextItem : c))
+        : [...cart, nextItem];
+      setCart(nextCart);
+      saveGuestCart(nextCart);
 
       showToast(`${product.name} added to cart.`);
       if (openDrawer) {
         setCartDrawerOpen(true);
       }
     },
-    [cart, showToast, user]
+    [cart, getProductById, showToast]
   );
 
   const updateCartQuantity = useCallback(
@@ -250,54 +153,40 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const existing = cart.find((c) => c.id === itemId);
       if (!existing) return;
       if (quantity <= 0) {
-        if (user) {
-          await removeCustomerCartItem(user.uid, itemId);
-        } else {
-          const next = cart.filter((c) => c.id !== itemId);
-          setCart(next);
-          saveGuestCart(next);
-        }
+        const next = cart.filter((c) => c.id !== itemId);
+        setCart(next);
+        saveGuestCart(next);
         return;
       }
 
       const product = getProductById(existing.productId);
-      const variant = product?.variants.find((v) => v.id === existing.variantId) || product?.variants[0];
-      const clampedQty = Math.min(variant?.stockQuantity || 50, Math.max(1, quantity));
+      const variants = product?.variants || [];
+      const variant = variants.find((v) => v.id === existing.variantId) || variants[0];
+      const maxQty = Math.max(25, variant?.stockQuantity || product?.stockQuantity || 50);
+      const clampedQty = Math.min(maxQty, Math.max(1, quantity));
       const updatedItem: CartItem = { ...existing, quantity: clampedQty };
 
-      if (user) {
-        await upsertCustomerCartItem(user.uid, updatedItem);
-      } else {
-        const next = cart.map((c) => (c.id === itemId ? updatedItem : c));
-        setCart(next);
-        saveGuestCart(next);
-      }
+      const next = cart.map((c) => (c.id === itemId ? updatedItem : c));
+      setCart(next);
+      saveGuestCart(next);
     },
-    [cart, user]
+    [cart, getProductById]
   );
 
   const removeFromCart = useCallback(
     async (itemId: string) => {
-      if (user) {
-        await removeCustomerCartItem(user.uid, itemId);
-      } else {
-        const next = cart.filter((c) => c.id !== itemId);
-        setCart(next);
-        saveGuestCart(next);
-      }
+      const next = cart.filter((c) => c.id !== itemId);
+      setCart(next);
+      saveGuestCart(next);
       showToast('Item removed from cart.', 'info');
     },
-    [cart, showToast, user]
+    [cart, showToast]
   );
 
   const emptyCart = useCallback(async () => {
-    if (user) {
-      await clearCustomerCart(user.uid, cart);
-    } else {
-      setCart([]);
-      saveGuestCart([]);
-    }
-  }, [cart, user]);
+    setCart([]);
+    saveGuestCart([]);
+  }, []);
 
   const isWishlisted = useCallback(
     (productId: string) => wishlistIds.includes(productId),
@@ -308,15 +197,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async (productId: string) => {
       const currentlyIn = wishlistIds.includes(productId);
       const product = getProductById(productId);
-      if (user) {
-        await setCustomerWishlistItem(user.uid, productId, !currentlyIn);
-      } else {
-        const next = currentlyIn
-          ? wishlistIds.filter((id) => id !== productId)
-          : [...wishlistIds, productId];
-        setWishlistIds(next);
-        saveGuestWishlist(next);
-      }
+      const next = currentlyIn
+        ? wishlistIds.filter((id) => id !== productId)
+        : [...wishlistIds, productId];
+      setWishlistIds(next);
+      saveGuestWishlist(next);
       showToast(
         currentlyIn
           ? `Removed ${product?.name || 'item'} from wishlist.`
@@ -324,7 +209,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         currentlyIn ? 'info' : 'success'
       );
     },
-    [showToast, user, wishlistIds]
+    [getProductById, showToast, wishlistIds]
   );
 
   const openQuickView = useCallback((product: Product) => {
@@ -345,13 +230,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   return (
     <StoreContext.Provider
       value={{
-        user,
-        authReady,
-        profile,
-        refreshProfile,
-        addresses,
-        signInWithGoogle,
-        logout,
         cart,
         hydratedCart,
         cartCount,

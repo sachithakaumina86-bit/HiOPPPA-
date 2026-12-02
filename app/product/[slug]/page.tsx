@@ -1,5 +1,4 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
 import { ProductDetailClient } from '@/components/ProductDetailClient';
 import { getProductBySlug, PRODUCTS } from '@/lib/catalog';
 
@@ -15,11 +14,14 @@ export async function generateMetadata({
   const { slug } = await params;
   const product = getProductBySlug(slug);
   if (!product) {
-    return { title: 'Product Not Found | HI OPPA' };
+    return {
+      title: `${slug.replace(/-/g, ' ')} | HI OPPA`,
+      description: 'Authentic South Korean product imported for Sri Lanka by HI OPPA.',
+    };
   }
   return {
-    title: `${product.name} | ${product.brand} — HI OPPA`,
-    description: product.shortDescription,
+    title: product.seoTitle || `${product.name} | ${product.brand} — HI OPPA`,
+    description: product.seoDescription || product.shortDescription,
   };
 }
 
@@ -30,38 +32,39 @@ export default async function ProductPage({
 }) {
   const { slug } = await params;
   const product = getProductBySlug(slug);
-  if (!product) {
-    notFound();
-  }
 
-  const productJsonLd = {
-    '@context': 'https://schema.org',
-    '@type': 'Product',
-    name: product.name,
-    sku: product.sku,
-    brand: {
-      '@type': 'Brand',
-      name: product.brand,
-    },
-    description: product.description,
-    offers: {
-      '@type': 'Offer',
-      priceCurrency: 'LKR',
-      price: product.priceLkr,
-      availability:
-        product.stockQuantity > 0
-          ? 'https://schema.org/InStock'
-          : 'https://schema.org/OutOfStock',
-    },
-  };
+  const productJsonLd = product
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: product.name,
+        sku: product.sku,
+        brand: {
+          '@type': 'Brand',
+          name: product.brand,
+        },
+        description: product.description,
+        offers: {
+          '@type': 'Offer',
+          priceCurrency: 'LKR',
+          price: product.priceLkr,
+          availability:
+            product.availabilityStatus !== 'out_of_stock'
+              ? 'https://schema.org/InStock'
+              : 'https://schema.org/OutOfStock',
+        },
+      }
+    : null;
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
-      />
-      <ProductDetailClient product={product} />
+      {productJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+        />
+      )}
+      <ProductDetailClient slug={slug} product={product} />
     </>
   );
 }

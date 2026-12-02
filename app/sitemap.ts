@@ -12,8 +12,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     '/contact',
     '/cart',
     '/checkout',
-    '/login',
-    '/register',
+    '/track-order',
+    '/wishlist',
   ].map((route) => ({
     url: `${baseUrl}${route}`,
     lastModified: now,

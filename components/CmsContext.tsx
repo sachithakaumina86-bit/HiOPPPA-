@@ -1,0 +1,368 @@
+'use client';
+
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
+import { useAdminAuth } from '@/lib/admin-auth';
+import {
+  DEFAULT_BRANDS,
+  DEFAULT_CATEGORIES,
+  DEFAULT_COLLECTIONS,
+  DEFAULT_CONTACT_SETTINGS,
+  DEFAULT_FOOTER_SETTINGS,
+  DEFAULT_HOMEPAGE_SECTIONS,
+  DEFAULT_NAVIGATION,
+  DEFAULT_OFFERS,
+  DEFAULT_POLICIES,
+  DEFAULT_PRODUCTS,
+  DEFAULT_SEO_SETTINGS,
+  DEFAULT_SOCIAL_LINKS,
+  DEFAULT_WEBSITE_SETTINGS,
+} from '@/lib/cms-defaults';
+import {
+  applyActiveOffersToProduct,
+  isOfferCurrentlyActive,
+  normalizeDoc,
+} from '@/lib/cms-service';
+import { db, testConnection } from '@/lib/firebase';
+import {
+  BrandMeta,
+  CategoryMeta,
+  CmsCollection,
+  CmsOffer,
+  ContactSettings,
+  FooterSettings,
+  HomepageSection,
+  NavigationConfig,
+  Product,
+  SeoSettings,
+  SocialLinkItem,
+  WebsitePolicy,
+  WebsiteSettings,
+} from '@/lib/types';
+
+interface CmsContextValue {
+  loaded: boolean;
+  hasFirestoreProducts: boolean;
+  rawProducts: Product[];
+  products: Product[];
+  categories: CategoryMeta[];
+  brands: BrandMeta[];
+  collections: CmsCollection[];
+  offers: CmsOffer[];
+  activeOffers: CmsOffer[];
+  homepageSections: HomepageSection[];
+  navigation: NavigationConfig;
+  contactSettings: ContactSettings;
+  socialLinks: SocialLinkItem[];
+  policies: WebsitePolicy[];
+  footerSettings: FooterSettings;
+  websiteSettings: WebsiteSettings;
+  seoSettings: SeoSettings;
+  previewMode: boolean;
+  getProductById: (id: string) => Product | undefined;
+  getProductBySlug: (slug: string) => Product | undefined;
+  getCategoryBySlug: (slug: string) => CategoryMeta | undefined;
+  getBrandBySlug: (slug: string) => BrandMeta | undefined;
+  getCollectionBySlug: (slug: string) => CmsCollection | undefined;
+  getPolicyBySlug: (slug: string) => WebsitePolicy | undefined;
+  buildWhatsAppUrl: (message: string) => string;
+  calculateShipping: (subtotal: number, district: string) => number;
+}
+
+const CmsContext = createContext<CmsContextValue | undefined>(undefined);
+
+const WESTERN_DISTRICTS = ['Colombo', 'Gampaha', 'Kalutara'];
+
+const subscribePreviewParam = (cb: () => void) => {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('popstate', cb);
+  return () => window.removeEventListener('popstate', cb);
+};
+
+const getPreviewSnapshot = () =>
+  typeof window !== 'undefined' &&
+  new URLSearchParams(window.location.search).get('preview') === '1';
+
+const getPreviewServerSnapshot = () => false;
+
+export function CmsProvider({ children }: { children: React.ReactNode }) {
+  const { isAuthorizedOwner } = useAdminAuth();
+  const previewRequested = useSyncExternalStore(
+    subscribePreviewParam,
+    getPreviewSnapshot,
+    getPreviewServerSnapshot
+  );
+
+  const [fsProducts, setFsProducts] = useState<Product[] | null>(null);
+  const [fsCategories, setFsCategories] = useState<CategoryMeta[] | null>(null);
+  const [fsBrands, setFsBrands] = useState<BrandMeta[] | null>(null);
+  const [fsCollections, setFsCollections] = useState<CmsCollection[] | null>(null);
+  const [fsOffers, setFsOffers] = useState<CmsOffer[] | null>(null);
+  const [fsHomepageSections, setFsHomepageSections] = useState<HomepageSection[] | null>(null);
+  const [fsPolicies, setFsPolicies] = useState<WebsitePolicy[] | null>(null);
+  const [fsNavigation, setFsNavigation] = useState<NavigationConfig | null>(null);
+  const [fsContact, setFsContact] = useState<ContactSettings | null>(null);
+  const [fsSocialLinks, setFsSocialLinks] = useState<SocialLinkItem[] | null>(null);
+  const [fsFooter, setFsFooter] = useState<FooterSettings | null>(null);
+  const [fsWebsite, setFsWebsite] = useState<WebsiteSettings | null>(null);
+  const [fsSeo, setFsSeo] = useState<SeoSettings | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  const previewMode = previewRequested && isAuthorizedOwner;
+
+  useEffect(() => {
+    void testConnection();
+    const unsubs: Array<() => void> = [];
+
+    const listenStatusCollection = <T extends Record<string, unknown>>(
+      name: string,
+      setter: (items: T[]) => void
+    ) => {
+      const target = previewMode
+        ? collection(db, name)
+        : query(collection(db, name), where('status', '==', 'published'));
+      unsubs.push(
+        onSnapshot(
+          target,
+          (snap) => {
+            setter(snap.docs.map((d) => normalizeDoc<T>(d.data(), d.id)));
+          },
+          (err) => {
+            console.warn(`CMS public listener (${name}):`, err);
+          }
+        )
+      );
+    };
+
+    listenStatusCollection<Product>('products', (items) => {
+      setFsProducts(items);
+      setLoaded(true);
+    });
+    listenStatusCollection<CategoryMeta>('categories', setFsCategories);
+    listenStatusCollection<BrandMeta>('brands', setFsBrands);
+    listenStatusCollection<CmsCollection>('collections', setFsCollections);
+    listenStatusCollection<CmsOffer>('offers', setFsOffers);
+    listenStatusCollection<HomepageSection>('homepageSections', setFsHomepageSections);
+    listenStatusCollection<WebsitePolicy>('websitePolicies', setFsPolicies);
+
+    const socialQuery = previewMode
+      ? collection(db, 'socialLinks')
+      : query(collection(db, 'socialLinks'), where('enabled', '==', true));
+    unsubs.push(
+      onSnapshot(
+        socialQuery,
+        (snap) => {
+          setFsSocialLinks(snap.docs.map((d) => normalizeDoc<SocialLinkItem>(d.data(), d.id)));
+        },
+        (err) => console.warn('CMS socialLinks listener:', err)
+      )
+    );
+
+    const listenSingleton = <T extends Record<string, unknown>>(
+      colName: string,
+      setter: (item: T | null) => void
+    ) => {
+      unsubs.push(
+        onSnapshot(
+          doc(db, colName, 'main'),
+          (snap) => {
+            setter(snap.exists() ? normalizeDoc<T>(snap.data(), snap.id) : null);
+          },
+          (err) => console.warn(`CMS ${colName}/main listener:`, err)
+        )
+      );
+    };
+
+    listenSingleton<NavigationConfig>('navigation', setFsNavigation);
+    listenSingleton<ContactSettings>('contactSettings', setFsContact);
+    listenSingleton<FooterSettings>('footerSettings', setFsFooter);
+    listenSingleton<WebsiteSettings>('websiteSettings', setFsWebsite);
+    listenSingleton<SeoSettings>('seoSettings', setFsSeo);
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [previewMode]);
+
+  const rawProducts = useMemo(() => {
+    const source = fsProducts && fsProducts.length > 0 ? fsProducts : DEFAULT_PRODUCTS;
+    return [...source].sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
+  }, [fsProducts]);
+
+  const offers = useMemo(() => {
+    const source = fsOffers !== null ? fsOffers : DEFAULT_OFFERS;
+    return source;
+  }, [fsOffers]);
+
+  const activeOffers = useMemo(
+    () => offers.filter((offer) => isOfferCurrentlyActive(offer)),
+    [offers]
+  );
+
+  const products = useMemo(
+    () => rawProducts.map((p) => applyActiveOffersToProduct(p, activeOffers)),
+    [rawProducts, activeOffers]
+  );
+
+  const categories = useMemo(() => {
+    const source = fsCategories && fsCategories.length > 0 ? fsCategories : DEFAULT_CATEGORIES;
+    return source
+      .filter((c) => c.enabled !== false)
+      .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
+  }, [fsCategories]);
+
+  const brands = useMemo(() => {
+    const source = fsBrands && fsBrands.length > 0 ? fsBrands : DEFAULT_BRANDS;
+    return source
+      .filter((b) => b.enabled !== false)
+      .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
+  }, [fsBrands]);
+
+  const collections = useMemo(() => {
+    const source = fsCollections && fsCollections.length > 0 ? fsCollections : DEFAULT_COLLECTIONS;
+    return [...source].sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
+  }, [fsCollections]);
+
+  const homepageSections = useMemo(() => {
+    const source =
+      fsHomepageSections && fsHomepageSections.length > 0
+        ? fsHomepageSections
+        : DEFAULT_HOMEPAGE_SECTIONS;
+    return [...source].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  }, [fsHomepageSections]);
+
+  const navigation = useMemo(
+    () => fsNavigation || DEFAULT_NAVIGATION,
+    [fsNavigation]
+  );
+
+  const contactSettings = useMemo(
+    () => fsContact || DEFAULT_CONTACT_SETTINGS,
+    [fsContact]
+  );
+
+  const socialLinks = useMemo(() => {
+    const source = fsSocialLinks && fsSocialLinks.length > 0 ? fsSocialLinks : DEFAULT_SOCIAL_LINKS;
+    return source
+      .filter((s) => s.enabled)
+      .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  }, [fsSocialLinks]);
+
+  const policies = useMemo(() => {
+    const source = fsPolicies && fsPolicies.length > 0 ? fsPolicies : DEFAULT_POLICIES;
+    return [...source].sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
+  }, [fsPolicies]);
+
+  const footerSettings = useMemo(
+    () => fsFooter || DEFAULT_FOOTER_SETTINGS,
+    [fsFooter]
+  );
+
+  const websiteSettings = useMemo(
+    () => fsWebsite || DEFAULT_WEBSITE_SETTINGS,
+    [fsWebsite]
+  );
+
+  const seoSettings = useMemo(
+    () => fsSeo || DEFAULT_SEO_SETTINGS,
+    [fsSeo]
+  );
+
+  const getProductById = useMemo(
+    () => (id: string) => products.find((p) => p.id === id),
+    [products]
+  );
+
+  const getProductBySlug = useMemo(
+    () => (slug: string) => products.find((p) => p.slug === slug || p.id === slug),
+    [products]
+  );
+
+  const getCategoryBySlug = useMemo(
+    () => (slug: string) => categories.find((c) => c.slug === slug || c.id === slug),
+    [categories]
+  );
+
+  const getBrandBySlug = useMemo(
+    () => (slug: string) => brands.find((b) => b.slug === slug || b.id === slug),
+    [brands]
+  );
+
+  const getCollectionBySlug = useMemo(
+    () => (slug: string) => collections.find((col) => col.slug === slug || col.id === slug),
+    [collections]
+  );
+
+  const getPolicyBySlug = useMemo(
+    () => (slug: string) => policies.find((pol) => pol.slug === slug || pol.id === slug),
+    [policies]
+  );
+
+  const buildWhatsAppUrl = useMemo(
+    () => (message: string) => {
+      const num = (contactSettings.whatsappNumber || '94770847071').replace(/[^\d]/g, '');
+      return `https://wa.me/${num}?text=${encodeURIComponent(message)}`;
+    },
+    [contactSettings.whatsappNumber]
+  );
+
+  const calculateShipping = useMemo(
+    () => (subtotal: number, district: string) => {
+      if (subtotal <= 0) return 0;
+      const standard = websiteSettings.standardShippingFeeLkr ?? 450;
+      const outstation = websiteSettings.outstationShippingFeeLkr ?? 600;
+      return WESTERN_DISTRICTS.includes(district) ? standard : outstation;
+    },
+    [websiteSettings.outstationShippingFeeLkr, websiteSettings.standardShippingFeeLkr]
+  );
+
+  return (
+    <CmsContext.Provider
+      value={{
+        loaded,
+        hasFirestoreProducts: Boolean(fsProducts && fsProducts.length > 0),
+        rawProducts,
+        products,
+        categories,
+        brands,
+        collections,
+        offers,
+        activeOffers,
+        homepageSections,
+        navigation,
+        contactSettings,
+        socialLinks,
+        policies,
+        footerSettings,
+        websiteSettings,
+        seoSettings,
+        previewMode,
+        getProductById,
+        getProductBySlug,
+        getCategoryBySlug,
+        getBrandBySlug,
+        getCollectionBySlug,
+        getPolicyBySlug,
+        buildWhatsAppUrl,
+        calculateShipping,
+      }}
+    >
+      {children}
+    </CmsContext.Provider>
+  );
+}
+
+export function useCms(): CmsContextValue {
+  const ctx = useContext(CmsContext);
+  if (!ctx) {
+    throw new Error('useCms must be used inside CmsProvider');
+  }
+  return ctx;
+}

@@ -4,9 +4,11 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, Minus, Plus, ShoppingBag, Sparkles, Trash2, X } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
+import { useCms } from './CmsContext';
 import { useStore } from './StoreContext';
 
 export function CartDrawer() {
+  const { websiteSettings } = useCms();
   const {
     cartDrawerOpen,
     setCartDrawerOpen,
@@ -37,9 +39,11 @@ export function CartDrawer() {
             </div>
             <div>
               <h2 className="text-sm font-extrabold text-[#171c18] uppercase tracking-wider">
-                Your HI OPPA Cart ({cartCount})
+                Your {websiteSettings.websiteName} Cart ({cartCount})
               </h2>
-              <p className="text-[11px] text-[#4a554a]">Direct Korean Imports • LKR</p>
+              <p className="text-[11px] text-[#4a554a]">
+                Direct Korean Imports • {websiteSettings.currencyCode || 'LKR'}
+              </p>
             </div>
           </div>
           <button
@@ -52,7 +56,6 @@ export function CartDrawer() {
           </button>
         </div>
 
-        {/* Items */}
         <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
           {hydratedCart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12">
@@ -133,7 +136,7 @@ export function CartDrawer() {
                         type="button"
                         aria-label="Increase quantity"
                         onClick={() => updateCartQuantity(line.item.id, line.item.quantity + 1)}
-                        disabled={line.item.quantity >= line.maxStock}
+                        disabled={line.item.quantity >= Math.max(1, line.maxStock)}
                         className="w-7 h-7 flex items-center justify-center text-[#171c18] hover:bg-[#e8f5e9] rounded-r-lg disabled:opacity-40"
                       >
                         <Plus className="w-3 h-3" />
@@ -150,7 +153,6 @@ export function CartDrawer() {
           )}
         </div>
 
-        {/* Footer */}
         {hydratedCart.length > 0 && (
           <div className="p-6 border-t border-[#e2e8e2] bg-white space-y-3">
             <div className="flex items-center justify-between text-sm">
@@ -160,8 +162,8 @@ export function CartDrawer() {
               </span>
             </div>
             <p className="text-[11px] text-[#4a554a]">
-              Sri Lankan islandwide shipping calculated by district at checkout. Sample catalog
-              prices displayed in LKR.
+              Sri Lankan islandwide shipping calculated by district at checkout. Prices displayed in{' '}
+              {websiteSettings.currencyCode || 'LKR'}.
             </p>
             <div className="grid grid-cols-2 gap-3 pt-1">
               <Link

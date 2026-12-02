@@ -13,21 +13,27 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
-import { COMPANY_INFO } from '@/lib/catalog';
-import { saveContactSubmission } from '@/lib/store-service';
+import { submitContactMessage } from '@/lib/store-service';
+import { useCms } from '@/components/CmsContext';
 import { SocialLinks } from '@/components/SocialLinks';
 import { useStore } from '@/components/StoreContext';
 
 export default function ContactPage() {
-  const { user, profile, showToast } = useStore();
-  const [name, setName] = useState(profile?.displayName || user?.displayName || '');
-  const [email, setEmail] = useState(profile?.email || user?.email || '');
-  const [phone, setPhone] = useState(profile?.phone || '');
+  const { contactSettings, footerSettings } = useCms();
+  const { showToast } = useStore();
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [subject, setSubject] = useState('Order Inquiry / Skincare Advice');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+
+  const whatsappHref = `https://wa.me/${(contactSettings.whatsappNumber || '94770847071').replace(
+    /[^\d]/g,
+    ''
+  )}`;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,7 +54,7 @@ export default function ContactPage() {
         return;
       }
 
-      await saveContactSubmission(payload.sanitized);
+      await submitContactMessage(payload.sanitized);
       setSubmitted(true);
       setMessage('');
       showToast('Your message has been sent to our Colombo care team.');
@@ -96,9 +102,9 @@ export default function ContactPage() {
                     <span className="text-[10px] uppercase tracking-wider text-[#94f990] block">
                       Operating Entity
                     </span>
-                    <p className="font-bold text-sm">{COMPANY_INFO.legalEntity}</p>
+                    <p className="font-bold text-sm">{footerSettings.legalEntity}</p>
                     <p className="text-[#c0c9bb] mt-0.5">
-                      Company Reg: {COMPANY_INFO.registrationNo}
+                      Company Reg: {footerSettings.registrationNo}
                     </p>
                   </div>
                 </div>
@@ -107,14 +113,17 @@ export default function ContactPage() {
                   <MapPin className="w-5 h-5 text-[#94f990] shrink-0 mt-0.5" />
                   <div>
                     <span className="text-[10px] uppercase tracking-wider text-[#94f990] block">
-                      Headquarters
+                      Office &amp; Fulfillment
                     </span>
-                    <p className="font-semibold text-sm">{COMPANY_INFO.headquarters}</p>
+                    <p className="font-semibold text-sm">{contactSettings.officeAddress}</p>
+                    <p className="text-[#c0c9bb]">
+                      {contactSettings.city}, {contactSettings.province}, {contactSettings.country}
+                    </p>
                   </div>
                 </div>
 
                 <a
-                  href={COMPANY_INFO.whatsappHref}
+                  href={whatsappHref}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-start gap-3 bg-white/10 hover:bg-white/15 p-4 rounded-xl transition-colors"
@@ -124,12 +133,12 @@ export default function ContactPage() {
                     <span className="text-[10px] uppercase tracking-wider text-[#94f990] block">
                       Official WhatsApp Order &amp; Care Desk
                     </span>
-                    <p className="font-bold text-sm">{COMPANY_INFO.whatsappDisplay}</p>
+                    <p className="font-bold text-sm">{contactSettings.whatsappDisplay}</p>
                   </div>
                 </a>
 
                 <a
-                  href={`mailto:${COMPANY_INFO.email}`}
+                  href={`mailto:${contactSettings.email}`}
                   className="flex items-start gap-3 bg-white/10 hover:bg-white/15 p-4 rounded-xl transition-colors"
                 >
                   <Mail className="w-5 h-5 text-[#94f990] shrink-0 mt-0.5" />
@@ -137,7 +146,7 @@ export default function ContactPage() {
                     <span className="text-[10px] uppercase tracking-wider text-[#94f990] block">
                       Official Email
                     </span>
-                    <p className="font-bold text-sm">{COMPANY_INFO.email}</p>
+                    <p className="font-bold text-sm">{contactSettings.email}</p>
                   </div>
                 </a>
 
@@ -147,7 +156,7 @@ export default function ContactPage() {
                     <span className="text-[10px] uppercase tracking-wider text-[#94f990] block">
                       Service Hours
                     </span>
-                    <p className="font-semibold text-sm">{COMPANY_INFO.hours}</p>
+                    <p className="font-semibold text-sm">{contactSettings.businessHours}</p>
                   </div>
                 </div>
 
@@ -167,7 +176,7 @@ export default function ContactPage() {
               </div>
               <p>
                 Review our Privacy Policy, Terms &amp; Conditions, Shipping SLA, and Return
-                Framework on the About Us governance page.
+                Framework on the About Us page.
               </p>
               <Link href="/about#policies" className="inline-block font-bold text-[#1b5e20] hover:underline">
                 View Official Policies &rarr;
@@ -297,7 +306,11 @@ export default function ContactPage() {
                 className="px-6 py-3.5 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] text-white font-bold text-xs uppercase tracking-wider transition-colors inline-flex items-center gap-2 disabled:opacity-60"
               >
                 <Send className="w-4 h-4" />
-                <span>{submitting ? 'Sending Message...' : 'Send Inquiry'}</span>
+                <span>
+                  {submitting
+                    ? 'Sending Message...'
+                    : contactSettings.contactButtonLabel || 'Send Inquiry'}
+                </span>
               </button>
             </form>
           </div>

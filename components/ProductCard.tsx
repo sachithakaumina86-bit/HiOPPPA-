@@ -22,13 +22,21 @@ export function ProductCard({
   const [justAdded, setJustAdded] = useState(false);
 
   const wishlisted = isWishlisted(product.id);
-  const outOfStock = product.availabilityStatus === 'out_of_stock' || product.stockQuantity <= 0;
+  const outOfStock = product.availabilityStatus === 'out_of_stock';
+  const availabilityLabel =
+    product.availabilityStatus === 'out_of_stock'
+      ? 'Out of Stock'
+      : product.availabilityStatus === 'low_stock'
+      ? 'Low Stock'
+      : product.availabilityStatus === 'preorder'
+      ? 'Pre-Order'
+      : 'In Stock';
 
   const handleAdd = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (outOfStock) return;
-    await addToCart(product.id, product.variants[0]?.id, 1, true);
+    await addToCart(product.id, product.variants?.[0]?.id, 1, true);
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1400);
   };
@@ -74,7 +82,7 @@ export function ProductCard({
 
           <img
             src={product.image}
-            alt={product.name}
+            alt={product.galleryMeta?.[0]?.altText || product.name}
             className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out"
           />
 
@@ -87,7 +95,7 @@ export function ProductCard({
                 className="flex-1 bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold uppercase tracking-wider py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
                 {justAdded ? <Check className="w-3.5 h-3.5" /> : <ShoppingCart className="w-3.5 h-3.5" />}
-                <span>{justAdded ? 'Added' : 'Quick Add'}</span>
+                <span>{outOfStock ? 'Out of Stock' : justAdded ? 'Added' : 'Quick Add'}</span>
               </button>
               <button
                 type="button"
@@ -103,7 +111,6 @@ export function ProductCard({
       );
     }
 
-    // Typographic & Botanical Card Visual for curated K-Lifestyle / K-Goods items without studio photos
     return (
       <div
         className={`relative w-full ${aspectClass} bg-gradient-to-br from-[#e8f5e9] via-[#f5f7f5] to-white rounded-lg p-4 flex flex-col justify-between overflow-hidden border border-[#e2e8e2]/80`}
@@ -144,7 +151,7 @@ export function ProductCard({
 
         <div className="flex items-center justify-between text-[10px] font-semibold text-[#388e3c]">
           <span>{product.brand}</span>
-          <span>Sample Spec</span>
+          <span>{product.lotCode}</span>
         </div>
       </div>
     );
@@ -181,7 +188,7 @@ export function ProductCard({
                 {product.packSummary}
               </span>
               <span className="bg-[#f5f7f5] text-[#4a554a] px-2 py-0.5 rounded border border-[#e2e8e2]">
-                Sample Price & Spec
+                {availabilityLabel}
               </span>
             </div>
           </div>
@@ -191,7 +198,7 @@ export function ProductCard({
               <span className="text-lg font-extrabold text-[#1b5e20]">
                 {formatLkr(product.priceLkr)}
               </span>
-              {product.originalPriceLkr && (
+              {product.originalPriceLkr && product.originalPriceLkr > product.priceLkr && (
                 <span className="text-xs text-[#717a6d] line-through">
                   {formatLkr(product.originalPriceLkr)}
                 </span>
@@ -209,7 +216,7 @@ export function ProductCard({
                 type="button"
                 disabled={outOfStock}
                 onClick={handleAdd}
-                className="px-4 py-2 bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1.5"
+                className="px-4 py-2 bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 {justAdded ? <Check className="w-4 h-4" /> : <ShoppingCart className="w-4 h-4" />}
                 <span>{outOfStock ? 'Out of Stock' : justAdded ? 'Added' : 'Add To Cart'}</span>
@@ -266,14 +273,20 @@ export function ProductCard({
             <span className="text-sm sm:text-base font-extrabold text-[#1b5e20]">
               {formatLkr(product.priceLkr)}
             </span>
-            {product.originalPriceLkr && (
+            {product.originalPriceLkr && product.originalPriceLkr > product.priceLkr && (
               <span className="text-[11px] text-[#717a6d] line-through">
                 {formatLkr(product.originalPriceLkr)}
               </span>
             )}
           </div>
-          <span className="text-[10px] font-semibold text-[#388e3c] bg-[#f0f5ee] px-1.5 py-0.5 rounded">
-            {outOfStock ? 'Out of Stock' : 'In Stock'}
+          <span
+            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+              outOfStock
+                ? 'bg-[#ffdad6]/60 text-[#ba1a1a]'
+                : 'text-[#388e3c] bg-[#f0f5ee]'
+            }`}
+          >
+            {availabilityLabel}
           </span>
         </div>
 

@@ -1,0 +1,822 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  deleteObject,
+  getDownloadURL,
+  ref,
+  uploadBytesResumable,
+} from 'firebase/storage';
+import {
+  DEFAULT_BRANDS,
+  DEFAULT_CATEGORIES,
+  DEFAULT_COLLECTIONS,
+  DEFAULT_CONTACT_SETTINGS,
+  DEFAULT_FOOTER_SETTINGS,
+  DEFAULT_HOMEPAGE_SECTIONS,
+  DEFAULT_MEDIA_ITEMS,
+  DEFAULT_NAVIGATION,
+  DEFAULT_OFFERS,
+  DEFAULT_POLICIES,
+  DEFAULT_PRODUCTS,
+  DEFAULT_SEO_SETTINGS,
+  DEFAULT_SOCIAL_LINKS,
+  DEFAULT_WEBSITE_SETTINGS,
+} from './cms-defaults';
+import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import {
+  ActivityLogEntry,
+  BrandMeta,
+  CategoryMeta,
+  CmsCollection,
+  CmsOffer,
+  ContactSettings,
+  FooterSettings,
+  HomepageSection,
+  MediaItem,
+  NavigationConfig,
+  Product,
+  SeoSettings,
+  SocialLinkItem,
+  WebsitePolicy,
+  WebsiteSettings,
+} from './types';
+
+export function toSlug(input: string): string {
+  return input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120);
+}
+
+export function toSafeId(input: string, fallbackPrefix = 'item'): string {
+  const cleaned = input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 110);
+  return cleaned || `${fallbackPrefix}_${Date.now()}`;
+}
+
+export function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object' && !(value instanceof Timestamp)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+export function timestampToIso(val: unknown): string | undefined {
+  if (!val) return undefined;
+  if (typeof val === 'string') return val;
+  if (typeof val === 'object' && val !== null && 'toDate' in val && typeof (val as Timestamp).toDate === 'function') {
+    return (val as Timestamp).toDate().toISOString();
+  }
+  return undefined;
+}
+
+export function normalizeDoc<T extends Record<string, unknown>>(raw: Record<string, unknown>, id: string): T {
+  return {
+    ...raw,
+    id: (raw.id as string) || id,
+    createdAt: timestampToIso(raw.createdAt),
+    updatedAt: timestampToIso(raw.updatedAt),
+  } as unknown as T;
+}
+
+export function isOfferCurrentlyActive(offer: CmsOffer, referenceDate = new Date()): boolean {
+  if (offer.status !== 'published' || !offer.active) return false;
+  const start = offer.startDate ? new Date(`${offer.startDate}T00:00:00`) : null;
+  const end = offer.endDate ? new Date(`${offer.endDate}T23:59:59`) : null;
+  if (start && !Number.isNaN(start.getTime()) && referenceDate < start) return false;
+  if (end && !Number.isNaN(end.getTime()) && referenceDate > end) return false;
+  return true;
+}
+
+export function applyActiveOffersToProduct(product: Product, activeOffers: CmsOffer[]): Product {
+  const matching = activeOffers.filter((offer) => {
+    if (!isOfferCurrentlyActive(offer)) return false;
+    if (offer.targetType === 'products') return offer.targetIds.includes(product.id);
+    if (offer.targetType === 'categories') return offer.targetIds.includes(product.mainCategory);
+    if (offer.targetType === 'brands') return offer.targetIds.includes(product.brandSlug);
+    return false;
+  });
+
+  if (matching.length === 0) return product;
+
+  let bestPrice = product.priceLkr;
+  let bestOffer: CmsOffer | null = null;
+  const basePrice = product.originalPriceLkr && product.originalPriceLkr > product.priceLkr
+    ? product.originalPriceLkr
+    : product.priceLkr;
+
+  for (const offer of matching) {
+    const candidate =
+      offer.discountType === 'percentage'
+        ? Math.max(0, Math.round(basePrice * (1 - offer.discountValue / 100)))
+        : Math.max(0, Math.round(basePrice - offer.discountValue));
+    if (candidate < bestPrice) {
+      bestPrice = candidate;
+      bestOffer = offer;
+    }
+  }
+
+  if (!bestOffer || bestPrice >= product.priceLkr) {
+    return product;
+  }
+
+  return {
+    ...product,
+    priceLkr: bestPrice,
+    originalPriceLkr: basePrice,
+    badge: bestOffer.badgeText || product.badge,
+    isSpecialOffer: true,
+  };
+}
+
+export async function logAdminActivity(params: {
+  actorUid: string;
+  actorEmail: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+}): Promise<void> {
+  const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  try {
+    await setDoc(doc(db, 'activityLogs', id), {
+      id,
+      actorUid: params.actorUid,
+      actorEmail: params.actorEmail,
+      action: params.action.slice(0, 60),
+      entityType: params.entityType.slice(0, 60),
+      entityId: params.entityId.slice(0, 128),
+      summary: params.summary.slice(0, 500),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Activity log write skipped:', err);
+  }
+}
+
+export function subscribeActivityLogs(
+  callback: (logs: ActivityLogEntry[]) => void,
+  maxItems = 25
+): () => void {
+  const q = query(collection(db, 'activityLogs'), orderBy('createdAt', 'desc'), limit(maxItems));
+  return onSnapshot(
+    q,
+    (snap) => {
+      callback(snap.docs.map((d) => normalizeDoc<ActivityLogEntry>(d.data(), d.id)));
+    },
+    (err) => {
+      console.warn('Activity logs listener issue:', err);
+    }
+  );
+}
+
+// Generic admin collection subscription
+export function subscribeAdminCollection<T extends Record<string, unknown>>(
+  collectionName: string,
+  callback: (items: T[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  return onSnapshot(
+    collection(db, collectionName),
+    (snap) => {
+      callback(snap.docs.map((d) => normalizeDoc<T>(d.data(), d.id)));
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.error(`Error subscribing to ${collectionName}:`, err);
+    }
+  );
+}
+
+async function saveEntityDoc<T extends { id?: string; createdAt?: unknown }>(
+  collectionName: string,
+  docId: string,
+  data: T,
+  actor?: { uid: string; email: string; action: string; summary: string }
+): Promise<void> {
+  const safeId = toSafeId(docId, collectionName);
+  const refDoc = doc(db, collectionName, safeId);
+  const path = `${collectionName}/${safeId}`;
+  try {
+    const existingSnap = await getDoc(refDoc);
+    const cleaned = stripUndefined({
+      ...data,
+      id: safeId,
+    }) as Record<string, unknown>;
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+
+    if (existingSnap.exists()) {
+      await setDoc(refDoc, {
+        ...cleaned,
+        createdAt: existingSnap.data().createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(refDoc, {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (actor) {
+      await logAdminActivity({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        action: actor.action,
+        entityType: collectionName,
+        entityId: safeId,
+        summary: actor.summary,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+async function saveSingletonDoc<T extends Record<string, unknown>>(
+  collectionName: string,
+  docId: string,
+  data: T,
+  actor?: { uid: string; email: string; action: string; summary: string }
+): Promise<void> {
+  const path = `${collectionName}/${docId}`;
+  try {
+    const cleaned = stripUndefined({
+      ...data,
+      id: docId,
+    }) as Record<string, unknown>;
+    delete cleaned.updatedAt;
+    await setDoc(doc(db, collectionName, docId), {
+      ...cleaned,
+      updatedAt: serverTimestamp(),
+    });
+    if (actor) {
+      await logAdminActivity({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        action: actor.action,
+        entityType: collectionName,
+        entityId: docId,
+        summary: actor.summary,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+async function deleteEntityDoc(
+  collectionName: string,
+  docId: string,
+  actor?: { uid: string; email: string; summary: string }
+): Promise<void> {
+  const path = `${collectionName}/${docId}`;
+  try {
+    await deleteDoc(doc(db, collectionName, docId));
+    if (actor) {
+      await logAdminActivity({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        action: 'delete',
+        entityType: collectionName,
+        entityId: docId,
+        summary: actor.summary,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export const saveProduct = (
+  product: Product,
+  actor?: { uid: string; email: string; action: string; summary: string }
+) => saveEntityDoc('products', product.id, product, actor);
+
+export const deleteProduct = (
+  id: string,
+  actor?: { uid: string; email: string; summary: string }
+) => deleteEntityDoc('products', id, actor);
+
+export const saveCategory = (
+  cat: CategoryMeta,
+  actor?: { uid: string; email: string; action: string; summary: string }
+) => saveEntityDoc('categories', cat.id || cat.slug, { ...cat, id: cat.id || cat.slug }, actor);
+
+export const deleteCategory = (
+  id: string,
+  actor?: { uid: string; email: string; summary: string }
+) => deleteEntityDoc('categories', id, actor);
+
+export const saveBrand = (
+  brand: BrandMeta,
+  actor?: { uid: string; email: string; action: string; summary: string }
+) => saveEntityDoc('brands', brand.id || brand.slug, { ...brand, id: brand.id || brand.slug }, actor);
+
+export const deleteBrand = (
+  id: string,
+  actor?: { uid: string; email: string; summary: string }
+) => deleteEntityDoc('brands', id, actor);
+
+export const saveCollection = (
+  col: CmsCollection,
+  actor?: { uid: string; email: string; action: string; summary: string }
+) => saveEntityDoc('collections', col.id, col, actor);
+
+export const deleteCollection = (
+  id: string,
+  actor?: { uid: string; email: string; summary: string }
+) => deleteEntityDoc('collections', id, actor);
+
+export const saveOffer = (
+  offer: CmsOffer,
+  actor?: { uid: string; email: string; action: string; summary: string }
+) => saveEntityDoc('offers', offer.id, offer, actor);
+
+export const deleteOffer = (
+  id: string,
+  actor?: { uid: string; email: string; summary: string }
+) => deleteEntityDoc('offers', id, actor);
+
+export const saveHomepageSection = (
+  section: HomepageSection,
+  actor?: { uid: string; email: string; action: string; summary: string }
+) => saveEntityDoc('homepageSections', section.id, section, actor);
+
+export async function reorderHomepageSections(
+  sections: HomepageSection[],
+  actor?: { uid: string; email: string }
+): Promise<void> {
+  const batch = writeBatch(db);
+  for (let i = 0; i < sections.length; i++) {
+    const s = sections[i];
+    const refDoc = doc(db, 'homepageSections', s.id);
+    const snap = await getDoc(refDoc);
+    const cleaned = stripUndefined({ ...s, order: i + 1 }) as Record<string, unknown>;
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(refDoc, {
+      ...cleaned,
+      createdAt: snap.exists() ? snap.data().createdAt || serverTimestamp() : serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit();
+  if (actor) {
+    await logAdminActivity({
+      actorUid: actor.uid,
+      actorEmail: actor.email,
+      action: 'reorder',
+      entityType: 'homepageSections',
+      entityId: 'all',
+      summary: 'Updated homepage section display order.',
+    });
+  }
+}
+
+export const saveNavigationConfig = (
+  nav: NavigationConfig,
+  actor?: { uid: string; email: string }
+) =>
+  saveSingletonDoc(
+    'navigation',
+    'main',
+    nav as unknown as Record<string, unknown>,
+    actor ? { ...actor, action: 'update', summary: 'Updated navigation menus.' } : undefined
+  );
+
+export const saveContactSettings = (
+  contact: ContactSettings,
+  actor?: { uid: string; email: string }
+) =>
+  saveSingletonDoc(
+    'contactSettings',
+    'main',
+    contact as unknown as Record<string, unknown>,
+    actor
+      ? { ...actor, action: 'update', summary: 'Updated contact, WhatsApp, and bank settings.' }
+      : undefined
+  );
+
+export const saveSocialLink = (
+  link: SocialLinkItem,
+  actor?: { uid: string; email: string; action: string; summary: string }
+) => saveEntityDoc('socialLinks', link.id, link, actor);
+
+export const deleteSocialLink = (
+  id: string,
+  actor?: { uid: string; email: string; summary: string }
+) => deleteEntityDoc('socialLinks', id, actor);
+
+export const savePolicy = (
+  policy: WebsitePolicy,
+  actor?: { uid: string; email: string; action: string; summary: string }
+) => saveEntityDoc('websitePolicies', policy.id, policy, actor);
+
+export const deletePolicy = (
+  id: string,
+  actor?: { uid: string; email: string; summary: string }
+) => deleteEntityDoc('websitePolicies', id, actor);
+
+export const saveFooterSettings = (
+  footer: FooterSettings,
+  actor?: { uid: string; email: string }
+) =>
+  saveSingletonDoc(
+    'footerSettings',
+    'main',
+    footer as unknown as Record<string, unknown>,
+    actor ? { ...actor, action: 'update', summary: 'Updated footer settings.' } : undefined
+  );
+
+export const saveWebsiteSettings = (
+  settings: WebsiteSettings,
+  actor?: { uid: string; email: string }
+) =>
+  saveSingletonDoc(
+    'websiteSettings',
+    'main',
+    settings as unknown as Record<string, unknown>,
+    actor ? { ...actor, action: 'update', summary: 'Updated global website settings.' } : undefined
+  );
+
+export const saveSeoSettings = (
+  seo: SeoSettings,
+  actor?: { uid: string; email: string }
+) =>
+  saveSingletonDoc(
+    'seoSettings',
+    'main',
+    seo as unknown as Record<string, unknown>,
+    actor ? { ...actor, action: 'update', summary: 'Updated SEO configuration.' } : undefined
+  );
+
+export async function uploadMediaFile(params: {
+  file: File;
+  mediaType: MediaItem['mediaType'];
+  altText?: string;
+  onProgress?: (pct: number) => void;
+  actor?: { uid: string; email: string };
+}): Promise<MediaItem> {
+  const { file, mediaType, altText, onProgress, actor } = params;
+  const maxBytes = 10 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    throw new Error('File exceeds the 10 MB upload limit.');
+  }
+  if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
+    throw new Error('Only image and video files are supported.');
+  }
+
+  const id = `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const storagePath = `cms-media/${mediaType}/${id}_${safeFileName}`;
+  const storageRef = ref(storage, storagePath);
+
+  const url = await new Promise<string>((resolve, reject) => {
+    const task = uploadBytesResumable(storageRef, file, { contentType: file.type });
+    task.on(
+      'state_changed',
+      (snapshot) => {
+        if (onProgress && snapshot.totalBytes > 0) {
+          onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
+        }
+      },
+      (err) => reject(err),
+      async () => {
+        try {
+          const downloadUrl = await getDownloadURL(task.snapshot.ref);
+          resolve(downloadUrl);
+        } catch (err) {
+          reject(err);
+        }
+      }
+    );
+  });
+
+  const item: MediaItem = {
+    id,
+    name: file.name,
+    altText: altText?.trim() || file.name.replace(/\.[^.]+$/, ''),
+    url,
+    storagePath,
+    mediaType,
+    contentType: file.type,
+    sizeBytes: file.size,
+  };
+
+  await saveEntityDoc(
+    'mediaLibrary',
+    id,
+    item,
+    actor
+      ? { ...actor, action: 'upload', summary: `Uploaded media asset ${item.name}` }
+      : undefined
+  );
+
+  return item;
+}
+
+export async function registerMediaUrl(params: {
+  name: string;
+  url: string;
+  mediaType: MediaItem['mediaType'];
+  altText?: string;
+  actor?: { uid: string; email: string };
+}): Promise<MediaItem> {
+  const id = `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const item: MediaItem = {
+    id,
+    name: params.name.trim(),
+    altText: params.altText?.trim() || params.name.trim(),
+    url: params.url.trim(),
+    mediaType: params.mediaType,
+  };
+  await saveEntityDoc(
+    'mediaLibrary',
+    id,
+    item,
+    params.actor
+      ? { ...params.actor, action: 'create', summary: `Added media URL ${item.name}` }
+      : undefined
+  );
+  return item;
+}
+
+export const updateMediaMeta = (
+  item: MediaItem,
+  actor?: { uid: string; email: string }
+) =>
+  saveEntityDoc(
+    'mediaLibrary',
+    item.id,
+    item,
+    actor
+      ? { ...actor, action: 'update', summary: `Updated media details for ${item.name}` }
+      : undefined
+  );
+
+export async function findMediaReferences(url: string): Promise<string[]> {
+  const refs: string[] = [];
+  const [prodSnap, catSnap, brandSnap, colSnap, offerSnap, webSnap] = await Promise.all([
+    getDocs(collection(db, 'products')),
+    getDocs(collection(db, 'categories')),
+    getDocs(collection(db, 'brands')),
+    getDocs(collection(db, 'collections')),
+    getDocs(collection(db, 'offers')),
+    getDoc(doc(db, 'websiteSettings', 'main')),
+  ]);
+
+  prodSnap.forEach((d) => {
+    const p = d.data() as Product;
+    if (p.image === url || p.gallery?.includes(url)) {
+      refs.push(`Product: ${p.name}`);
+    }
+  });
+  catSnap.forEach((d) => {
+    const c = d.data() as CategoryMeta;
+    if (c.image === url) refs.push(`Category: ${c.name}`);
+  });
+  brandSnap.forEach((d) => {
+    const b = d.data() as BrandMeta;
+    if (b.logoImage === url || b.coverImage === url) refs.push(`Brand: ${b.name}`);
+  });
+  colSnap.forEach((d) => {
+    const col = d.data() as CmsCollection;
+    if (col.image === url || col.coverImage === url) refs.push(`Collection: ${col.title}`);
+  });
+  offerSnap.forEach((d) => {
+    const o = d.data() as CmsOffer;
+    if (o.bannerImage === url) refs.push(`Offer: ${o.title}`);
+  });
+  if (webSnap.exists()) {
+    const w = webSnap.data() as WebsiteSettings;
+    if (w.logoUrl === url || w.hetlLogoUrl === url || w.faviconUrl === url) {
+      refs.push('Website Settings (Logo/Favicon)');
+    }
+  }
+  return refs;
+}
+
+export async function deleteMediaItem(
+  item: MediaItem,
+  force = false,
+  actor?: { uid: string; email: string }
+): Promise<{ deleted: boolean; references: string[] }> {
+  if (!force) {
+    const refs = await findMediaReferences(item.url);
+    if (refs.length > 0) {
+      return { deleted: false, references: refs };
+    }
+  }
+
+  if (item.storagePath) {
+    try {
+      await deleteObject(ref(storage, item.storagePath));
+    } catch (err) {
+      console.warn('Storage delete skipped or already removed:', err);
+    }
+  }
+
+  await deleteEntityDoc(
+    'mediaLibrary',
+    item.id,
+    actor ? { ...actor, summary: `Deleted media asset ${item.name}` } : undefined
+  );
+
+  return { deleted: true, references: [] };
+}
+
+export async function migrateStorefrontToFirestore(actor: {
+  uid: string;
+  email: string;
+}): Promise<{ counts: Record<string, number> }> {
+  const counts: Record<string, number> = {
+    products: 0,
+    categories: 0,
+    brands: 0,
+    collections: 0,
+    offers: 0,
+    homepageSections: 0,
+    socialLinks: 0,
+    websitePolicies: 0,
+    mediaLibrary: 0,
+    singletons: 0,
+  };
+
+  const batch = writeBatch(db);
+
+  for (const p of DEFAULT_PRODUCTS) {
+    const cleaned = stripUndefined({ ...p, status: 'published' });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'products', p.id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.products++;
+  }
+
+  for (const c of DEFAULT_CATEGORIES) {
+    const id = toSafeId(c.slug);
+    const cleaned = stripUndefined({ ...c, id, status: 'published' });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'categories', id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.categories++;
+  }
+
+  for (const b of DEFAULT_BRANDS) {
+    const id = toSafeId(b.slug);
+    const cleaned = stripUndefined({ ...b, id, status: 'published' });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'brands', id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.brands++;
+  }
+
+  for (const col of DEFAULT_COLLECTIONS) {
+    const cleaned = stripUndefined({ ...col, status: 'published' });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'collections', col.id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.collections++;
+  }
+
+  for (const offer of DEFAULT_OFFERS) {
+    const cleaned = stripUndefined({ ...offer, status: 'published' });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'offers', offer.id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.offers++;
+  }
+
+  for (const sec of DEFAULT_HOMEPAGE_SECTIONS) {
+    const cleaned = stripUndefined({ ...sec, status: 'published' });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'homepageSections', sec.id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.homepageSections++;
+  }
+
+  for (const s of DEFAULT_SOCIAL_LINKS) {
+    const cleaned = stripUndefined({ ...s });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'socialLinks', s.id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.socialLinks++;
+  }
+
+  for (const pol of DEFAULT_POLICIES) {
+    const cleaned = stripUndefined({ ...pol, status: 'published' });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'websitePolicies', pol.id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.websitePolicies++;
+  }
+
+  for (const m of DEFAULT_MEDIA_ITEMS) {
+    const cleaned = stripUndefined({ ...m });
+    delete cleaned.createdAt;
+    delete cleaned.updatedAt;
+    batch.set(doc(db, 'mediaLibrary', m.id), {
+      ...cleaned,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    counts.mediaLibrary++;
+  }
+
+  batch.set(doc(db, 'navigation', 'main'), {
+    ...stripUndefined(DEFAULT_NAVIGATION),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'contactSettings', 'main'), {
+    ...stripUndefined(DEFAULT_CONTACT_SETTINGS),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'footerSettings', 'main'), {
+    ...stripUndefined(DEFAULT_FOOTER_SETTINGS),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'websiteSettings', 'main'), {
+    ...stripUndefined(DEFAULT_WEBSITE_SETTINGS),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'seoSettings', 'main'), {
+    ...stripUndefined(DEFAULT_SEO_SETTINGS),
+    updatedAt: serverTimestamp(),
+  });
+  counts.singletons = 5;
+
+  await batch.commit();
+
+  await logAdminActivity({
+    actorUid: actor.uid,
+    actorEmail: actor.email,
+    action: 'migrate',
+    entityType: 'system',
+    entityId: 'initial_storefront_sync',
+    summary: `Synced initial storefront catalog (${counts.products} products, ${counts.categories} categories, ${counts.brands} brands) to Firestore CMS.`,
+  });
+
+  return { counts };
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -18,34 +18,18 @@ import {
   Truck,
 } from 'lucide-react';
 import {
-  BANK_TRANSFER_PLACEHOLDER,
   buildWhatsAppOrderMessage,
-  buildWhatsAppOrderUrl,
-  calculateShippingLkr,
-  COMPANY_INFO,
   formatLkr,
   SRI_LANKA_DISTRICTS,
 } from '@/lib/catalog';
-import { createFirestoreOrder, saveGuestOrderLocal } from '@/lib/store-service';
+import { saveGuestOrderLocal } from '@/lib/store-service';
 import { OrderRecord, PaymentMethod } from '@/lib/types';
+import { useCms } from '@/components/CmsContext';
 import { useStore } from '@/components/StoreContext';
 
 export default function CheckoutPage() {
-  const {
-    user,
-    profile,
-    addresses,
-    hydratedCart,
-    cartCount,
-    cartSubtotal,
-    emptyCart,
-    showToast,
-  } = useStore();
-
-  const defaultAddress = useMemo(
-    () => addresses.find((a) => a.isDefault) || addresses[0],
-    [addresses]
-  );
+  const { contactSettings, footerSettings, calculateShipping } = useCms();
+  const { hydratedCart, cartCount, cartSubtotal, emptyCart, showToast } = useStore();
 
   const [customerName, setCustomerName] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
@@ -60,46 +44,18 @@ export default function CheckoutPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
   const [copiedWhatsappMsg, setCopiedWhatsappMsg] = useState(false);
-  const [prefilledOnce, setPrefilledOnce] = useState(false);
   const [idempotencyKey] = useState(
     () => `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   );
 
-  useEffect(() => {
-    if (prefilledOnce) return;
-    if (defaultAddress || profile || user) {
-      queueMicrotask(() => {
-        setCustomerName((prev) => prev || defaultAddress?.fullName || profile?.displayName || user?.displayName || '');
-        setCustomerEmail((prev) => prev || profile?.email || user?.email || '');
-        setCustomerPhone((prev) => prev || defaultAddress?.phone || profile?.phone || '');
-        setDistrict((prev) =>
-          defaultAddress?.district ||
-          (profile?.preferredDistrict && SRI_LANKA_DISTRICTS.includes(profile.preferredDistrict)
-            ? profile.preferredDistrict
-            : prev)
-        );
-        setCity((prev) => prev || defaultAddress?.city || '');
-        setAddressLine((prev) => prev || defaultAddress?.addressLine || '');
-        setPostalCode((prev) => prev || defaultAddress?.postalCode || '');
-        setPrefilledOnce(true);
-      });
-    }
-  }, [defaultAddress, prefilledOnce, profile, user]);
-
-  const applySavedAddress = (addressId: string) => {
-    const selected = addresses.find((a) => a.id === addressId);
-    if (!selected) return;
-    setCustomerName(selected.fullName);
-    setCustomerPhone(selected.phone);
-    setDistrict(selected.district);
-    setCity(selected.city);
-    setAddressLine(selected.addressLine);
-    setPostalCode(selected.postalCode || '');
-    showToast(`Applied saved address "${selected.label}".`, 'info');
-  };
-
-  const shippingFee = calculateShippingLkr(cartSubtotal, district);
+  const shippingFee = calculateShipping(cartSubtotal, district);
   const orderTotal = cartSubtotal + shippingFee;
+
+  const makeWhatsAppUrlForOrder = (order: OrderRecord) => {
+    const msg = buildWhatsAppOrderMessage(order);
+    const num = (contactSettings.whatsappNumber || '94770847071').replace(/[^\d]/g, '');
+    return `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
+  };
 
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,52 +93,30 @@ export default function CheckoutPage() {
         return;
       }
 
-      let created: OrderRecord;
-
-      if (user) {
-        created = await createFirestoreOrder(user.uid, {
-          orderId: payload.orderId,
-          customerName: payload.customerName,
-          customerEmail: payload.customerEmail,
-          customerPhone: payload.customerPhone,
-          district: payload.district,
-          city: payload.city,
-          addressLine: payload.addressLine,
-          postalCode: payload.postalCode,
-          deliveryNotes: payload.deliveryNotes,
-          subtotal: payload.subtotal,
-          shippingFee: payload.shippingFee,
-          discount: payload.discount,
-          total: payload.total,
-          paymentMethod: payload.paymentMethod,
-          paymentStatus: payload.paymentStatus,
-          itemCount: payload.itemCount,
-          items: payload.items,
-        });
-      } else {
-        const nowIso = new Date().toISOString();
-        created = {
-          orderId: payload.orderId,
-          customerId: 'guest_session',
-          customerName: payload.customerName,
-          customerEmail: payload.customerEmail,
-          customerPhone: payload.customerPhone,
-          district: payload.district,
-          city: payload.city,
-          addressLine: payload.addressLine,
-          postalCode: payload.postalCode,
-          deliveryNotes: payload.deliveryNotes,
-          subtotal: payload.subtotal,
-          shippingFee: payload.shippingFee,
-          discount: payload.discount,
-          total: payload.total,
-          paymentMethod: payload.paymentMethod,
-          paymentStatus: payload.paymentStatus,
-          orderStatus: 'pending',
-          itemCount: payload.itemCount,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-          items: payload.items.map((item: {
+      const nowIso = new Date().toISOString();
+      const created: OrderRecord = {
+        orderId: payload.orderId,
+        customerId: 'guest_session',
+        customerName: payload.customerName,
+        customerEmail: payload.customerEmail,
+        customerPhone: payload.customerPhone,
+        district: payload.district,
+        city: payload.city,
+        addressLine: payload.addressLine,
+        postalCode: payload.postalCode,
+        deliveryNotes: payload.deliveryNotes,
+        subtotal: payload.subtotal,
+        shippingFee: payload.shippingFee,
+        discount: payload.discount,
+        total: payload.total,
+        paymentMethod: payload.paymentMethod,
+        paymentStatus: payload.paymentStatus,
+        orderStatus: 'pending',
+        itemCount: payload.itemCount,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        items: payload.items.map(
+          (item: {
             id: string;
             productId: string;
             productName: string;
@@ -194,16 +128,15 @@ export default function CheckoutPage() {
             ...item,
             orderId: payload.orderId,
             customerId: 'guest_session',
-          })),
-        };
-        saveGuestOrderLocal(created);
-      }
+          })
+        ),
+      };
+      saveGuestOrderLocal(created);
 
       await emptyCart();
       setConfirmedOrder(created);
 
-      // Automatically direct formatted order details to official HI OPPA WhatsApp (+94770847071)
-      const whatsappUrl = buildWhatsAppOrderUrl(created);
+      const whatsappUrl = makeWhatsAppUrlForOrder(created);
       const waAnchor = document.createElement('a');
       waAnchor.href = whatsappUrl;
       waAnchor.target = '_blank';
@@ -223,7 +156,7 @@ export default function CheckoutPage() {
   };
 
   if (confirmedOrder) {
-    const whatsappOrderUrl = buildWhatsAppOrderUrl(confirmedOrder);
+    const whatsappOrderUrl = makeWhatsAppUrlForOrder(confirmedOrder);
     const whatsappOrderText = buildWhatsAppOrderMessage(confirmedOrder);
 
     const handleCopyWhatsappMessage = async () => {
@@ -254,12 +187,9 @@ export default function CheckoutPage() {
               <p className="text-xs sm:text-sm text-[#4a554a] mt-1">
                 Order Reference:{' '}
                 <strong className="font-mono text-[#1b5e20]">{confirmedOrder.orderId}</strong>
-                {!user && (
-                  <span className="ml-2 text-[11px] text-[#717a6d]">
-                    (Saved to this browser session — sign in with Google anytime to sync orders to
-                    your account)
-                  </span>
-                )}
+                <span className="ml-2 text-[11px] text-[#717a6d]">
+                  (Receipt saved in this browser session)
+                </span>
               </p>
             </div>
           </div>
@@ -270,7 +200,7 @@ export default function CheckoutPage() {
               <div>
                 <h2 className="text-sm font-extrabold text-[#1b5e20] flex items-center gap-2">
                   <MessageCircle className="w-4 h-4" />
-                  <span>Direct WhatsApp Order Dispatch ({COMPANY_INFO.whatsappDisplay})</span>
+                  <span>Direct WhatsApp Order Dispatch ({contactSettings.whatsappDisplay})</span>
                 </h2>
                 <p className="text-xs text-[#4a554a] mt-0.5">
                   Your order details have been formatted for WhatsApp. If WhatsApp did not open
@@ -284,7 +214,7 @@ export default function CheckoutPage() {
                 className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors shadow-xs"
               >
                 <MessageCircle className="w-4 h-4" />
-                <span>Send via WhatsApp</span>
+                <span>{contactSettings.whatsappButtonLabel || 'Send via WhatsApp'}</span>
               </a>
             </div>
 
@@ -294,7 +224,7 @@ export default function CheckoutPage() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4a554a]">
               <span>
-                Official Support Email: <strong>{COMPANY_INFO.email}</strong>
+                Official Support Email: <strong>{contactSettings.email}</strong>
               </span>
               <button
                 type="button"
@@ -356,7 +286,7 @@ export default function CheckoutPage() {
                   Reference: <strong className="font-mono">{confirmedOrder.orderId}</strong>
                 </span>
               </div>
-              <p className="text-[#4a554a]">{BANK_TRANSFER_PLACEHOLDER.instructions}</p>
+              <p className="text-[#4a554a]">{contactSettings.bankInstructions}</p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
                 <div className="bg-white rounded-lg p-3.5 border border-[#e2e8e2] space-y-1.5">
                   <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#388e3c]">
@@ -364,29 +294,31 @@ export default function CheckoutPage() {
                   </div>
                   <p>
                     <span className="text-[#717a6d]">Bank:</span>{' '}
-                    <strong className="text-[#171c18]">{BANK_TRANSFER_PLACEHOLDER.bankName}</strong>
+                    <strong className="text-[#171c18]">{contactSettings.primaryBank.bankName}</strong>
                   </p>
-                  <p>
-                    <span className="text-[#717a6d]">Account Type:</span>{' '}
-                    <strong className="text-[#171c18]">
-                      {BANK_TRANSFER_PLACEHOLDER.accountType}
-                    </strong>
-                  </p>
+                  {contactSettings.primaryBank.accountType && (
+                    <p>
+                      <span className="text-[#717a6d]">Account Type:</span>{' '}
+                      <strong className="text-[#171c18]">
+                        {contactSettings.primaryBank.accountType}
+                      </strong>
+                    </p>
+                  )}
                   <p>
                     <span className="text-[#717a6d]">Account Name:</span>{' '}
                     <strong className="text-[#171c18]">
-                      {BANK_TRANSFER_PLACEHOLDER.accountName}
+                      {contactSettings.primaryBank.accountName}
                     </strong>
                   </p>
                   <p>
                     <span className="text-[#717a6d]">Account Number:</span>{' '}
                     <strong className="text-[#1b5e20] font-mono">
-                      {BANK_TRANSFER_PLACEHOLDER.accountNumber}
+                      {contactSettings.primaryBank.accountNumber}
                     </strong>
                   </p>
                   <p>
                     <span className="text-[#717a6d]">Branch:</span>{' '}
-                    <strong className="text-[#171c18]">{BANK_TRANSFER_PLACEHOLDER.branch}</strong>
+                    <strong className="text-[#171c18]">{contactSettings.primaryBank.branch}</strong>
                   </p>
                 </div>
 
@@ -397,25 +329,25 @@ export default function CheckoutPage() {
                   <p>
                     <span className="text-[#717a6d]">Bank:</span>{' '}
                     <strong className="text-[#171c18]">
-                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.bankName}
+                      {contactSettings.secondaryBank.bankName}
                     </strong>
                   </p>
                   <p>
                     <span className="text-[#717a6d]">Branch:</span>{' '}
                     <strong className="text-[#171c18]">
-                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.branch}
+                      {contactSettings.secondaryBank.branch}
                     </strong>
                   </p>
                   <p>
                     <span className="text-[#717a6d]">Account Holder:</span>{' '}
                     <strong className="text-[#171c18]">
-                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountHolder}
+                      {contactSettings.secondaryBank.accountHolder}
                     </strong>
                   </p>
                   <p>
                     <span className="text-[#717a6d]">Account Number:</span>{' '}
                     <strong className="text-[#1b5e20] font-mono">
-                      {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountNumber}
+                      {contactSettings.secondaryBank.accountNumber}
                     </strong>
                   </p>
                 </div>
@@ -451,10 +383,10 @@ export default function CheckoutPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <Link
-              href={user ? `/account/orders/${confirmedOrder.orderId}` : '/account/orders'}
+              href="/track-order"
               className="px-5 py-3 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors"
             >
-              View Order Details
+              Track Order Status
             </Link>
             <Link
               href="/shop"
@@ -488,7 +420,7 @@ export default function CheckoutPage() {
       <div className="max-w-[1440px] mx-auto px-4 lg:px-8 py-10">
         <div className="mb-8">
           <span className="text-[11px] font-bold uppercase tracking-widest text-[#388e3c] block mb-1">
-            Secure LKR Checkout • {COMPANY_INFO.legalEntity}
+            Secure LKR Checkout • {footerSettings.legalEntity}
           </span>
           <h1 className="text-2xl lg:text-3xl font-extrabold text-[#171c18]">
             Delivery &amp; Payment Details
@@ -519,38 +451,6 @@ export default function CheckoutPage() {
           >
             {/* Left Form Column */}
             <div className="lg:col-span-7 space-y-6">
-              {/* Saved Address Selector for Signed-In Users */}
-              {user && addresses.length > 0 && (
-                <div className="bg-white border border-[#e2e8e2] rounded-2xl p-5 shadow-xs">
-                  <h2 className="text-xs font-bold uppercase tracking-wider text-[#388e3c] mb-3">
-                    Saved Sri Lankan Delivery Addresses
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {addresses.map((addr) => (
-                      <button
-                        key={addr.id}
-                        type="button"
-                        onClick={() => applySavedAddress(addr.id)}
-                        className="text-left p-3 rounded-xl border border-[#e2e8e2] hover:border-[#1b5e20] bg-[#fafcfb] transition-colors text-xs"
-                      >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-bold text-[#171c18]">{addr.label}</span>
-                          {addr.isDefault && (
-                            <span className="text-[10px] font-bold uppercase bg-[#e8f5e9] text-[#1b5e20] px-1.5 py-0.5 rounded">
-                              Default
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[#4a554a] line-clamp-1">{addr.addressLine}</p>
-                        <p className="text-[#717a6d]">
-                          {addr.city}, {addr.district}
-                        </p>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {/* Recipient & Address Fields */}
               <div className="bg-white border border-[#e2e8e2] rounded-2xl p-6 shadow-xs space-y-4">
                 <h2 className="text-base font-extrabold text-[#171c18] pb-3 border-b border-[#e2e8e2]">
@@ -790,22 +690,26 @@ export default function CheckoutPage() {
                               Primary Corporate Account
                             </p>
                             <p>
-                              <strong>Bank:</strong> {BANK_TRANSFER_PLACEHOLDER.bankName}
+                              <strong>Bank:</strong> {contactSettings.primaryBank.bankName}
                             </p>
+                            {contactSettings.primaryBank.accountType && (
+                              <p>
+                                <strong>Account Type:</strong>{' '}
+                                {contactSettings.primaryBank.accountType}
+                              </p>
+                            )}
                             <p>
-                              <strong>Account Type:</strong> {BANK_TRANSFER_PLACEHOLDER.accountType}
-                            </p>
-                            <p>
-                              <strong>Account Name:</strong> {BANK_TRANSFER_PLACEHOLDER.accountName}
+                              <strong>Account Name:</strong>{' '}
+                              {contactSettings.primaryBank.accountName}
                             </p>
                             <p>
                               <strong>Account Number:</strong>{' '}
                               <span className="font-mono font-bold text-[#1b5e20]">
-                                {BANK_TRANSFER_PLACEHOLDER.accountNumber}
+                                {contactSettings.primaryBank.accountNumber}
                               </span>
                             </p>
                             <p>
-                              <strong>Branch:</strong> {BANK_TRANSFER_PLACEHOLDER.branch}
+                              <strong>Branch:</strong> {contactSettings.primaryBank.branch}
                             </p>
                           </div>
 
@@ -814,21 +718,19 @@ export default function CheckoutPage() {
                               Alternative Bank Account
                             </p>
                             <p>
-                              <strong>Bank:</strong>{' '}
-                              {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.bankName}
+                              <strong>Bank:</strong> {contactSettings.secondaryBank.bankName}
                             </p>
                             <p>
-                              <strong>Branch:</strong>{' '}
-                              {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.branch}
+                              <strong>Branch:</strong> {contactSettings.secondaryBank.branch}
                             </p>
                             <p>
                               <strong>Account Holder:</strong>{' '}
-                              {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountHolder}
+                              {contactSettings.secondaryBank.accountHolder}
                             </p>
                             <p>
                               <strong>Account Number:</strong>{' '}
                               <span className="font-mono font-bold text-[#1b5e20]">
-                                {BANK_TRANSFER_PLACEHOLDER.secondaryAccount.accountNumber}
+                                {contactSettings.secondaryBank.accountNumber}
                               </span>
                             </p>
                           </div>
@@ -891,10 +793,6 @@ export default function CheckoutPage() {
                     {shippingFee === 0 ? 'FREE' : formatLkr(shippingFee)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-xs text-[#717a6d]">
-                  <span>Sample Pricing Note</span>
-                  <span>Includes Stitch Sample Rates</span>
-                </div>
               </div>
 
               <div className="flex items-center justify-between tabular-nums">
@@ -921,8 +819,8 @@ export default function CheckoutPage() {
                 <ShieldCheck className="w-4 h-4 text-[#1b5e20] shrink-0 mt-0.5" />
                 <span>
                   Submitting formats your order details and sends them directly to our official
-                  WhatsApp ({COMPANY_INFO.whatsappDisplay}). Sealed and dispatched by{' '}
-                  <strong>{COMPANY_INFO.legalEntity}</strong>.
+                  WhatsApp ({contactSettings.whatsappDisplay}). Sealed and dispatched by{' '}
+                  <strong>{footerSettings.legalEntity}</strong>.
                 </span>
               </div>
             </aside>

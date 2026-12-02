@@ -13,16 +13,13 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import {
-  calculateShippingLkr,
-  formatLkr,
-  PRODUCTS,
-  SRI_LANKA_DISTRICTS,
-} from '@/lib/catalog';
+import { formatLkr, SRI_LANKA_DISTRICTS } from '@/lib/catalog';
+import { useCms } from '@/components/CmsContext';
 import { ProductCard } from '@/components/ProductCard';
 import { useStore } from '@/components/StoreContext';
 
 export default function CartPage() {
+  const { products, footerSettings, calculateShipping, websiteSettings } = useCms();
   const {
     hydratedCart,
     cartCount,
@@ -30,22 +27,17 @@ export default function CartPage() {
     updateCartQuantity,
     removeFromCart,
     emptyCart,
-    profile,
   } = useStore();
 
-  const [estimateDistrict, setEstimateDistrict] = useState(
-    profile?.preferredDistrict && SRI_LANKA_DISTRICTS.includes(profile.preferredDistrict)
-      ? profile.preferredDistrict
-      : 'Colombo'
-  );
+  const [estimateDistrict, setEstimateDistrict] = useState('Colombo');
 
-  const estimatedShipping = calculateShippingLkr(cartSubtotal, estimateDistrict);
+  const estimatedShipping = calculateShipping(cartSubtotal, estimateDistrict);
   const estimatedTotal = cartSubtotal + estimatedShipping;
 
   const companionSuggestions = useMemo(() => {
     const inCartIds = new Set(hydratedCart.map((line) => line.product.id));
-    return PRODUCTS.filter((p) => !inCartIds.has(p.id)).slice(0, 4);
-  }, [hydratedCart]);
+    return products.filter((p) => !inCartIds.has(p.id)).slice(0, 4);
+  }, [hydratedCart, products]);
 
   return (
     <div className="bg-[#fafcfb] min-h-screen">
@@ -64,7 +56,7 @@ export default function CartPage() {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-widest text-[#388e3c] block mb-1">
-              HI OPPA • Sri Lanka Direct Bag
+              {websiteSettings.websiteName} • Sri Lanka Direct Bag
             </span>
             <h1 className="text-2xl lg:text-3xl font-extrabold text-[#171c18]">
               Your Shopping Cart ({cartCount})
@@ -89,7 +81,7 @@ export default function CartPage() {
               <ShoppingBag className="w-8 h-8" />
             </div>
             <h2 className="text-xl font-extrabold text-[#171c18] mb-2">
-              Your HI OPPA cart is empty
+              Your {websiteSettings.websiteName} cart is empty
             </h2>
             <p className="text-sm text-[#4a554a] max-w-md mx-auto mb-6 leading-relaxed">
               Explore clinical Korean skincare from Medicube, authentic Nongshim &amp; Hotdak ramyun,
@@ -115,7 +107,6 @@ export default function CartPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Cart Items Table / List */}
             <div className="lg:col-span-8 space-y-4">
-              {/* Lines */}
               <div className="bg-white border border-[#e2e8e2] rounded-2xl divide-y divide-[#e2e8e2] shadow-xs overflow-hidden">
                 {hydratedCart.map((line) => (
                   <div
@@ -226,7 +217,6 @@ export default function CartPage() {
                 Order Summary
               </h2>
 
-              {/* District Courier Estimator */}
               <div>
                 <label
                   htmlFor="cart-district-select"
@@ -247,8 +237,9 @@ export default function CartPage() {
                   ))}
                 </select>
                 <p className="text-[11px] text-[#717a6d] mt-1.5">
-                  Configurable domestic placeholder rates: Western Province Rs. 450, Outstation Rs.
-                  600.
+                  Domestic courier rates: Western Province Rs.{' '}
+                  {websiteSettings.standardShippingFeeLkr ?? 450}, Outstation Rs.{' '}
+                  {websiteSettings.outstationShippingFeeLkr ?? 600}.
                 </p>
               </div>
 
@@ -283,8 +274,8 @@ export default function CartPage() {
               <div className="bg-[#f0f5ee] rounded-xl p-3.5 flex items-start gap-2.5 text-[11px] text-[#4a554a]">
                 <ShieldCheck className="w-4 h-4 text-[#1b5e20] shrink-0 mt-0.5" />
                 <span>
-                  Operated by <strong>HANGUK ECO TRADE LANKA (PVT) LIMITED</strong>. Cash on
-                  Delivery (COD) &amp; Bank Transfer accepted islandwide.
+                  Operated by <strong>{footerSettings.legalEntity}</strong>. Cash on Delivery (COD)
+                  &amp; Bank Transfer accepted islandwide.
                 </span>
               </div>
             </aside>

@@ -18,12 +18,8 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import {
-  BRANDS,
-  CATEGORIES,
-  PRODUCTS,
-} from '@/lib/catalog';
 import { MainCategorySlug, Product } from '@/lib/types';
+import { useCms } from './CmsContext';
 import { ProductCard } from './ProductCard';
 
 interface CatalogBrowserProps {
@@ -33,7 +29,7 @@ interface CatalogBrowserProps {
   lockedCategory?: MainCategorySlug;
   lockedBrandSlug?: string;
   initialQuery?: string;
-  initialCollection?: 'all' | 'new' | 'bestsellers' | 'offers';
+  initialCollection?: string;
 }
 
 type SortOption = 'featured' | 'newest' | 'price-asc' | 'price-desc' | 'popularity';
@@ -47,6 +43,13 @@ export function CatalogBrowser({
   initialQuery = '',
   initialCollection = 'all',
 }: CatalogBrowserProps) {
+  const { products, categories, brands, collections, websiteSettings } = useCms();
+
+  const maxCatalogPrice = useMemo(() => {
+    const highest = products.reduce((max, p) => Math.max(max, p.priceLkr), 25000);
+    return Math.max(25000, Math.ceil(highest / 1000) * 1000);
+  }, [products]);
+
   const [selectedCategories, setSelectedCategories] = useState<MainCategorySlug[]>(
     lockedCategory ? [lockedCategory] : []
   );
@@ -54,13 +57,11 @@ export function CatalogBrowser({
     lockedBrandSlug ? [lockedBrandSlug] : []
   );
   const [brandSearch, setBrandSearch] = useState('');
-  const [minPrice, setMinPrice] = useState(500);
-  const [maxPrice, setMaxPrice] = useState(25000);
-  const [pendingMin, setPendingMin] = useState('500');
-  const [pendingMax, setPendingMax] = useState('25000');
-  const [collectionFilter, setCollectionFilter] = useState<
-    'all' | 'new' | 'bestsellers' | 'offers'
-  >(initialCollection);
+  const [minPrice, setMinPrice] = useState(0);
+  const [maxPrice, setMaxPrice] = useState(maxCatalogPrice);
+  const [pendingMin, setPendingMin] = useState('0');
+  const [pendingMax, setPendingMax] = useState(String(maxCatalogPrice));
+  const [collectionFilter, setCollectionFilter] = useState<string>(initialCollection || 'all');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [searchTerm, setSearchTerm] = useState(initialQuery);
   const [sortBy, setSortBy] = useState<SortOption>('featured');
@@ -88,7 +89,10 @@ export function CatalogBrowser({
 
   const applyPriceRange = () => {
     const parsedMin = Math.max(0, Number(pendingMin.replace(/[^\d]/g, '')) || 0);
-    const parsedMax = Math.max(parsedMin, Number(pendingMax.replace(/[^\d]/g, '')) || 25000);
+    const parsedMax = Math.max(
+      parsedMin,
+      Number(pendingMax.replace(/[^\d]/g, '')) || maxCatalogPrice
+    );
     setMinPrice(parsedMin);
     setMaxPrice(parsedMax);
     setPage(1);
@@ -97,18 +101,20 @@ export function CatalogBrowser({
   const resetAllFilters = () => {
     setSelectedCategories(lockedCategory ? [lockedCategory] : []);
     setSelectedBrands(lockedBrandSlug ? [lockedBrandSlug] : []);
-    setMinPrice(500);
-    setMaxPrice(25000);
-    setPendingMin('500');
-    setPendingMax('25000');
+    setMinPrice(0);
+    setMaxPrice(maxCatalogPrice);
+    setPendingMin('0');
+    setPendingMax(String(maxCatalogPrice));
     setCollectionFilter('all');
     setInStockOnly(false);
     setSearchTerm(initialQuery || '');
     setPage(1);
   };
 
+  const effectiveMaxPrice = Math.max(maxPrice, 0);
+
   const filteredProducts = useMemo<Product[]>(() => {
-    let list = [...PRODUCTS];
+    let list = [...products];
 
     if (searchTerm.trim()) {
       const q = searchTerm.trim().toLowerCase();
@@ -130,18 +136,34 @@ export function CatalogBrowser({
       list = list.filter((p) => selectedBrands.includes(p.brandSlug));
     }
 
-    list = list.filter((p) => p.priceLkr >= minPrice && p.priceLkr <= maxPrice);
+    list = list.filter((p) => p.priceLkr >= minPrice && p.priceLkr <= effectiveMaxPrice);
 
-    if (collectionFilter === 'new') {
-      list = list.filter((p) => p.isNewArrival);
-    } else if (collectionFilter === 'bestsellers') {
-      list = list.filter((p) => p.isBestSeller || p.isFeatured);
-    } else if (collectionFilter === 'offers') {
-      list = list.filter((p) => p.isSpecialOffer || Boolean(p.originalPriceLkr));
+    if (collectionFilter && collectionFilter !== 'all') {
+      const matchedCol = collections.find(
+        (c) => c.slug === collectionFilter || c.id === collectionFilter
+      );
+      if (matchedCol) {
+        list = list.filter(
+          (p) =>
+            matchedCol.productIds.includes(p.id) ||
+            Boolean(p.collectionSlugs?.includes(matchedCol.slug)) ||
+            (collectionFilter === 'new' && p.isNewArrival) ||
+            (collectionFilter === 'bestsellers' && (p.isBestSeller || p.isFeatured)) ||
+            (collectionFilter === 'offers' && (p.isSpecialOffer || Boolean(p.originalPriceLkr)))
+        );
+      } else if (collectionFilter === 'new') {
+        list = list.filter((p) => p.isNewArrival);
+      } else if (collectionFilter === 'bestsellers') {
+        list = list.filter((p) => p.isBestSeller || p.isFeatured);
+      } else if (collectionFilter === 'offers') {
+        list = list.filter((p) => p.isSpecialOffer || Boolean(p.originalPriceLkr));
+      } else {
+        list = list.filter((p) => Boolean(p.collectionSlugs?.includes(collectionFilter)));
+      }
     }
 
     if (inStockOnly) {
-      list = list.filter((p) => p.availabilityStatus === 'in_stock' && p.stockQuantity > 0);
+      list = list.filter((p) => p.availabilityStatus !== 'out_of_stock');
     }
 
     switch (sortBy) {
@@ -164,9 +186,11 @@ export function CatalogBrowser({
     return list;
   }, [
     collectionFilter,
+    collections,
+    effectiveMaxPrice,
     inStockOnly,
-    maxPrice,
     minPrice,
+    products,
     searchTerm,
     selectedBrands,
     selectedCategories,
@@ -179,8 +203,14 @@ export function CatalogBrowser({
 
   const visibleBrands = useMemo(() => {
     const q = brandSearch.trim().toLowerCase();
-    return BRANDS.filter((b) => !q || b.name.toLowerCase().includes(q));
-  }, [brandSearch]);
+    return brands.filter((b) => !q || b.name.toLowerCase().includes(q));
+  }, [brandSearch, brands]);
+
+  const collectionChips = useMemo(() => {
+    const base = [{ id: 'all', label: 'All Imports' }];
+    const dynamic = collections.map((c) => ({ id: c.slug, label: c.title }));
+    return [...base, ...dynamic];
+  }, [collections]);
 
   const filterSidebarContent = (
     <div className="bg-white rounded-xl p-5 border border-[#e2e8e2] shadow-xs flex flex-col gap-6">
@@ -205,8 +235,8 @@ export function CatalogBrowser({
             Korean Categories
           </span>
           <ul className="space-y-2.5 text-xs text-[#171c18]">
-            {CATEGORIES.map((cat) => {
-              const count = PRODUCTS.filter((p) => p.mainCategory === cat.slug).length;
+            {categories.map((cat) => {
+              const count = products.filter((p) => p.mainCategory === cat.slug).length;
               const checked = selectedCategories.includes(cat.slug);
               return (
                 <li key={cat.slug} className="flex items-center justify-between">
@@ -218,7 +248,7 @@ export function CatalogBrowser({
                       className="w-4 h-4 rounded accent-[#1b5e20] cursor-pointer"
                     />
                     <span className={checked ? 'font-bold text-[#1b5e20]' : 'font-medium'}>
-                      {cat.name} ({cat.subtitle})
+                      {cat.name} {cat.subtitle ? `(${cat.subtitle})` : ''}
                     </span>
                   </label>
                   <span className="text-[11px] font-semibold text-[#4a554a] bg-[#f0f5ee] px-2 py-0.5 rounded-full tabular-nums">
@@ -249,7 +279,7 @@ export function CatalogBrowser({
           </div>
           <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
             {visibleBrands.map((brand) => {
-              const count = PRODUCTS.filter((p) => p.brandSlug === brand.slug).length;
+              const count = products.filter((p) => p.brandSlug === brand.slug).length;
               const checked = selectedBrands.includes(brand.slug);
               return (
                 <label
@@ -278,14 +308,14 @@ export function CatalogBrowser({
       {/* Price Range */}
       <div className="flex flex-col gap-3 pt-4 border-t border-[#e2e8e2]">
         <span className="text-xs font-bold uppercase tracking-wider text-[#171c18]">
-          Price Range (LKR)
+          Price Range ({websiteSettings.currencyCode || 'LKR'})
         </span>
         <input
           type="range"
-          min={500}
-          max={25000}
+          min={0}
+          max={maxCatalogPrice}
           step={100}
-          value={Number(pendingMax.replace(/[^\d]/g, '')) || 25000}
+          value={Math.min(maxCatalogPrice, Number(pendingMax.replace(/[^\d]/g, '')) || maxCatalogPrice)}
           onChange={(e) => {
             setPendingMax(e.target.value);
             setMaxPrice(Number(e.target.value));
@@ -298,13 +328,13 @@ export function CatalogBrowser({
             <span className="text-[10px] font-bold uppercase text-[#4a554a]">Min Price</span>
             <div className="relative mt-1">
               <span className="absolute left-2.5 top-2 text-[11px] font-semibold text-[#717a6d]">
-                Rs.
+                {websiteSettings.currencySymbol || 'Rs.'}
               </span>
               <input
                 type="text"
                 value={pendingMin}
                 onChange={(e) => setPendingMin(e.target.value)}
-                className="w-full bg-[#f5f7f5] border border-[#e2e8e2] text-xs font-bold pl-8 pr-2 py-1.5 rounded-lg tabular-nums focus:outline-none focus:border-[#1b5e20]"
+                className="w-full bg-[#f5f7f5] border border-[#e2e8e2] text-xs font-bold pl-9 pr-2 py-1.5 rounded-lg tabular-nums focus:outline-none focus:border-[#1b5e20]"
               />
             </div>
           </div>
@@ -312,13 +342,13 @@ export function CatalogBrowser({
             <span className="text-[10px] font-bold uppercase text-[#4a554a]">Max Price</span>
             <div className="relative mt-1">
               <span className="absolute left-2.5 top-2 text-[11px] font-semibold text-[#717a6d]">
-                Rs.
+                {websiteSettings.currencySymbol || 'Rs.'}
               </span>
               <input
                 type="text"
                 value={pendingMax}
                 onChange={(e) => setPendingMax(e.target.value)}
-                className="w-full bg-[#f5f7f5] border border-[#e2e8e2] text-xs font-bold pl-8 pr-2 py-1.5 rounded-lg tabular-nums focus:outline-none focus:border-[#1b5e20]"
+                className="w-full bg-[#f5f7f5] border border-[#e2e8e2] text-xs font-bold pl-9 pr-2 py-1.5 rounded-lg tabular-nums focus:outline-none focus:border-[#1b5e20]"
               />
             </div>
           </div>
@@ -338,14 +368,7 @@ export function CatalogBrowser({
           Product Collections
         </span>
         <div className="flex flex-wrap gap-1.5">
-          {(
-            [
-              { id: 'all', label: 'All Imports' },
-              { id: 'new', label: 'New Arrivals' },
-              { id: 'bestsellers', label: 'Best Sellers' },
-              { id: 'offers', label: 'Special Offers' },
-            ] as const
-          ).map((col) => {
+          {collectionChips.map((col) => {
             const active = collectionFilter === col.id;
             return (
               <button
@@ -373,7 +396,7 @@ export function CatalogBrowser({
       {/* Stock Availability */}
       <div className="flex flex-col gap-2.5 pt-4 border-t border-[#e2e8e2]">
         <span className="text-xs font-bold uppercase tracking-wider text-[#171c18]">
-          Stock Availability
+          Availability
         </span>
         <label className="flex items-center gap-2.5 cursor-pointer text-xs">
           <input
@@ -385,7 +408,7 @@ export function CatalogBrowser({
             }}
             className="w-4 h-4 rounded accent-[#1b5e20]"
           />
-          <span>Ready Stock Only</span>
+          <span>Available / Ready to Order Only</span>
         </label>
       </div>
 
@@ -397,7 +420,7 @@ export function CatalogBrowser({
         </div>
         <p className="text-xs text-[#4a554a] leading-relaxed">
           All Korean cosmetics and edibles imported under Hanguk Eco Trade Lanka curation with batch
-          sample tracking.
+          lot tracking.
         </p>
       </div>
     </div>
@@ -425,7 +448,7 @@ export function CatalogBrowser({
                 Direct Air Freight Inbound
               </span>
               <span>/</span>
-              <span className="text-[#171c18]">Sample Catalog Reference</span>
+              <span className="text-[#171c18]">Authentic Korean Catalogue</span>
             </div>
           </div>
 
@@ -471,7 +494,7 @@ export function CatalogBrowser({
 
             <span className="text-xs font-semibold text-[#171c18]">
               Showing <span className="text-[#1b5e20] font-bold">{filteredProducts.length}</span>{' '}
-              Korean imports (Sample Catalog)
+              Korean imports
             </span>
 
             {searchTerm && (
@@ -621,7 +644,7 @@ export function CatalogBrowser({
                     {(safePage - 1) * pageSize + 1} –{' '}
                     {Math.min(safePage * pageSize, filteredProducts.length)}
                   </strong>{' '}
-                  of <strong className="text-[#171c18]">{filteredProducts.length}</strong> sample
+                  of <strong className="text-[#171c18]">{filteredProducts.length}</strong> Korean
                   imports
                 </div>
                 <div className="flex items-center gap-1.5">

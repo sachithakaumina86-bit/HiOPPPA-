@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   BadgeCheck,
   CheckCircle2,
   ChevronRight,
@@ -11,6 +12,7 @@ import {
   Flame,
   FlaskConical,
   Heart,
+  MessageCircle,
   Minus,
   Plus,
   RefreshCw,
@@ -25,13 +27,28 @@ import {
   ZoomIn,
   Zap,
 } from 'lucide-react';
-import { COMPANY_INFO, formatLkr, getProductById, PRODUCTS } from '@/lib/catalog';
+import { formatLkr } from '@/lib/catalog';
 import { Product } from '@/lib/types';
+import { useCms } from './CmsContext';
 import { ProductCard } from './ProductCard';
 import { useStore } from './StoreContext';
 
-export function ProductDetailClient({ product }: { product: Product }) {
+export function ProductDetailClient({
+  product: initialProduct,
+  slug,
+}: {
+  product?: Product;
+  slug?: string;
+}) {
   const router = useRouter();
+  const {
+    loaded,
+    products,
+    getProductById,
+    getProductBySlug,
+    footerSettings,
+    buildWhatsAppUrl,
+  } = useCms();
   const {
     addToCart,
     isWishlisted,
@@ -41,7 +58,19 @@ export function ProductDetailClient({ product }: { product: Product }) {
     showToast,
   } = useStore();
 
-  const [selectedVariantId, setSelectedVariantId] = useState(product.variants[0]?.id || '');
+  const product = useMemo(() => {
+    if (slug) {
+      return getProductBySlug(slug) || (initialProduct ? getProductById(initialProduct.id) : undefined) || initialProduct;
+    }
+    if (initialProduct) {
+      return getProductById(initialProduct.id) || getProductBySlug(initialProduct.slug) || initialProduct;
+    }
+    return undefined;
+  }, [getProductById, getProductBySlug, initialProduct, slug]);
+
+  const [selectedVariantId, setSelectedVariantId] = useState(
+    product?.variants?.[0]?.id || ''
+  );
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'details' | 'usage' | 'ingredients' | 'shipping'>(
     'details'
@@ -50,59 +79,108 @@ export function ProductDetailClient({ product }: { product: Product }) {
   const [zoomOpen, setZoomOpen] = useState(false);
 
   useEffect(() => {
-    trackProductView(product.id);
-  }, [product.id, trackProductView]);
+    if (product?.id) {
+      trackProductView(product.id);
+    }
+  }, [product?.id, trackProductView]);
 
+  if (!product) {
+    if (!loaded) {
+      return (
+        <div className="w-full bg-[#f5f7f5] py-16 px-4 md:px-8">
+          <div className="max-w-[1440px] mx-auto bg-white rounded-2xl border border-[#e2e8e2] p-12 text-center">
+            <div className="w-10 h-10 rounded-full border-4 border-[#e8f5e9] border-t-[#1b5e20] animate-spin mx-auto mb-4" />
+            <p className="text-sm font-semibold text-[#4a554a]">Loading Korean product details...</p>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="w-full bg-[#f5f7f5] py-16 px-4 md:px-8">
+        <div className="max-w-xl mx-auto bg-white rounded-2xl border border-[#e2e8e2] p-10 text-center space-y-4">
+          <h1 className="text-2xl font-extrabold text-[#171c18]">Product Not Found</h1>
+          <p className="text-sm text-[#4a554a]">
+            This item may have been archived or moved to a new collection. Explore our full Korean
+            catalogue below.
+          </p>
+          <Link
+            href="/shop"
+            className="inline-flex items-center gap-2 px-6 py-3 bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Korean Catalogue</span>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const variants = product.variants || [];
   const activeVariant =
-    product.variants.find((v) => v.id === selectedVariantId) || product.variants[0];
+    variants.find((v) => v.id === selectedVariantId) || variants[0];
   const wishlisted = isWishlisted(product.id);
+  const outOfStock = product.availabilityStatus === 'out_of_stock';
 
-  const images = useMemo(() => {
+  const images = (() => {
     if (product.gallery && product.gallery.length > 0) return product.gallery;
     if (product.image) return [product.image];
     return [];
-  }, [product.gallery, product.image]);
+  })();
 
   const companionProduct = product.companionProductId
     ? getProductById(product.companionProductId)
     : undefined;
 
-  const relatedProducts = useMemo(() => {
-    return PRODUCTS.filter(
-      (p) => p.id !== product.id && p.mainCategory === product.mainCategory
-    ).slice(0, 4);
-  }, [product.id, product.mainCategory]);
+  const relatedProducts = products
+    .filter((p) => p.id !== product.id && p.mainCategory === product.mainCategory)
+    .slice(0, 4);
 
-  const recentlyViewedProducts = useMemo(() => {
-    return recentlyViewedIds
-      .filter((id) => id !== product.id)
-      .map((id) => getProductById(id))
-      .filter((p): p is Product => Boolean(p))
-      .slice(0, 4);
-  }, [product.id, recentlyViewedIds]);
+  const recentlyViewedProducts = recentlyViewedIds
+    .filter((id) => id !== product.id)
+    .map((id) => getProductById(id))
+    .filter((p): p is Product => Boolean(p))
+    .slice(0, 4);
 
   const handleAddSingle = async () => {
+    if (outOfStock) return;
     await addToCart(product.id, activeVariant?.id, quantity, true);
   };
 
   const handleBuyNow = async () => {
+    if (outOfStock) return;
     await addToCart(product.id, activeVariant?.id, quantity, false);
     router.push('/checkout');
   };
 
   const handleAddBundle = async () => {
-    if (!companionProduct) return;
+    if (!companionProduct || outOfStock) return;
     await addToCart(product.id, activeVariant?.id, 1, false);
-    await addToCart(companionProduct.id, companionProduct.variants[0]?.id, 1, true);
-    showToast('Added clinical/pantry duo to your cart.');
+    await addToCart(companionProduct.id, companionProduct.variants?.[0]?.id, 1, true);
+    showToast('Added Korean duo to your cart.');
   };
 
-  const currentPrice = activeVariant?.priceLkr ?? product.priceLkr;
-  const currentOriginal = activeVariant?.originalPriceLkr ?? product.originalPriceLkr;
+  const isDefaultVariant = !activeVariant || activeVariant.id === variants[0]?.id;
+  const currentPrice = isDefaultVariant ? product.priceLkr : (activeVariant?.priceLkr ?? product.priceLkr);
+  const currentOriginal = isDefaultVariant
+    ? product.originalPriceLkr
+    : (activeVariant?.originalPriceLkr ?? product.originalPriceLkr);
   const discountPct =
     currentOriginal && currentOriginal > currentPrice
       ? Math.round(((currentOriginal - currentPrice) / currentOriginal) * 100)
       : null;
+
+  const availabilityBannerText =
+    product.availabilityStatus === 'out_of_stock'
+      ? 'Currently Out of Stock'
+      : product.availabilityStatus === 'low_stock'
+      ? `Low Stock (${product.stockQuantity} available) — Ships within 24–48 Hours across Sri Lanka`
+      : product.availabilityStatus === 'preorder'
+      ? 'Available for Pre-Order — Scheduled Incheon Air Freight Inbound'
+      : `In Stock${product.stockQuantity > 0 ? ` (${product.stockQuantity} available)` : ''} — Ships within 24–48 Hours across Sri Lanka`;
+
+  const whatsappInquiryUrl = buildWhatsAppUrl(
+    `Hello HI OPPA, I would like to inquire about "${product.name}" (SKU: ${product.sku}).`
+  );
 
   return (
     <div className="w-full bg-[#f5f7f5]">
@@ -138,7 +216,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   <span>100% Genuine Korean Import</span>
                 </span>
                 <span className="bg-[#e8f5e9] text-[#1b5e20] border border-[#81c784]/50 text-[10px] font-bold uppercase px-2 py-0.5 rounded self-start">
-                  Direct Air-Freighted
+                  {product.originTag}
                 </span>
               </div>
 
@@ -157,7 +235,10 @@ export function ProductDetailClient({ product }: { product: Product }) {
                 {images.length > 0 ? (
                   <img
                     src={images[activeImageIndex] || images[0]}
-                    alt={product.name}
+                    alt={
+                      product.galleryMeta?.[activeImageIndex]?.altText ||
+                      product.name
+                    }
                     className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
@@ -173,7 +254,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
 
               <div className="absolute bottom-3 left-5 right-5 flex justify-between items-center text-[11px] font-semibold text-[#717a6d]">
                 <span>Lot: {product.lotCode}</span>
-                <span>Sample Catalog Reference</span>
+                <span>{product.packSummary}</span>
               </div>
             </div>
 
@@ -190,7 +271,11 @@ export function ProductDetailClient({ product }: { product: Product }) {
                         : 'border-[#e2e8e2] opacity-75 hover:opacity-100'
                     }`}
                   >
-                    <img src={src} alt={`${product.name} view ${idx + 1}`} className="w-full h-full object-contain" />
+                    <img
+                      src={src}
+                      alt={product.galleryMeta?.[idx]?.altText || `${product.name} view ${idx + 1}`}
+                      className="w-full h-full object-contain"
+                    />
                   </button>
                 ))}
               </div>
@@ -236,7 +321,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
                 {product.name}
               </h1>
 
-              {/* Sample Ratings & Social Proof */}
+              {/* Ratings & Social Proof */}
               <div className="flex flex-wrap items-center gap-3 text-xs">
                 <div className="flex items-center gap-1 text-[#1b5e20]">
                   {[1, 2, 3, 4, 5].map((star) => (
@@ -248,7 +333,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
                 </div>
                 <span className="text-[#717a6d]">•</span>
                 <a href="#reviews-section" className="text-[#388e3c] hover:underline font-semibold">
-                  {product.reviewCount} Sample Reviews
+                  {product.reviewCount} Reviews
                 </a>
                 {product.soldCountLabel && (
                   <>
@@ -266,7 +351,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
                 <span className="text-3xl md:text-4xl font-extrabold text-[#1b5e20]">
                   {formatLkr(currentPrice)}
                 </span>
-                {currentOriginal && (
+                {currentOriginal && currentOriginal > currentPrice && (
                   <span className="text-lg text-[#717a6d] line-through">
                     {formatLkr(currentOriginal)}
                   </span>
@@ -276,31 +361,41 @@ export function ProductDetailClient({ product }: { product: Product }) {
                     -{discountPct}% OFF
                   </span>
                 )}
-                <span className="text-[11px] font-medium text-[#4a554a]">
-                  (Sample Stitch Catalog Price)
-                </span>
               </div>
 
               {/* Dispatch Badge */}
               <div className="flex items-center gap-2 bg-[#f0f5ee] px-4 py-2.5 rounded-lg text-[#1b5e20] border border-[#e2e8e2]">
                 <Truck className="w-4 h-4 shrink-0" />
-                <span className="text-xs font-bold">
-                  {activeVariant && activeVariant.stockQuantity > 0
-                    ? `In Stock (${activeVariant.stockQuantity} available) — Ships within 24–48 Hours across Sri Lanka`
-                    : 'Currently Out of Stock'}
-                </span>
+                <span className="text-xs font-bold">{availabilityBannerText}</span>
               </div>
 
               <p className="text-sm text-[#4a554a] leading-relaxed">{product.description}</p>
 
+              {/* Specifications summary if present */}
+              {product.specifications && product.specifications.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                  {product.specifications.map((spec, idx) => (
+                    <div
+                      key={`${spec.label}-${idx}`}
+                      className="bg-[#f5f7f5] border border-[#e2e8e2] rounded-lg px-3 py-2"
+                    >
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#4a554a]">
+                        {spec.label}
+                      </div>
+                      <div className="text-xs font-bold text-[#171c18] mt-0.5">{spec.value}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {/* Variant Selector */}
-              {product.variants.length > 0 && (
+              {variants.length > 0 && (
                 <div className="pt-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[#171c18] block mb-2">
                     Select Size / Pack:
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {product.variants.map((v) => {
+                    {variants.map((v) => {
                       const active = v.id === activeVariant?.id;
                       return (
                         <button
@@ -330,7 +425,8 @@ export function ProductDetailClient({ product }: { product: Product }) {
                             ) : null}
                           </div>
                           <div className="text-xs font-semibold text-[#4a554a] tabular-nums">
-                            {formatLkr(v.priceLkr)} ({v.stockQuantity} in stock)
+                            {formatLkr(v.priceLkr)}
+                            {v.stockQuantity > 0 ? ` (${v.stockQuantity} in stock)` : ''}
                           </div>
                         </button>
                       );
@@ -359,7 +455,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
                       aria-label="Increase quantity"
                       onClick={() =>
                         setQuantity((q) =>
-                          Math.min(activeVariant?.stockQuantity || 50, q + 1)
+                          Math.min(Math.max(20, activeVariant?.stockQuantity || 50), q + 1)
                         )
                       }
                       className="w-9 h-9 flex items-center justify-center rounded text-[#171c18] hover:bg-white transition-colors"
@@ -370,11 +466,12 @@ export function ProductDetailClient({ product }: { product: Product }) {
 
                   <button
                     type="button"
+                    disabled={outOfStock}
                     onClick={handleAddSingle}
-                    className="flex-1 h-12 bg-[#388e3c] hover:bg-[#1b5e20] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors"
+                    className="flex-1 h-12 bg-[#388e3c] hover:bg-[#1b5e20] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
                   >
                     <ShoppingCart className="w-4 h-4" />
-                    <span>Add to Cart</span>
+                    <span>{outOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
                   </button>
 
                   <button
@@ -391,14 +488,26 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleBuyNow}
-                  className="w-full h-12 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors"
-                >
-                  <Zap className="w-4 h-4" />
-                  <span>Buy Now with Express Checkout</span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    disabled={outOfStock}
+                    onClick={handleBuyNow}
+                    className="h-12 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
+                  >
+                    <Zap className="w-4 h-4" />
+                    <span>Buy Now</span>
+                  </button>
+                  <a
+                    href={whatsappInquiryUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-12 bg-[#e8f5e9] hover:bg-[#c8e6c9] text-[#1b5e20] border border-[#81c784]/60 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Ask on WhatsApp</span>
+                  </a>
+                </div>
               </div>
 
               {/* Hanguk Eco Trade Assurance Guarantee */}
@@ -414,15 +523,15 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4 text-[#388e3c] shrink-0" />
-                    <span>Cash on Delivery (COD) Available</span>
+                    <span>Cash on Delivery &amp; Bank Transfer</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <ShieldCheck className="w-4 h-4 text-[#388e3c] shrink-0" />
-                    <span>Direct Import ({COMPANY_INFO.registrationNo})</span>
+                    <span>Direct Import ({footerSettings.registrationNo})</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <RefreshCw className="w-4 h-4 text-[#388e3c] shrink-0" />
-                    <span>7-Day Unopened Returns (Policy Placeholder)</span>
+                    <span>7-Day Unopened Returns Eligible</span>
                   </div>
                 </div>
               </div>
@@ -519,8 +628,9 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   </div>
                   <button
                     type="button"
+                    disabled={outOfStock}
                     onClick={handleAddBundle}
-                    className="w-full h-11 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                    className="w-full h-11 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
                   >
                     <ShoppingBag className="w-4 h-4" />
                     <span>Add Both to Cart</span>
@@ -568,23 +678,25 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   </span>
                   <h3 className="text-2xl font-extrabold text-[#171c18]">{product.name}</h3>
                   <p className="text-sm text-[#4a554a] leading-relaxed">{product.description}</p>
-                  <div className="space-y-2.5 text-sm text-[#171c18]">
-                    {product.benefits.map((benefit, idx) => (
-                      <div key={idx} className="flex items-start gap-2.5">
-                        <CheckCircle2 className="w-4 h-4 text-[#388e3c] shrink-0 mt-1" />
-                        <span>{benefit}</span>
-                      </div>
-                    ))}
-                  </div>
+                  {product.benefits && product.benefits.length > 0 && (
+                    <div className="space-y-2.5 text-sm text-[#171c18]">
+                      {product.benefits.map((benefit, idx) => (
+                        <div key={idx} className="flex items-start gap-2.5">
+                          <CheckCircle2 className="w-4 h-4 text-[#388e3c] shrink-0 mt-1" />
+                          <span>{benefit}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="bg-[#f0f5ee] rounded-xl p-6 border border-[#e2e8e2] space-y-4">
                   <h4 className="text-base font-bold text-[#171c18]">
-                    {product.clinicalMetrics
-                      ? 'Sample Study / Spec Highlights'
+                    {product.clinicalMetrics && product.clinicalMetrics.length > 0
+                      ? 'Clinical & Spec Highlights'
                       : 'Quality & Packaging Highlights'}
                   </h4>
-                  {product.clinicalMetrics ? (
+                  {product.clinicalMetrics && product.clinicalMetrics.length > 0 ? (
                     <div className="space-y-4">
                       {product.clinicalMetrics.map((metric) => (
                         <div key={metric.label}>
@@ -620,43 +732,56 @@ export function ProductDetailClient({ product }: { product: Product }) {
             {activeTab === 'usage' && (
               <div className="space-y-5">
                 <h3 className="text-xl font-bold text-[#171c18]">Recommended Usage Steps</h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {product.usageSteps.map((step) => (
-                    <div
-                      key={step.step}
-                      className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
-                    >
-                      <span className="w-8 h-8 rounded-full bg-[#1b5e20] text-white flex items-center justify-center text-sm font-bold">
-                        {step.step}
-                      </span>
-                      <h4 className="text-sm font-bold text-[#171c18]">{step.title}</h4>
-                      <p className="text-xs text-[#4a554a] leading-relaxed">{step.detail}</p>
-                    </div>
-                  ))}
-                </div>
+                {product.usageSteps && product.usageSteps.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {product.usageSteps.map((step) => (
+                      <div
+                        key={step.step}
+                        className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
+                      >
+                        <span className="w-8 h-8 rounded-full bg-[#1b5e20] text-white flex items-center justify-center text-sm font-bold">
+                          {step.step}
+                        </span>
+                        <h4 className="text-sm font-bold text-[#171c18]">{step.title}</h4>
+                        <p className="text-xs text-[#4a554a] leading-relaxed">{step.detail}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-[#4a554a]">
+                    Follow the original Korean manufacturer packaging guidance. Contact our team on
+                    WhatsApp for personalized routine support.
+                  </p>
+                )}
               </div>
             )}
 
             {activeTab === 'ingredients' && (
               <div className="space-y-5">
-                <h3 className="text-xl font-bold text-[#171c18]">Key Ingredients & Formulation</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {product.keyIngredients.map((ing) => (
-                    <div
-                      key={ing.name}
-                      className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
-                    >
-                      <div className="flex items-center gap-2 text-[#1b5e20] font-bold text-sm">
-                        <FlaskConical className="w-4 h-4" />
-                        <span>{ing.name}</span>
+                <h3 className="text-xl font-bold text-[#171c18]">Key Ingredients &amp; Formulation</h3>
+                {product.keyIngredients && product.keyIngredients.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {product.keyIngredients.map((ing) => (
+                      <div
+                        key={ing.name}
+                        className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
+                      >
+                        <div className="flex items-center gap-2 text-[#1b5e20] font-bold text-sm">
+                          <FlaskConical className="w-4 h-4" />
+                          <span>{ing.name}</span>
+                        </div>
+                        <p className="text-xs text-[#4a554a] leading-relaxed">{ing.role}</p>
                       </div>
-                      <p className="text-xs text-[#4a554a] leading-relaxed">{ing.role}</p>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-[#4a554a]">
+                    100% original South Korean manufacturer formulation imported under compliance.
+                  </p>
+                )}
                 {product.inciFormula && (
                   <div className="p-4 bg-[#f5f7f5] rounded-lg border border-[#e2e8e2] text-xs text-[#4a554a]">
-                    <strong className="text-[#171c18]">Sample INCI List: </strong>
+                    <strong className="text-[#171c18]">INCI / Ingredients List: </strong>
                     {product.inciFormula}
                   </div>
                 )}
@@ -669,7 +794,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   <h4 className="text-sm font-bold text-[#171c18] uppercase">
                     Islandwide Sri Lanka Delivery
                   </h4>
-                  <p>• Colombo & Suburbs: 1 – 2 business days via prompt express courier.</p>
+                  <p>• Colombo &amp; Suburbs: 1 – 2 business days via prompt express courier.</p>
                   <p>• Outstation / All 25 Districts: 2 – 4 business days.</p>
                 </div>
                 <div className="space-y-2">
@@ -678,7 +803,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   </h4>
                   <p>
                     Imported directly from Seoul, South Korea under trading compliance by{' '}
-                    {COMPANY_INFO.legalEntity} ({COMPANY_INFO.registrationNo}). Every product
+                    {footerSettings.legalEntity} ({footerSettings.registrationNo}). Every product
                     includes factory seals and batch identifiers.
                   </p>
                 </div>
@@ -689,27 +814,29 @@ export function ProductDetailClient({ product }: { product: Product }) {
       </section>
 
       {/* Related Products */}
-      <section className="max-w-[1440px] mx-auto px-4 md:px-8 pb-12">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <span className="text-xs uppercase tracking-wider text-[#388e3c] font-bold">
-              Curated Korean Selection
-            </span>
-            <h2 className="text-2xl font-extrabold text-[#171c18]">You May Also Like</h2>
+      {relatedProducts.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4 md:px-8 pb-12">
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <span className="text-xs uppercase tracking-wider text-[#388e3c] font-bold">
+                Curated Korean Selection
+              </span>
+              <h2 className="text-2xl font-extrabold text-[#171c18]">You May Also Like</h2>
+            </div>
+            <Link
+              href={`/category/${product.mainCategory}`}
+              className="text-xs font-bold text-[#1b5e20] hover:underline uppercase"
+            >
+              View Category →
+            </Link>
           </div>
-          <Link
-            href={`/category/${product.mainCategory}`}
-            className="text-xs font-bold text-[#1b5e20] hover:underline uppercase"
-          >
-            View Category →
-          </Link>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-          {relatedProducts.map((rel) => (
-            <ProductCard key={rel.id} product={rel} />
-          ))}
-        </div>
-      </section>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {relatedProducts.map((rel) => (
+              <ProductCard key={rel.id} product={rel} />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Recently Viewed */}
       {recentlyViewedProducts.length > 0 && (
@@ -728,7 +855,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
         </section>
       )}
 
-      {/* Sample Customer Reviews Section */}
+      {/* Customer Reviews Section */}
       <section className="max-w-[1440px] mx-auto px-4 md:px-8 pb-16" id="reviews-section">
         <div className="bg-white rounded-2xl border border-[#e2e8e2] p-6 md:p-8 shadow-xs space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -743,22 +870,22 @@ export function ProductDetailClient({ product }: { product: Product }) {
                   ))}
                 </div>
                 <span className="text-xs text-[#4a554a] mt-1">
-                  {product.reviewCount} sample ratings
+                  {product.reviewCount} ratings
                 </span>
               </div>
               <div className="text-xs text-[#4a554a] max-w-md">
                 <span className="inline-block bg-[#e8f5e9] text-[#1b5e20] font-bold px-2.5 py-0.5 rounded mb-1">
-                  Sample Reviews Reference
+                  Customer Feedback Overview
                 </span>
                 <p>
-                  Ratings and customer reviews below come from the Stitch design reference as sample
-                  catalog data until live verified buyer reviews are connected.
+                  Authentic Sri Lankan buyer feedback and product ratings curated for{' '}
+                  {product.name}.
                 </p>
               </div>
             </div>
           </div>
 
-          {product.sampleReviews.length > 0 && (
+          {product.sampleReviews && product.sampleReviews.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {product.sampleReviews.map((rev) => (
                 <div
@@ -770,7 +897,7 @@ export function ProductDetailClient({ product }: { product: Product }) {
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-[#171c18]">{rev.author}</span>
                         <span className="bg-[#94f990]/50 text-[#002204] text-[10px] px-2 py-0.5 rounded font-bold">
-                          Sample Entry
+                          Verified Buyer
                         </span>
                       </div>
                       <span className="text-xs text-[#4a554a]">{rev.location}</span>

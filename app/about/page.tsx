@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeftRight,
@@ -10,60 +10,70 @@ import {
   Clock,
   FileText,
   Globe,
-  Info,
   Leaf,
   Lock,
   Mail,
   MessageCircle,
   PlaneTakeoff,
   Recycle,
-  RotateCcw,
-  Scale,
   ShieldCheck,
   Store,
   Truck,
 } from 'lucide-react';
-import { ASSETS, COMPANY_INFO } from '@/lib/catalog';
+import { ASSETS } from '@/lib/catalog';
+import { useCms } from '@/components/CmsContext';
 import { SocialLinks } from '@/components/SocialLinks';
+import { SafeFormattedPreview } from '@/components/admin/RichTextEditor';
 
-type PolicyTab = 'privacy' | 'terms' | 'shipping' | 'returns';
+function renderPolicyBody(content: string) {
+  return <SafeFormattedPreview content={content} />;
+}
 
 export default function AboutPage() {
-  const [activePolicy, setActivePolicy] = useState<PolicyTab>('privacy');
+  const { policies, contactSettings, footerSettings, websiteSettings } = useCms();
 
-  const policyTabs: { id: PolicyTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'privacy', label: 'Privacy Policy', icon: Lock },
-    { id: 'terms', label: 'Terms & Conditions', icon: Scale },
-    { id: 'shipping', label: 'Shipping & Delivery', icon: Truck },
-    { id: 'returns', label: 'Return & Refund Policy', icon: RotateCcw },
-  ];
+  const sortedPolicies = useMemo(
+    () => [...policies].sort((a, b) => a.displayOrder - b.displayOrder),
+    [policies]
+  );
+
+  const [selectedPolicyId, setSelectedPolicyId] = useState<string>('');
+  const activePolicy =
+    sortedPolicies.find((p) => p.id === selectedPolicyId) ||
+    sortedPolicies.find((p) => p.slug === 'privacy-policy') ||
+    sortedPolicies[0];
+
+  const aboutStory = sortedPolicies.find((p) => p.slug === 'about-us');
+
+  const whatsappHref = `https://wa.me/${(contactSettings.whatsappNumber || '94770847071').replace(
+    /[^\d]/g,
+    ''
+  )}`;
 
   return (
     <div className="bg-[#f6fbf4] text-[#181d19]">
       {/* Top Visual Hero & Dual Identity Presentation */}
       <section className="bg-[#f0f5ee] py-12 lg:py-16 px-4 lg:px-8 border-b border-[#e2e8e2]">
         <div className="max-w-[1440px] mx-auto space-y-10">
-          {/* Breadcrumb & Tag */}
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <span className="uppercase tracking-widest text-[#00450d] font-bold bg-[#acf4a4]/40 px-3 py-1 rounded">
               Corporate Profile &amp; Governance
             </span>
             <span className="text-[#c0c9bb]">&bull;</span>
             <span className="text-[#41493e] uppercase font-semibold">
-              {COMPANY_INFO.legalEntity}
+              {footerSettings.legalEntity}
             </span>
           </div>
 
-          {/* Main Titles + Accreditation Capsule */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
             <div className="lg:col-span-8">
               <h1 className="text-3xl sm:text-5xl font-extrabold text-[#00450d] tracking-tight leading-tight mb-4">
-                ABOUT HI OPPA &amp; <br className="hidden sm:inline" />
+                ABOUT {websiteSettings.websiteName} &amp; <br className="hidden sm:inline" />
                 HANGUK ECO TRADE LANKA
               </h1>
               <p className="text-base sm:text-lg text-[#41493e] max-w-3xl leading-relaxed">
-                Bringing World-Class Beauty, Lifestyle, and Authentic Korean Favourites to Sri Lanka
-                through authorized direct trade routes and ethical curation.
+                {aboutStory?.summary ||
+                  'Bringing World-Class Beauty, Lifestyle, and Authentic Korean Favourites to Sri Lanka through authorized direct trade routes and ethical curation.'}
               </p>
             </div>
 
@@ -80,7 +90,7 @@ export default function AboutPage() {
                     100% Direct Seoul Import
                   </span>
                   <span className="text-xs text-[#006e1c] font-semibold">
-                    Verified {COMPANY_INFO.registrationNo}
+                    Verified {footerSettings.registrationNo}
                   </span>
                 </div>
               </div>
@@ -90,10 +100,9 @@ export default function AboutPage() {
           {/* Dual Brand Archival Badge Section */}
           <div className="bg-white rounded-xl p-6 lg:p-10 shadow-xs border border-[#e2e8e2]">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-              {/* Logo 1: Retail Face HI OPPA (Exact Unmodified Official Mark) */}
               <div className="lg:col-span-3 flex flex-col items-center justify-center p-4 bg-[#f0f5ee] rounded-lg h-44 border border-[#e2e8e2]">
                 <img
-                  src={ASSETS.hiOppaLogo}
+                  src={websiteSettings.logoUrl || ASSETS.hiOppaLogo}
                   alt="HI OPPA Official Logo"
                   className="max-h-24 w-auto object-contain"
                 />
@@ -102,7 +111,6 @@ export default function AboutPage() {
                 </span>
               </div>
 
-              {/* Connection Link Motif */}
               <div className="lg:col-span-1 flex flex-col items-center justify-center text-[#006e1c]">
                 <div className="w-10 h-10 rounded-full bg-[#ebefe8] flex items-center justify-center">
                   <ArrowLeftRight className="w-5 h-5" />
@@ -112,10 +120,9 @@ export default function AboutPage() {
                 </span>
               </div>
 
-              {/* Logo 2: Corporate Entity HETL (Exact Unmodified Official Mark) */}
               <div className="lg:col-span-3 flex flex-col items-center justify-center p-4 bg-[#f0f5ee] rounded-lg h-44 border border-[#e2e8e2]">
                 <img
-                  src={ASSETS.hetlLogo}
+                  src={footerSettings.hetlLogoUrl || websiteSettings.hetlLogoUrl || ASSETS.hetlLogo}
                   alt="Hanguk Eco Trade Lanka Official Logo"
                   className="max-h-24 w-auto object-contain"
                 />
@@ -124,7 +131,6 @@ export default function AboutPage() {
                 </span>
               </div>
 
-              {/* Detailed Clarification Narrative */}
               <div className="lg:col-span-5 lg:pl-4 flex flex-col justify-center space-y-4">
                 <div>
                   <div className="flex items-center gap-1.5 text-[#00450d] mb-1">
@@ -134,9 +140,8 @@ export default function AboutPage() {
                     </span>
                   </div>
                   <p className="text-sm text-[#181d19] leading-relaxed">
-                    <strong className="font-bold text-[#00450d]">HI OPPA</strong> is our vibrant
-                    customer-facing retail brand delivering curated international beauty, gourmet
-                    snacks, and lifestyle essentials directly to customers islandwide.
+                    {aboutStory?.content ||
+                      'HI OPPA is our vibrant customer-facing retail brand delivering curated international beauty, gourmet snacks, and lifestyle essentials directly to customers islandwide.'}
                   </p>
                 </div>
 
@@ -152,11 +157,11 @@ export default function AboutPage() {
                   <p className="text-xs text-[#41493e] leading-relaxed">
                     Operated by{' '}
                     <strong className="text-[#181d19] font-bold">
-                      {COMPANY_INFO.legalEntity}
+                      {footerSettings.legalEntity}
                     </strong>{' '}
                     &mdash; a registered Sri Lankan private limited company committed to quality
                     international commerce, transparent trade ethics, and verified direct imports
-                    from South Korea and global hubs.
+                    from South Korea.
                   </p>
                 </div>
               </div>
@@ -165,10 +170,9 @@ export default function AboutPage() {
         </div>
       </section>
 
-      {/* Editorial Narrative: Korea to Colombo */}
+      {/* Editorial Narrative */}
       <section className="py-14 lg:py-20 px-4 lg:px-8 bg-[#f6fbf4]">
         <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          {/* Visual Curation Grid */}
           <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="flex flex-col gap-4">
               <div className="overflow-hidden rounded-xl h-64 bg-white border border-[#e2e8e2] p-5 flex flex-col justify-between">
@@ -227,7 +231,6 @@ export default function AboutPage() {
             </div>
           </div>
 
-          {/* Corporate Text Column */}
           <div className="lg:col-span-6 lg:pl-8">
             <span className="text-xs uppercase tracking-widest text-[#006e1c] font-bold mb-2 block">
               Our Founding Heritage
@@ -243,9 +246,7 @@ export default function AboutPage() {
               </p>
               <p>
                 Through HI OPPA, we introduce Sri Lankan consumers to the pinnacle of Seoul beauty
-                culture, iconic K-food staples, and refined wellness formulations. Every container
-                crossing the Indian Ocean is inspected under rigorous cross-border trade
-                compliances, ensuring what touches your skin and kitchen meets high standards.
+                culture, iconic K-food staples, and refined wellness formulations.
               </p>
             </div>
 
@@ -283,10 +284,6 @@ export default function AboutPage() {
             <h2 className="text-2xl sm:text-3xl text-[#181d19] font-extrabold mt-1">
               Our Four Institutional Pillars
             </h2>
-            <p className="text-sm text-[#41493e] mt-2">
-              Guiding principles that steer both our corporate trading operations and retail
-              customer relationships.
-            </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -295,28 +292,28 @@ export default function AboutPage() {
                 icon: Globe,
                 title: 'Direct Sourcing',
                 eyebrow: 'Seoul & Global Hubs',
-                body: 'We deal directly with manufacturers and verified export authorities in South Korea and international wellness hubs, bypassing dubious secondary markets.',
+                body: 'We deal directly with manufacturers and verified export authorities in South Korea.',
                 foot: 'Traceable Export Declarations',
               },
               {
                 icon: FileText,
                 title: '100% Authenticity',
                 eyebrow: 'Zero Compromise',
-                body: 'Guaranteed genuine products. Every packaging unit features original factory sealings, verified expiration stamps, and official import certification.',
+                body: 'Guaranteed genuine products featuring original factory seals and expiration stamps.',
                 foot: 'Anti-Counterfeit Verification',
               },
               {
                 icon: Truck,
                 title: 'Islandwide Care',
                 eyebrow: 'All 25 Districts',
-                body: 'Partnering with Tier-1 domestic logistics for secure delivery to your doorstep in Colombo, Kandy, Galle, Jaffna, and across the island.',
-                foot: 'Live SMS & Order Tracking',
+                body: 'Reliable domestic logistics across Colombo, Kandy, Galle, Jaffna, and all provinces.',
+                foot: 'Tracked Islandwide Dispatch',
               },
               {
                 icon: Recycle,
                 title: 'Sustainable Trade',
                 eyebrow: 'Eco-Conscious Packaging',
-                body: 'True to our name, Hanguk Eco Trade prioritizes biodegradable padding, recycled paper cartons, and botanical-first brands respecting skin and nature.',
+                body: 'Prioritizing protective recyclable paper cartons and clean botanical brands.',
                 foot: 'FSC Certified Shipping Cartons',
               },
             ].map((pillar) => {
@@ -347,7 +344,7 @@ export default function AboutPage() {
         </div>
       </section>
 
-      {/* Corporate Governance & Sri Lanka Headquarters Card */}
+      {/* Corporate Governance & Liaison Box */}
       <section className="py-14 lg:py-20 px-4 lg:px-8 bg-[#f6fbf4]">
         <div className="max-w-[1440px] mx-auto">
           <div className="bg-[#00450d] text-white rounded-2xl p-6 sm:p-10 lg:p-14 relative overflow-hidden shadow-lg">
@@ -361,10 +358,6 @@ export default function AboutPage() {
                   <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight mb-4 leading-tight">
                     Corporate Governance &amp; Sri Lanka Headquarters
                   </h2>
-                  <p className="text-sm text-[#e5e9e3] max-w-xl mb-6 leading-relaxed">
-                    Operated strictly within the regulatory frameworks of the Registrar of Companies
-                    of Sri Lanka and Sri Lanka Customs import guidelines.
-                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -373,7 +366,7 @@ export default function AboutPage() {
                       Registered Entity
                     </span>
                     <span className="text-base font-extrabold block text-white">
-                      {COMPANY_INFO.legalEntity}
+                      {footerSettings.legalEntity}
                     </span>
                   </div>
                   <div className="bg-white/10 p-4 rounded-xl">
@@ -381,10 +374,7 @@ export default function AboutPage() {
                       Company Registration No.
                     </span>
                     <span className="text-base font-extrabold block text-[#94f990] font-mono">
-                      {COMPANY_INFO.registrationNo}
-                    </span>
-                    <span className="text-[10px] text-[#c0c9bb]">
-                      Stitch Footer Ref: {COMPANY_INFO.secondaryRegRef}
+                      {footerSettings.registrationNo}
                     </span>
                   </div>
                   <div className="bg-white/10 p-4 rounded-xl">
@@ -392,7 +382,7 @@ export default function AboutPage() {
                       Registered Head Office
                     </span>
                     <span className="text-sm font-semibold block text-white">
-                      {COMPANY_INFO.headquarters}
+                      {contactSettings.city}, {contactSettings.province}, {contactSettings.country}
                     </span>
                   </div>
                   <div className="bg-white/10 p-4 rounded-xl">
@@ -406,26 +396,15 @@ export default function AboutPage() {
                 </div>
               </div>
 
-              {/* Liaison & Customer Support Box */}
               <div className="lg:col-span-5 bg-white text-[#181d19] p-6 sm:p-8 rounded-xl shadow-md flex flex-col justify-between">
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="text-[10px] text-[#00450d] uppercase font-bold tracking-widest">
-                      Liaison &amp; Customer Support
-                    </span>
-                    <span className="text-[10px] font-semibold bg-[#f0f5ee] text-[#388e3c] px-2 py-0.5 rounded">
-                      Official Channels
-                    </span>
-                  </div>
-                  <h3 className="text-xl font-extrabold mb-2">Get in Touch with Our Team</h3>
-                  <p className="text-xs text-[#41493e] mb-5 leading-relaxed">
-                    Whether you need advice on skincare ingredients, order tracking, corporate
-                    wholesale inquiries, or import partnerships.
-                  </p>
-
+                  <span className="text-[10px] text-[#00450d] uppercase font-bold tracking-widest block mb-1">
+                    Liaison &amp; Customer Support
+                  </span>
+                  <h3 className="text-xl font-extrabold mb-4">Get in Touch with Our Team</h3>
                   <div className="space-y-3">
                     <a
-                      href={COMPANY_INFO.whatsappHref}
+                      href={whatsappHref}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="flex items-center gap-3 p-3 rounded-lg bg-[#f0f5ee] hover:bg-[#e5e9e3] transition-colors group"
@@ -437,14 +416,14 @@ export default function AboutPage() {
                         <span className="text-[10px] text-[#41493e] block">
                           Official WhatsApp Order &amp; Care Desk
                         </span>
-                        <span className="text-xs font-bold text-[#181d19] group-hover:text-[#00450d]">
-                          {COMPANY_INFO.whatsappDisplay}
+                        <span className="text-xs font-bold text-[#181d19]">
+                          {contactSettings.whatsappDisplay}
                         </span>
                       </div>
                     </a>
 
                     <a
-                      href={`mailto:${COMPANY_INFO.email}`}
+                      href={`mailto:${contactSettings.email}`}
                       className="flex items-center gap-3 p-3 rounded-lg bg-[#f0f5ee] hover:bg-[#e5e9e3] transition-colors group"
                     >
                       <div className="w-10 h-10 rounded-full bg-[#00450d] text-white flex items-center justify-center shrink-0">
@@ -454,8 +433,8 @@ export default function AboutPage() {
                         <span className="text-[10px] text-[#41493e] block">
                           Official Email Inquiries
                         </span>
-                        <span className="text-xs font-bold text-[#181d19] group-hover:text-[#00450d]">
-                          {COMPANY_INFO.email}
+                        <span className="text-xs font-bold text-[#181d19]">
+                          {contactSettings.email}
                         </span>
                       </div>
                     </a>
@@ -469,7 +448,7 @@ export default function AboutPage() {
                           Customer Service Desk
                         </span>
                         <span className="text-xs font-bold text-[#181d19]">
-                          {COMPANY_INFO.hours}
+                          {contactSettings.businessHours}
                         </span>
                       </div>
                     </div>
@@ -491,8 +470,11 @@ export default function AboutPage() {
         </div>
       </section>
 
-      {/* Official Consumer Policies (Interactive 4-Tab Section) */}
-      <section id="policies" className="py-14 lg:py-20 px-4 lg:px-8 bg-[#f0f5ee] border-t border-[#e2e8e2]">
+      {/* Dynamic CMS Policies */}
+      <section
+        id="policies"
+        className="py-14 lg:py-20 px-4 lg:px-8 bg-[#f0f5ee] border-t border-[#e2e8e2]"
+      >
         <div className="max-w-[1440px] mx-auto">
           <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
             <div>
@@ -502,264 +484,50 @@ export default function AboutPage() {
               <h2 className="text-2xl sm:text-3xl text-[#181d19] font-extrabold mt-1">
                 Official Consumer Policies
               </h2>
-              <p className="text-xs sm:text-sm text-[#41493e] mt-1">
-                Standardized Stitch policy templates marked as configurable placeholders prior to
-                legal sign-off.
-              </p>
             </div>
             <div className="text-xs text-[#717a6d] font-semibold flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-[#006e1c]" />
-              <span>Configurable Policy Placeholders &bull; Revised Jan 2026</span>
+              <span>Administered by {footerSettings.legalEntity}</span>
             </div>
           </div>
 
-          {/* Policy Tab Pill Bar */}
           <div className="bg-white p-1.5 rounded-xl border border-[#e2e8e2] shadow-xs mb-6 flex flex-wrap gap-1.5">
-            {policyTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activePolicy === tab.id;
+            {sortedPolicies.map((pol) => {
+              const isActive = activePolicy?.id === pol.id;
               return (
                 <button
-                  key={tab.id}
+                  key={pol.id}
                   type="button"
-                  onClick={() => setActivePolicy(tab.id)}
-                  className={`flex-1 min-w-[180px] flex items-center justify-center gap-2 py-3 px-4 rounded-lg text-xs font-bold transition-all ${
+                  onClick={() => setSelectedPolicyId(pol.id)}
+                  className={`flex-1 min-w-[160px] flex items-center justify-center gap-2 py-3 px-4 rounded-lg text-xs font-bold transition-all ${
                     isActive
                       ? 'bg-[#00450d] text-white shadow-xs'
                       : 'text-[#181d19] hover:bg-[#e5e9e3]'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
-                  <span>{tab.label}</span>
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{pol.title}</span>
                 </button>
               );
             })}
           </div>
 
-          {/* Policy Display Panels */}
-          <div className="bg-white rounded-xl p-6 sm:p-10 border border-[#e2e8e2] shadow-xs">
-            {activePolicy === 'privacy' && (
-              <div className="space-y-6">
-                <div className="flex items-center gap-3 pb-4 border-b border-[#ebefe8]">
-                  <div className="w-10 h-10 rounded-full bg-[#f0f5ee] text-[#00450d] flex items-center justify-center">
-                    <ShieldCheck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-extrabold text-[#181d19]">
-                      Data Privacy &amp; Customer Account Protection
-                    </h3>
-                    <p className="text-xs text-[#41493e]">
-                      Administered by {COMPANY_INFO.legalEntity} (Configurable Policy Template).
-                    </p>
-                  </div>
+          {activePolicy && (
+            <div className="bg-white rounded-xl p-6 sm:p-10 border border-[#e2e8e2] shadow-xs space-y-5">
+              <div className="flex items-center gap-3 pb-4 border-b border-[#ebefe8]">
+                <div className="w-10 h-10 rounded-full bg-[#f0f5ee] text-[#00450d] flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5" />
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs sm:text-sm">
-                  <div>
-                    <h4 className="font-bold uppercase tracking-wider text-[#00450d] mb-2 text-xs">
-                      1. Information Collection
-                    </h4>
-                    <p className="text-[#41493e] leading-relaxed">
-                      When transacting through HI OPPA, we collect essential operational records
-                      including recipient legal names, Sri Lankan delivery addresses, contact phone
-                      numbers, and order audit trails. We never store credit or debit card details.
-                    </p>
-                  </div>
-                  <div>
-                    <h4 className="font-bold uppercase tracking-wider text-[#00450d] mb-2 text-xs">
-                      2. Use of Collected Data
-                    </h4>
-                    <p className="text-[#41493e] leading-relaxed">
-                      Data collected is utilized to fulfill orders, facilitate parcel dispatch via
-                      Sri Lankan courier partners, and provide customer care support.
-                    </p>
-                  </div>
-                  <div>
-                    <h4 className="font-bold uppercase tracking-wider text-[#00450d] mb-2 text-xs">
-                      3. Security &amp; Confidentiality
-                    </h4>
-                    <p className="text-[#41493e] leading-relaxed">
-                      Customer records stored in Firebase Firestore are strictly isolated per
-                      authenticated customer account and are never sold or distributed to external
-                      marketing entities.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="bg-[#f0f5ee] p-4 rounded-lg flex items-start gap-2.5 text-xs text-[#41493e]">
-                  <Info className="w-4 h-4 text-[#006e1c] shrink-0 mt-0.5" />
-                  <span>
-                    Privacy desk contact: <strong>{COMPANY_INFO.privacyEmail}</strong>
-                  </span>
+                <div>
+                  <h3 className="text-xl font-extrabold text-[#181d19]">{activePolicy.title}</h3>
+                  {activePolicy.summary && (
+                    <p className="text-xs text-[#41493e]">{activePolicy.summary}</p>
+                  )}
                 </div>
               </div>
-            )}
-
-            {activePolicy === 'terms' && (
-              <div className="space-y-6">
-                <div className="flex items-center gap-3 pb-4 border-b border-[#ebefe8]">
-                  <div className="w-10 h-10 rounded-full bg-[#f0f5ee] text-[#00450d] flex items-center justify-center">
-                    <Scale className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-extrabold text-[#181d19]">
-                      Store Terms, Conditions &amp; User Obligations
-                    </h3>
-                    <p className="text-xs text-[#41493e]">
-                      Configurable legal framework template governing catalog browsing and orders.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs sm:text-sm">
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="font-bold uppercase text-[#00450d] mb-1 text-xs">
-                        1. Catalog Integrity &amp; Sample LKR Pricing
-                      </h4>
-                      <p className="text-[#41493e] leading-relaxed">
-                        Prices are expressed in Sri Lankan Rupees (LKR). Current catalog figures
-                        retain sample Stitch reference pricing and should be confirmed against live
-                        inventory sheets prior to commercial production launch.
-                      </p>
-                    </div>
-                    <div>
-                      <h4 className="font-bold uppercase text-[#00450d] mb-1 text-xs">
-                        2. Order Verification
-                      </h4>
-                      <p className="text-[#41493e] leading-relaxed">
-                        Cash on Delivery (COD) and Bank Transfer orders are subject to dispatch
-                        verification by our Colombo fulfillment desk.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="font-bold uppercase text-[#00450d] mb-1 text-xs">
-                        3. Cosmetic &amp; Culinary Guidance
-                      </h4>
-                      <p className="text-[#41493e] leading-relaxed">
-                        Ingredient notes and AI beauty insights are informational only; patch
-                        testing is always recommended for active Korean skincare formulations.
-                      </p>
-                    </div>
-                    <div>
-                      <h4 className="font-bold uppercase text-[#00450d] mb-1 text-xs">
-                        4. Governing Jurisdiction
-                      </h4>
-                      <p className="text-[#41493e] leading-relaxed">
-                        Governed under the commercial statutes of the Democratic Socialist Republic
-                        of Sri Lanka.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activePolicy === 'shipping' && (
-              <div className="space-y-6">
-                <div className="flex items-center gap-3 pb-4 border-b border-[#ebefe8]">
-                  <div className="w-10 h-10 rounded-full bg-[#f0f5ee] text-[#00450d] flex items-center justify-center">
-                    <Truck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-extrabold text-[#181d19]">
-                      Islandwide Shipping &amp; Delivery Timelines
-                    </h3>
-                    <p className="text-xs text-[#41493e]">
-                      Configurable courier SLA placeholders covering all 25 administrative districts.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs sm:text-sm">
-                  <div className="bg-[#f0f5ee] p-4 rounded-lg">
-                    <span className="text-[10px] text-[#00450d] uppercase font-bold block mb-1">
-                      Western Province
-                    </span>
-                    <span className="text-lg font-extrabold text-[#181d19] block mb-1">
-                      1 – 2 Business Days
-                    </span>
-                    <p className="text-[#41493e] text-xs">
-                      Colombo, Gampaha, and Kalutara districts. Configurable placeholder flat fee Rs.
-                      450.
-                    </p>
-                  </div>
-                  <div className="bg-[#f0f5ee] p-4 rounded-lg">
-                    <span className="text-[10px] text-[#006e1c] uppercase font-bold block mb-1">
-                      Outstation Islandwide
-                    </span>
-                    <span className="text-lg font-extrabold text-[#181d19] block mb-1">
-                      2 – 4 Business Days
-                    </span>
-                    <p className="text-[#41493e] text-xs">
-                      All remaining 22 Sri Lankan districts via domestic courier partners (Rs. 600
-                      placeholder fee).
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activePolicy === 'returns' && (
-              <div className="space-y-6">
-                <div className="flex items-center gap-3 pb-4 border-b border-[#ebefe8]">
-                  <div className="w-10 h-10 rounded-full bg-[#f0f5ee] text-[#00450d] flex items-center justify-center">
-                    <RotateCcw className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-extrabold text-[#181d19]">
-                      Inspection, Damaged Parcels &amp; Return Framework
-                    </h3>
-                    <p className="text-xs text-[#41493e]">
-                      Configurable customer-centric return policy placeholder.
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs sm:text-sm">
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="font-bold uppercase text-[#00450d] mb-1 text-xs">
-                        1. Inspection Upon Delivery
-                      </h4>
-                      <p className="text-[#41493e] leading-relaxed">
-                        Inspect parcels upon receipt. If an item arrives damaged or incorrect,
-                        photograph the outer seal and contact our Colombo care team within 48 hours.
-                      </p>
-                    </div>
-                    <div>
-                      <h4 className="font-bold uppercase text-[#00450d] mb-1 text-xs">
-                        2. Hygiene &amp; Seal Protection
-                      </h4>
-                      <p className="text-[#41493e] leading-relaxed">
-                        Unopened cosmetics and edible Korean pantry items with intact seals qualify
-                        for hassle-free 7-day return review.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="space-y-4">
-                    <div>
-                      <h4 className="font-bold uppercase text-[#00450d] mb-1 text-xs">
-                        3. Resolution &amp; Replacement
-                      </h4>
-                      <p className="text-[#41493e] leading-relaxed">
-                        Verified transit issues receive complimentary replacement dispatch or LKR
-                        refund within 3–5 business banking days.
-                      </p>
-                    </div>
-                    <div>
-                      <h4 className="font-bold uppercase text-[#00450d] mb-1 text-xs">
-                        4. Lodging a Claim
-                      </h4>
-                      <p className="text-[#41493e] leading-relaxed">
-                        Official care channels: <strong>{COMPANY_INFO.whatsappDisplay}</strong> or{' '}
-                        <strong>{COMPANY_INFO.supportEmail}</strong>.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+              {renderPolicyBody(activePolicy.content)}
+            </div>
+          )}
         </div>
       </section>
     </div>

@@ -15,16 +15,20 @@ import {
 } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
 import { Product } from '@/lib/types';
+import { useCms } from './CmsContext';
 import { useStore } from './StoreContext';
 
 export function QuickViewModal() {
   const { quickViewProduct, closeQuickView, addToCart, isWishlisted, toggleWishlist } = useStore();
+  const { getProductById } = useCms();
   if (!quickViewProduct) return null;
+
+  const liveProduct = getProductById(quickViewProduct.id) || quickViewProduct;
 
   return (
     <QuickViewModalContent
-      key={quickViewProduct.id}
-      quickViewProduct={quickViewProduct}
+      key={liveProduct.id}
+      quickViewProduct={liveProduct}
       closeQuickView={closeQuickView}
       addToCart={addToCart}
       isWishlisted={isWishlisted}
@@ -46,15 +50,18 @@ function QuickViewModalContent({
   isWishlisted: (productId: string) => boolean;
   toggleWishlist: (productId: string) => Promise<void>;
 }) {
-  const [selectedVariantId, setSelectedVariantId] = useState(quickViewProduct.variants[0]?.id || '');
+  const [selectedVariantId, setSelectedVariantId] = useState(
+    quickViewProduct.variants?.[0]?.id || ''
+  );
   const [quantity, setQuantity] = useState(1);
 
-  const activeVariant =
-    quickViewProduct.variants.find((v) => v.id === selectedVariantId) ||
-    quickViewProduct.variants[0];
+  const variants = quickViewProduct.variants || [];
+  const activeVariant = variants.find((v) => v.id === selectedVariantId) || variants[0];
   const wishlisted = isWishlisted(quickViewProduct.id);
+  const outOfStock = quickViewProduct.availabilityStatus === 'out_of_stock';
 
   const handleAdd = async () => {
+    if (outOfStock) return;
     await addToCart(quickViewProduct.id, activeVariant?.id, quantity, true);
     closeQuickView();
   };
@@ -119,20 +126,31 @@ function QuickViewModalContent({
                 <Star className="w-4 h-4 fill-[#1b5e20]" />
                 <span className="font-bold">{quickViewProduct.rating.toFixed(1)}</span>
               </div>
-              <span className="text-[#717a6d]">({quickViewProduct.reviewCount} sample reviews)</span>
+              <span className="text-[#717a6d]">({quickViewProduct.reviewCount} reviews)</span>
               <span className="bg-[#e8f5e9] text-[#1b5e20] px-2 py-0.5 rounded font-semibold">
-                Sample Catalog Spec
+                {quickViewProduct.originTag}
               </span>
             </div>
 
             <div className="flex items-baseline gap-2.5 mt-4 tabular-nums">
               <span className="text-2xl font-extrabold text-[#1b5e20]">
-                {formatLkr(activeVariant?.priceLkr || quickViewProduct.priceLkr)}
+                {formatLkr(
+                  !activeVariant || activeVariant.id === variants[0]?.id
+                    ? quickViewProduct.priceLkr
+                    : activeVariant.priceLkr
+                )}
               </span>
-              {(activeVariant?.originalPriceLkr || quickViewProduct.originalPriceLkr) && (
+              {((!activeVariant || activeVariant.id === variants[0]?.id
+                ? quickViewProduct.originalPriceLkr
+                : activeVariant?.originalPriceLkr) || 0) >
+                (!activeVariant || activeVariant.id === variants[0]?.id
+                  ? quickViewProduct.priceLkr
+                  : activeVariant.priceLkr) && (
                 <span className="text-sm text-[#717a6d] line-through">
                   {formatLkr(
-                    activeVariant?.originalPriceLkr || quickViewProduct.originalPriceLkr || 0
+                    (!activeVariant || activeVariant.id === variants[0]?.id
+                      ? quickViewProduct.originalPriceLkr
+                      : activeVariant?.originalPriceLkr) || 0
                   )}
                 </span>
               )}
@@ -143,13 +161,13 @@ function QuickViewModalContent({
             </p>
 
             {/* Variants */}
-            {quickViewProduct.variants.length > 0 && (
+            {variants.length > 0 && (
               <div className="mt-4">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#171c18] block mb-1.5">
                   Select Pack / Size:
                 </span>
                 <div className="flex flex-wrap gap-2">
-                  {quickViewProduct.variants.map((v) => {
+                  {variants.map((v) => {
                     const selected = v.id === activeVariant?.id;
                     return (
                       <button
@@ -190,7 +208,7 @@ function QuickViewModalContent({
                   type="button"
                   aria-label="Increase quantity"
                   onClick={() =>
-                    setQuantity((q) => Math.min(activeVariant?.stockQuantity || 50, q + 1))
+                    setQuantity((q) => Math.min(Math.max(10, activeVariant?.stockQuantity || 50), q + 1))
                   }
                   className="w-9 h-9 flex items-center justify-center rounded text-[#171c18] hover:bg-white"
                 >
@@ -200,11 +218,12 @@ function QuickViewModalContent({
 
               <button
                 type="button"
+                disabled={outOfStock}
                 onClick={handleAdd}
-                className="flex-1 h-11 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors"
+                className="flex-1 h-11 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>Add to Cart</span>
+                <span>{outOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
               </button>
 
               <button
@@ -226,7 +245,7 @@ function QuickViewModalContent({
               onClick={closeQuickView}
               className="flex items-center justify-center gap-1.5 text-xs font-bold text-[#388e3c] hover:text-[#1b5e20] hover:underline"
             >
-              <span>View Full Product Details & Clinical Specs</span>
+              <span>View Full Product Details &amp; Specifications</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>

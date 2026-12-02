@@ -1,0 +1,1060 @@
+# HI OPPA – Firebase-Powered Website CMS & Owner Admin Dashboard
+
+## PROJECT OBJECTIVE
+
+I already have an existing HI OPPA E-Commerce Website with a completed customer-facing UI/UX design.
+
+The website currently uses temporary/static product data and sample content.
+
+Now I want to transform this existing website into a fully functional, Firebase-powered e-commerce website with a dedicated Owner-only Admin Dashboard.
+
+IMPORTANT: Do not rebuild the entire website from scratch. Work with the existing project, existing components, routes, design system, layouts, and UI/UX.
+
+Your task is to integrate Firebase as the backend and build a complete Website Content Management System (CMS) that allows the Owner to control and update every customer-visible element of the website through a simple, professional Admin Dashboard.
+
+This is NOT a Stock Management System.
+
+Do not build inventory management, stock movement management, supplier management, purchase orders, GRN, warehouse management, or other stock-management features in this phase. These will be developed separately in a future phase.
+
+---
+
+# 1. CORE SYSTEM ARCHITECTURE
+
+Build the system with three main components:
+
+1. Public HI OPPA E-Commerce Website.
+2. Owner-only Admin Dashboard.
+3. Firebase Backend.
+
+The architecture must be:
+
+- Public Website → Reads published website content from Firebase.
+- Owner Dashboard → Authenticated access to manage website content.
+- Firebase Firestore → Stores products, categories, brands, collections, offers, website settings, and content.
+- Firebase Storage → Stores product images, banners, brand images, and other website media.
+- Firebase Authentication → Authenticates the Owner.
+- Firebase Security Rules → Protects all private data and restricts write operations.
+
+All components must work together as one integrated system.
+
+## Important
+
+The Owner Dashboard is a separate management interface within the same project.
+
+Suggested routes:
+
+- /admin/login
+- /admin
+- /admin/products
+- /admin/categories
+- /admin/brands
+- /admin/collections
+- /admin/offers
+- /admin/media
+- /admin/homepage
+- /admin/navigation
+- /admin/contact
+- /admin/social-links
+- /admin/policies
+- /admin/website-settings
+- /admin/seo
+
+Protect every admin route.
+
+Only the authorized Owner account can access these routes.
+
+Do not create a Director account or Director Workspace in this phase.
+
+---
+
+# 2. OWNER ADMIN DASHBOARD DESIGN
+
+Design a clean, minimal, professional Admin Dashboard that follows the existing HI OPPA website design language.
+
+The dashboard must look like a natural extension of the HI OPPA brand.
+
+## Design Requirements
+
+Use the existing website theme and brand identity.
+
+Primary color palette:
+
+- Light Green: #A5D6A7
+- Soft Green: #81C784
+- Primary Green: #4CAF50
+- Deep Green: #388E3C
+- Dark Green: #1B5E20
+- White: #FFFFFF
+- Light Background: #F5F7F5
+- Border: #E6EBE6
+- Main Text: #171C18
+
+Design direction:
+
+- Clean and minimal.
+- Premium e-commerce management interface.
+- Simple navigation.
+- Consistent spacing.
+- Professional typography.
+- Subtle shadows.
+- Rounded cards and buttons.
+- Responsive layouts.
+- Clear forms and tables.
+- Minimal unnecessary visual elements.
+
+Do not introduce unrelated pink, purple, orange, or other accent colors.
+
+## Dashboard Layout
+
+Create:
+
+### Sidebar Navigation
+
+- Dashboard
+- Products
+- Categories
+- Brands
+- Collections
+- Offers & Discounts
+- Homepage Management
+- Navigation Management
+- Media Library
+- Contact Information
+- Social Media
+- Website Policies
+- SEO Settings
+- Website Settings
+- Admin Profile
+- Logout
+
+### Header
+
+Include:
+
+- HI OPPA logo.
+- Dashboard title.
+- Website Preview shortcut.
+- Notifications indicator.
+- Owner profile menu.
+- Logout.
+
+Add a clearly visible button called "View Live Website".
+
+---
+
+# 3. ADMIN DASHBOARD OVERVIEW
+
+Create a useful dashboard overview with summary cards.
+
+Include:
+
+- Total Products.
+- Published Products.
+- Draft Products.
+- Total Categories.
+- Total Brands.
+- Total Collections.
+- Active Offers.
+- Homepage Sections.
+- Last Updated.
+- Website Publishing Status.
+
+Add a Recent Changes section showing:
+
+- Recently added products.
+- Recently updated products.
+- Recently updated prices.
+- Recently updated website content.
+- Recently created offers.
+- Recently updated website settings.
+
+These values must be retrieved from Firebase.
+
+Do not display fake analytics or invented business statistics.
+
+This dashboard is for website content management, not financial or stock management.
+
+---
+
+# 4. PRODUCT MANAGEMENT
+
+Create a complete Product Management module.
+
+The Owner must be able to create, edit, publish, unpublish, archive, and manage every product displayed on the public website.
+
+## Product Fields
+
+Each product should support:
+
+- Product Name.
+- Product Slug.
+- SKU or Product Reference.
+- Short Description.
+- Full Description.
+- Brand.
+- Category.
+- Subcategory.
+- Collection.
+- Product Images.
+- Additional Product Images.
+- Current Selling Price (LKR).
+- Original Price (LKR).
+- Discount Percentage.
+- Product Labels.
+- Product Variants.
+- Product Specifications.
+- Key Features.
+- Product Information.
+- SEO Title.
+- SEO Description.
+- SEO Keywords.
+- Featured Product Status.
+- Best Seller Status.
+- New Arrival Status.
+- Special Offer Status.
+- Published / Draft Status.
+
+## Product Image Management
+
+Allow the Owner to:
+
+- Upload images from their device.
+- Upload multiple images.
+- Preview images before saving.
+- Select a main product image.
+- Change image order.
+- Replace images.
+- Remove images.
+- Add image alt text.
+
+Store images in Firebase Storage and image references in Firestore.
+
+## Product Management Functions
+
+- Add New Product.
+- Edit Product.
+- Duplicate Product.
+- Preview Product.
+- Publish Product.
+- Unpublish Product.
+- Archive Product.
+- Search Products.
+- Filter by Brand.
+- Filter by Category.
+- Filter by Collection.
+- Filter by Published / Draft status.
+- Sort by Newest, Oldest, Name, and Price.
+
+Product changes must automatically update relevant public website sections.
+
+Important: Product availability labels must be treated as manually configurable website display information in this phase. Do not implement actual stock quantity tracking or inventory deduction.
+
+---
+
+# 5. CATEGORY MANAGEMENT
+
+Create a complete Category Management module.
+
+The Owner must be able to:
+
+- Create Categories.
+- Edit Categories.
+- Delete or Archive Categories.
+- Add Category Images.
+- Add Category Descriptions.
+- Create Subcategories.
+- Edit Subcategories.
+- Set Category Slugs.
+- Set Category Display Order.
+- Enable / Disable Categories.
+- Select Categories for Homepage Display.
+
+Support the existing HI OPPA categories:
+
+- K-Beauty.
+- K-Food.
+- K-Lifestyle.
+- K-Goods.
+
+Allow additional categories to be created when required.
+
+The public website must automatically display published categories.
+
+---
+
+# 6. BRAND MANAGEMENT
+
+Create a Brand Management module.
+
+The Owner must be able to:
+
+- Add Brands.
+- Edit Brands.
+- Archive Brands.
+- Upload Brand Logos.
+- Add Brand Descriptions.
+- Add Brand Slugs.
+- Add Brand Cover Images.
+- Select Featured Brands.
+- Manage Brand Display Order.
+- Enable / Disable Brand Visibility.
+
+Support Korean brands such as:
+
+- Medicube.
+- Nongshim.
+- Anua.
+- COSRX.
+- Beauty of Joseon.
+- SKIN1004.
+- Torriden.
+- Round Lab.
+
+These are example brands, not a restriction on future additions.
+
+Brand information must automatically update throughout the public website.
+
+---
+
+# 7. COLLECTION MANAGEMENT
+
+Create a Collection Management module.
+
+The Owner must be able to create and manage custom product collections.
+
+Examples:
+
+- Clinical Skincare.
+- Korean Ramyun.
+- Seoul Lifestyle.
+- Daily Korean Essentials.
+- Korean Beauty Favourites.
+- Best-Selling Korean Products.
+- New Korean Arrivals.
+
+Each collection must support:
+
+- Collection Name.
+- Slug.
+- Description.
+- Collection Image.
+- Cover Image.
+- Selected Products.
+- Display Order.
+- Featured Status.
+- Published Status.
+
+Allow the Owner to manually select products for each collection.
+
+When a collection is updated, the public website must reflect the changes.
+
+---
+
+# 8. OFFERS & DISCOUNTS MANAGEMENT
+
+Create a dedicated Offers Management module.
+
+The Owner must be able to:
+
+- Create Offers.
+- Edit Offers.
+- Delete or Archive Offers.
+- Select Products for Offers.
+- Select Categories for Offers.
+- Select Brands for Offers.
+- Set Discount Type.
+- Set Discount Percentage.
+- Set Fixed Discount Amount.
+- Set Original Price and Offer Price where applicable.
+- Set Offer Start Date.
+- Set Offer End Date.
+- Add Offer Labels.
+- Add Offer Banner Images.
+- Activate / Deactivate Offers.
+- Display Selected Offers on the Homepage.
+
+Support:
+
+- Special Offers.
+- Flash Deals.
+- Product Discounts.
+- Category Offers.
+- Brand Offers.
+- Seasonal Campaigns.
+
+Calculate discounts accurately.
+
+Do not allow expired or unpublished offers to appear as active offers on the public website.
+
+---
+
+# 9. HOMEPAGE MANAGEMENT
+
+This is one of the most important modules.
+
+The Owner must be able to manage every section of the HI OPPA homepage without editing source code.
+
+Create a visual Homepage Management interface.
+
+Allow the Owner to:
+
+- Edit Hero Section Heading.
+- Edit Hero Section Description.
+- Change Hero Images.
+- Change Hero Backgrounds.
+- Change CTA Button Text.
+- Change CTA Button Links.
+- Add or Remove Homepage Sections.
+- Enable / Disable Sections.
+- Reorder Sections.
+- Select Products for Sections.
+- Select Categories for Sections.
+- Select Brands for Sections.
+- Select Collections for Sections.
+- Select Promotional Offers.
+- Edit Section Headings.
+- Edit Section Descriptions.
+- Edit Section Images.
+- Manage Featured Product Sections.
+- Manage Best Seller Sections.
+- Manage New Arrival Sections.
+- Manage Special Offers Sections.
+- Manage Promotional Banners.
+- Manage Trust Information Sections.
+- Manage Newsletter Section Content.
+
+## Homepage Section Ordering
+
+Allow drag-and-drop section ordering.
+
+For example:
+
+1. Hero Banner.
+2. Korean Collections.
+3. K-Beauty Products.
+4. Medicube Spotlight.
+5. K-Food Products.
+6. Best Sellers.
+7. Featured Korean Brands.
+8. K-Lifestyle.
+9. K-Goods.
+10. Special Offers.
+11. Trust / Why HI OPPA.
+12. Newsletter.
+
+The Owner must be able to change the order, visibility, content, and selected products.
+
+Do not hardcode these sections.
+
+Use a dynamic section configuration stored in Firestore.
+
+---
+
+# 10. NAVIGATION MANAGEMENT
+
+Create a Navigation Management module.
+
+Allow the Owner to control:
+
+- Header Navigation Items.
+- Navigation Labels.
+- Navigation Links.
+- Dropdown Menus.
+- Dropdown Categories.
+- Navigation Ordering.
+- Visibility.
+- Footer Navigation Links.
+
+The Owner must be able to add, edit, remove, and reorder navigation items.
+
+Changes must update the live website navigation.
+
+---
+
+# 11. CONTACT INFORMATION MANAGEMENT
+
+Create a Contact Information Management module.
+
+The Owner must be able to update all customer-visible contact details.
+
+Include:
+
+- Primary Phone Number.
+- Secondary Phone Number.
+- WhatsApp Number.
+- Customer Support Email.
+- Business Email.
+- Office Address.
+- City.
+- Province.
+- Country.
+- Business Hours.
+- Contact Page Information.
+- WhatsApp Button Link.
+- Support Button Link.
+
+All phone numbers and contact information displayed throughout the website must use these centralized settings.
+
+Do not hardcode contact numbers or email addresses in individual components.
+
+---
+
+# 12. SOCIAL MEDIA MANAGEMENT
+
+Create a dedicated Social Media Management module.
+
+Allow the Owner to manage:
+
+- Facebook URL.
+- Instagram URL.
+- TikTok URL.
+- YouTube URL.
+- Other Social Media Links.
+
+Functions:
+
+- Add Social Media Account.
+- Edit URL.
+- Change Platform.
+- Enable / Disable.
+- Set Display Order.
+- Change Social Media Icons where supported.
+
+These links must automatically update in the website header, footer, contact page, and other relevant sections.
+
+---
+
+# 13. WEBSITE POLICIES & INFORMATION
+
+Create a Website Policies Management module.
+
+The Owner must be able to edit all customer-visible policy content.
+
+Include:
+
+- About Us.
+- Company Profile.
+- Privacy Policy.
+- Terms & Conditions.
+- Shipping & Delivery Policy.
+- Return & Refund Policy.
+- Authenticity Information.
+- Frequently Asked Questions.
+- Customer Support Information.
+
+Allow rich-text editing.
+
+Support headings, paragraphs, lists, links, and basic formatting.
+
+Do not invent legal commitments or business promises.
+
+Only publish content supplied or approved by the Owner.
+
+---
+
+# 14. FOOTER MANAGEMENT
+
+Create a dedicated Footer Management module.
+
+The Owner must be able to update:
+
+- Footer Logo.
+- Company Description.
+- Company Name.
+- Company Registration Information.
+- Contact Information.
+- Social Media Links.
+- Footer Navigation Groups.
+- Customer Care Links.
+- Newsletter Text.
+- Copyright Text.
+- Payment Method Display Information.
+
+Allow footer sections to be enabled, disabled, and reordered.
+
+Preserve the existing legal company name:
+
+HANGUK ECO TRADE LANKA (PVT) LIMITED
+
+The customer-facing brand must remain HI OPPA.
+
+---
+
+# 15. MEDIA LIBRARY
+
+Create a centralized Media Library.
+
+The Owner must be able to:
+
+- Upload Images.
+- View Uploaded Images.
+- Search Media.
+- Filter by Media Type.
+- Preview Images.
+- Rename Media Labels.
+- Add Alt Text.
+- Copy Image References.
+- Delete Unused Media.
+
+Store uploaded media in Firebase Storage.
+
+Use Firebase Storage references in Firestore.
+
+Prevent deletion of media currently used by published products or website content unless the Owner confirms and replaces the references.
+
+---
+
+# 16. WEBSITE SETTINGS
+
+Create a centralized Website Settings module.
+
+Allow the Owner to manage:
+
+- Website Name.
+- Website Logo.
+- Favicon.
+- Website Announcement Bar.
+- Announcement Text.
+- Currency Display (LKR).
+- Contact Details.
+- Social Links.
+- Newsletter Settings.
+- Footer Settings.
+- Website Visibility.
+- SEO Defaults.
+- Meta Information.
+- Open Graph Images.
+- Google Analytics Configuration Fields where applicable.
+- Other customer-visible website settings.
+
+Do not create fake integrations.
+
+External analytics or newsletter integrations must only be activated when valid credentials and services are configured.
+
+Keep the existing HI OPPA green brand theme.
+
+Do not allow arbitrary theme changes that break the brand design.
+
+---
+
+# 17. SEO MANAGEMENT
+
+Create an SEO Management module.
+
+The Owner must be able to manage:
+
+- Website Meta Title.
+- Website Meta Description.
+- Default SEO Image.
+- Product SEO Titles.
+- Product SEO Descriptions.
+- Category SEO Information.
+- Brand SEO Information.
+- Collection SEO Information.
+- Page SEO Information.
+
+Generate appropriate public page metadata using the stored information.
+
+Use SEO-friendly URLs and slugs.
+
+Do not generate misleading SEO descriptions.
+
+---
+
+# 18. FIREBASE BACKEND INTEGRATION
+
+Use Firebase as the actual production backend.
+
+Preferred Firebase services:
+
+1. Firebase Authentication.
+2. Cloud Firestore.
+3. Firebase Storage.
+4. Firebase Security Rules.
+5. Firebase Cloud Functions where server-side operations are required.
+
+Use the Firebase SDK compatible with the existing project framework.
+
+Do not replace the existing framework without a strong technical reason.
+
+## Firestore Collections
+
+Create a clean and scalable Firestore structure.
+
+Suggested collections:
+
+- products
+- categories
+- brands
+- collections
+- offers
+- homepageSections
+- navigation
+- websiteSettings
+- contactSettings
+- socialLinks
+- websitePolicies
+- footerSettings
+- mediaLibrary
+- seoSettings
+- adminUsers
+- activityLogs
+
+Use appropriate document IDs, timestamps, published status, and relationships.
+
+Avoid storing duplicate versions of the same content in multiple places.
+
+## Real-Time Synchronization
+
+Use Firestore real-time listeners where appropriate.
+
+When the Owner changes and publishes any content:
+
+- Product information.
+- Product prices.
+- Product descriptions.
+- Product images.
+- Categories.
+- Brands.
+- Collections.
+- Offers.
+- Homepage sections.
+- Navigation.
+- Contact details.
+- Social media links.
+- Website policies.
+- Footer information.
+- Website settings.
+
+The public website must receive and display the latest published information automatically.
+
+Use onSnapshot or an equivalent Firestore real-time subscription.
+
+Do not require customers to manually refresh the page to see published changes.
+
+Implement loading, error, and empty states.
+
+Avoid creating unnecessary Firestore listeners or duplicate subscriptions.
+
+---
+
+# 19. OWNER-ONLY AUTHENTICATION & SECURITY
+
+This is a critical requirement.
+
+There is NO customer registration or customer login system in this phase.
+
+There is NO public admin registration.
+
+Only the authorized Owner account must be able to log into the Admin Dashboard.
+
+## Authentication Requirements
+
+- Use Firebase Authentication.
+- Create an Owner-only login page.
+- Support secure email/password authentication.
+- Provide password reset functionality for the authorized Owner.
+- Protect all /admin routes.
+- Redirect unauthenticated visitors to /admin/login.
+- Prevent unauthorized users from opening admin pages.
+- Provide secure logout.
+- Persist authenticated sessions appropriately.
+
+## Owner Authorization
+
+Do not assume that every Firebase authenticated user is an Owner.
+
+Use a secure Owner authorization method, such as a Firebase custom claim or a server-controlled allowlist.
+
+Only the designated Owner identity may receive Owner privileges.
+
+Owner authorization must be verified by the backend and Firebase Security Rules.
+
+Do not create a public Owner registration form.
+
+Do not store passwords in Firestore.
+
+Never hardcode passwords, private keys, or Firebase Admin SDK credentials in frontend code.
+
+Do not expose secret environment variables in the browser.
+
+## Firebase Security Rules
+
+Implement actual Firestore and Storage Security Rules.
+
+Requirements:
+
+- Public visitors can read published public website content only.
+- Public visitors cannot edit website content.
+- Only the authorized Owner can create, update, publish, archive, or delete CMS content.
+- Only the authorized Owner can upload and manage website media.
+- Draft and unpublished content must not be publicly accessible.
+- Private admin data and activity logs must remain protected.
+- Reject unauthorized write requests even when someone bypasses the UI.
+
+Do not rely only on hiding admin buttons or routes.
+
+Security must be enforced at the Firebase backend level.
+
+---
+
+# 20. CUSTOMER LOGIN REMOVAL
+
+The existing customer-facing website must NOT contain a customer login or customer account system.
+
+Remove the following from the public website:
+
+- Hello, Sign In.
+- Sign In links.
+- My Account.
+- Customer Login.
+- Customer Registration.
+- Forgot Password for customers.
+- Customer Account pages.
+- Customer Profile pages.
+- Customer Wishlist pages linked to customer authentication.
+
+Remove these customer account routes and related UI components where they exist.
+
+The Owner's Admin Login must remain separate and must not appear in public customer navigation.
+
+## Guest Shopping
+
+Customers must still be able to:
+
+- Browse products.
+- Search products.
+- View product details.
+- Add products to cart.
+- Update cart quantities.
+- Remove products from cart.
+- Proceed to checkout.
+- Enter their delivery details.
+- Place an order without creating an account.
+
+Maintain guest checkout.
+
+If order tracking is supported, use an appropriate secure order reference and verification method rather than requiring a customer account.
+
+Do not break the existing cart or checkout experience.
+
+---
+
+# 21. PUBLISHING & PREVIEW SYSTEM
+
+Create a clear content publishing workflow.
+
+For products and website content, support:
+
+- Draft.
+- Published.
+- Archived.
+
+Provide actions:
+
+- Save Draft.
+- Preview.
+- Publish.
+- Unpublish.
+- Archive.
+
+The Owner must be able to preview content before publishing.
+
+Only published content should appear on the public website.
+
+When the Owner publishes changes, update the public website in real time.
+
+Where appropriate, support a confirmation dialog before destructive actions.
+
+---
+
+# 22. ACTIVITY LOGS
+
+Create a basic Owner activity log.
+
+Record:
+
+- Action Type.
+- Module.
+- Record ID.
+- Action Description.
+- User ID.
+- Timestamp.
+
+Track important actions such as:
+
+- Product Created.
+- Product Updated.
+- Product Published.
+- Product Unpublished.
+- Product Archived.
+- Category Updated.
+- Brand Updated.
+- Offer Created.
+- Homepage Updated.
+- Contact Details Updated.
+- Website Settings Updated.
+
+Activity logs should be protected from normal frontend editing or deletion.
+
+Use trusted server-side timestamps and server-side logging where necessary.
+
+---
+
+# 23. EXISTING WEBSITE DATA MIGRATION
+
+The current website contains temporary/static product data, sample descriptions, sample ratings, sample promotional content, and other temporary information.
+
+Do not blindly treat all existing sample data as verified business information.
+
+Implement a controlled migration approach:
+
+1. Inspect all existing hardcoded content.
+2. Identify products and content currently displayed.
+3. Move appropriate existing content into Firestore.
+4. Preserve existing images where possible.
+5. Mark unverified sample information appropriately.
+6. Do not invent new product information.
+7. Make it possible for the Owner to edit all migrated information through the dashboard.
+8. Remove hardcoded content from the production rendering path once the Firebase integration is complete.
+
+Do not silently delete existing content.
+
+Preserve the existing website's visual appearance during migration.
+
+---
+
+# 24. TECHNICAL IMPLEMENTATION REQUIREMENTS
+
+Before implementation:
+
+1. Inspect the complete existing project.
+2. Identify the framework, dependencies, routes, components, and current data sources.
+3. Understand the existing homepage and all public pages.
+4. Identify all customer-visible hardcoded content.
+5. Identify existing cart and checkout functionality.
+6. Identify the current sign-in and account UI.
+7. Plan the Firebase integration without breaking the existing website.
+
+Then implement the system in a modular and maintainable manner.
+
+Requirements:
+
+- Reusable components.
+- Centralized Firebase configuration.
+- Centralized data services.
+- Typed data models.
+- Secure route guards.
+- Error handling.
+- Loading states.
+- Responsive layouts.
+- Form validation.
+- Image upload validation.
+- Accessible UI controls.
+- Consistent naming conventions.
+- Clean project structure.
+
+Do not put all CMS logic inside one large component.
+
+Do not use fake local state as a replacement for Firebase persistence.
+
+Do not claim Firebase is connected until the actual configuration and connection have been tested.
+
+If Firebase project configuration is missing, prepare the integration structure and clearly identify the exact Firebase configuration required from the Owner.
+
+Never expose service-account credentials or private keys in client-side code.
+
+---
+
+# 25. FINAL TESTING & ACCEPTANCE REQUIREMENTS
+
+The implementation is complete only when all of the following work correctly.
+
+## Owner Dashboard
+
+- Owner can log in.
+- Unauthorized users cannot access the dashboard.
+- Owner can add a product.
+- Owner can edit a product.
+- Owner can upload product images.
+- Owner can publish and unpublish products.
+- Owner can manage categories.
+- Owner can manage brands.
+- Owner can manage collections.
+- Owner can manage offers.
+- Owner can edit homepage content.
+- Owner can reorder homepage sections.
+- Owner can edit navigation.
+- Owner can update phone numbers.
+- Owner can update WhatsApp details.
+- Owner can update social media links.
+- Owner can edit website policies.
+- Owner can edit footer content.
+- Owner can manage website settings.
+- Owner can preview unpublished changes.
+- Owner can publish changes.
+- Owner can log out.
+
+## Public Website
+
+- Products load from Firestore.
+- Categories load from Firestore.
+- Brands load from Firestore.
+- Collections load from Firestore.
+- Offers load from Firestore.
+- Homepage sections load from Firestore.
+- Navigation loads from Firestore.
+- Contact information loads from Firestore.
+- Social links load from Firestore.
+- Footer content loads from Firestore.
+- Published changes appear in real time.
+- Draft content is not visible publicly.
+- Guest shopping works.
+- Guest checkout remains functional.
+- No customer login or My Account section appears.
+
+## Security
+
+- Unauthenticated users cannot access the Admin Dashboard.
+- Non-Owner authenticated users cannot access CMS functions.
+- Unauthorized Firestore writes are rejected.
+- Unauthorized Storage uploads are rejected.
+- Private admin data is not publicly readable.
+- Secrets are not exposed in frontend code.
+
+## Final Deliverables
+
+Complete and deliver:
+
+1. Fully functional Owner Admin Dashboard.
+2. Firebase Authentication integration.
+3. Firestore database integration.
+4. Firebase Storage integration.
+5. Firebase Security Rules.
+6. Real-time public website synchronization.
+7. Complete Product and Content Management modules.
+8. Updated public website without customer login.
+9. Working guest shopping experience.
+10. Clear Firebase setup and deployment instructions.
+
+---
+
+# MOST IMPORTANT FINAL INSTRUCTION
+
+The existing HI OPPA customer-facing website is the primary design reference and must be preserved.
+
+Do not redesign the public website unnecessarily.
+
+Do not change the existing brand identity.
+
+Do not build a Stock Management System.
+
+Do not build a Director Workspace.
+
+Do not build customer authentication.
+
+Build ONLY the Firebase-powered, Owner-only Website CMS and Admin Dashboard described above.
+
+Every customer-visible website element must be manageable through the Owner Dashboard, and published changes must synchronize with the live public website in real time.
+
+The final result must be a real, functional, secure, database-connected system — not a static dashboard prototype or a UI-only demonstration.

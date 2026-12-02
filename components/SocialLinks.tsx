@@ -1,11 +1,12 @@
 'use client';
 
 import React from 'react';
+import { Globe } from 'lucide-react';
 import { FaFacebookF, FaInstagram, FaTiktok, FaYoutube } from 'react-icons/fa';
-import { SOCIAL_LINKS, SocialPlatformId } from '@/lib/catalog';
+import { useCms } from './CmsContext';
 
-function renderSocialLogo(id: SocialPlatformId) {
-  switch (id) {
+function renderSocialLogo(platform: string) {
+  switch (platform) {
     case 'facebook':
       return <FaFacebookF className="w-4 h-4" aria-hidden="true" />;
     case 'instagram':
@@ -14,6 +15,8 @@ function renderSocialLogo(id: SocialPlatformId) {
       return <FaTiktok className="w-4 h-4" aria-hidden="true" />;
     case 'youtube':
       return <FaYoutube className="w-4 h-4" aria-hidden="true" />;
+    default:
+      return <Globe className="w-4 h-4" aria-hidden="true" />;
   }
 }
 
@@ -24,16 +27,20 @@ export function SocialLinks({
   variant?: 'dark' | 'light';
   className?: string;
 }) {
+  const { socialLinks } = useCms();
+
+  if (socialLinks.length === 0) return null;
+
   return (
     <div
       className={`flex items-center gap-2.5 ${className}`}
       role="group"
       aria-label="Social media channels"
     >
-      {SOCIAL_LINKS.map((item) => (
+      {socialLinks.map((item) => (
         <a
           key={item.id}
-          href={item.href}
+          href={item.url}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`HI OPPA on ${item.label}`}
@@ -44,7 +51,7 @@ export function SocialLinks({
               : 'w-9 h-9 rounded-full bg-[#f0f5ee] hover:bg-[#1b5e20] border border-[#e2e8e2] hover:border-[#1b5e20] text-[#1b5e20] hover:text-white flex items-center justify-center transition-all shadow-xs'
           }
         >
-          {renderSocialLogo(item.id)}
+          {renderSocialLogo(item.platform)}
         </a>
       ))}
     </div>

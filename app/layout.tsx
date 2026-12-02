@@ -1,12 +1,8 @@
 import type { Metadata } from 'next';
 import { Inter, Noto_Serif_KR, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
+import { AppShell } from '@/components/AppShell';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { StoreProvider } from '@/components/StoreContext';
-import { Header } from '@/components/Header';
-import { Footer } from '@/components/Footer';
-import { CartDrawer } from '@/components/CartDrawer';
-import { QuickViewModal } from '@/components/QuickViewModal';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -58,15 +54,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         className="font-body bg-[#f5f7f5] text-[#171c18] antialiased selection:bg-[#81c784] selection:text-[#1b5e20]"
       >
         <ErrorBoundary>
-          <StoreProvider>
-            <div className="min-h-screen flex flex-col">
-              <Header />
-              <main className="flex-1">{children}</main>
-              <Footer />
-            </div>
-            <CartDrawer />
-            <QuickViewModal />
-          </StoreProvider>
+          <AppShell>
+            <div className="min-h-screen flex flex-col">{children}</div>
+          </AppShell>
         </ErrorBoundary>
       </body>
     </html>
