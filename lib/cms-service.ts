@@ -375,6 +375,11 @@ export const saveHomepageSection = (
   actor?: { uid: string; email: string; action: string; summary: string }
 ) => saveEntityDoc('homepageSections', section.id, section, actor);
 
+export const deleteHomepageSection = (
+  id: string,
+  actor?: { uid: string; email: string; summary: string }
+) => deleteEntityDoc('homepageSections', id, actor);
+
 export async function reorderHomepageSections(
   sections: HomepageSection[],
   actor?: { uid: string; email: string }
@@ -811,7 +816,7 @@ export async function migrateStorefrontToFirestore(actor: {
     updatedAt: serverTimestamp(),
   });
   batch.set(doc(db, 'websiteSettings', 'main'), {
-    ...stripUndefined(DEFAULT_WEBSITE_SETTINGS),
+    ...stripUndefined({ ...DEFAULT_WEBSITE_SETTINGS, catalogInitialized: true }),
     updatedAt: serverTimestamp(),
   });
   batch.set(doc(db, 'seoSettings', 'main'), {
@@ -832,6 +837,223 @@ export async function migrateStorefrontToFirestore(actor: {
   });
 
   return { counts };
+}
+
+/**
+ * Ensures built-in default storefront records exist in Firestore before an edit/delete
+ * without overwriting any documents the Owner has already customized.
+ */
+export async function ensureStorefrontSynced(actor: {
+  uid: string;
+  email: string;
+}): Promise<boolean> {
+  const webRef = doc(db, 'websiteSettings', 'main');
+  const webSnap = await getDoc(webRef);
+  if (webSnap.exists() && webSnap.data()?.catalogInitialized === true) {
+    return false;
+  }
+
+  const [
+    prodSnap,
+    catSnap,
+    brandSnap,
+    colSnap,
+    offerSnap,
+    secSnap,
+    socialSnap,
+    policySnap,
+    mediaSnap,
+    navSnap,
+    contactSnap,
+    footerSnap,
+    seoSnap,
+  ] = await Promise.all([
+    getDocs(query(collection(db, 'products'), limit(1))),
+    getDocs(query(collection(db, 'categories'), limit(1))),
+    getDocs(query(collection(db, 'brands'), limit(1))),
+    getDocs(query(collection(db, 'collections'), limit(1))),
+    getDocs(query(collection(db, 'offers'), limit(1))),
+    getDocs(query(collection(db, 'homepageSections'), limit(1))),
+    getDocs(query(collection(db, 'socialLinks'), limit(1))),
+    getDocs(query(collection(db, 'websitePolicies'), limit(1))),
+    getDocs(query(collection(db, 'mediaLibrary'), limit(1))),
+    getDoc(doc(db, 'navigation', 'main')),
+    getDoc(doc(db, 'contactSettings', 'main')),
+    getDoc(doc(db, 'footerSettings', 'main')),
+    getDoc(doc(db, 'seoSettings', 'main')),
+  ]);
+
+  const batch = writeBatch(db);
+
+  if (prodSnap.empty) {
+    for (const p of DEFAULT_PRODUCTS) {
+      const cleaned = stripUndefined({ ...p, status: 'published' });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'products', p.id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (catSnap.empty) {
+    for (const c of DEFAULT_CATEGORIES) {
+      const id = toSafeId(c.slug);
+      const cleaned = stripUndefined({ ...c, id, status: 'published' });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'categories', id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (brandSnap.empty) {
+    for (const b of DEFAULT_BRANDS) {
+      const id = toSafeId(b.slug);
+      const cleaned = stripUndefined({ ...b, id, status: 'published' });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'brands', id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (colSnap.empty) {
+    for (const col of DEFAULT_COLLECTIONS) {
+      const cleaned = stripUndefined({ ...col, status: 'published' });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'collections', col.id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (offerSnap.empty) {
+    for (const offer of DEFAULT_OFFERS) {
+      const cleaned = stripUndefined({ ...offer, status: 'published' });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'offers', offer.id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (secSnap.empty) {
+    for (const sec of DEFAULT_HOMEPAGE_SECTIONS) {
+      const cleaned = stripUndefined({ ...sec, status: 'published' });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'homepageSections', sec.id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (socialSnap.empty) {
+    for (const s of DEFAULT_SOCIAL_LINKS) {
+      const cleaned = stripUndefined({ ...s });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'socialLinks', s.id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (policySnap.empty) {
+    for (const pol of DEFAULT_POLICIES) {
+      const cleaned = stripUndefined({ ...pol, status: 'published' });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'websitePolicies', pol.id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (mediaSnap.empty) {
+    for (const m of DEFAULT_MEDIA_ITEMS) {
+      const cleaned = stripUndefined({ ...m });
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(doc(db, 'mediaLibrary', m.id), {
+        ...cleaned,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  }
+
+  if (!navSnap.exists()) {
+    batch.set(doc(db, 'navigation', 'main'), {
+      ...stripUndefined(DEFAULT_NAVIGATION),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  if (!contactSnap.exists()) {
+    batch.set(doc(db, 'contactSettings', 'main'), {
+      ...stripUndefined(DEFAULT_CONTACT_SETTINGS),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  if (!footerSnap.exists()) {
+    batch.set(doc(db, 'footerSettings', 'main'), {
+      ...stripUndefined(DEFAULT_FOOTER_SETTINGS),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  if (!seoSnap.exists()) {
+    batch.set(doc(db, 'seoSettings', 'main'), {
+      ...stripUndefined(DEFAULT_SEO_SETTINGS),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  const existingWeb = webSnap.exists() ? webSnap.data() : DEFAULT_WEBSITE_SETTINGS;
+  const cleanedWeb = stripUndefined({
+    ...DEFAULT_WEBSITE_SETTINGS,
+    ...existingWeb,
+    id: 'main',
+    catalogInitialized: true,
+  }) as Record<string, unknown>;
+  delete cleanedWeb.updatedAt;
+  batch.set(webRef, {
+    ...cleanedWeb,
+    updatedAt: serverTimestamp(),
+  });
+
+  await batch.commit();
+
+  await logAdminActivity({
+    actorUid: actor.uid,
+    actorEmail: actor.email,
+    action: 'sync',
+    entityType: 'system',
+    entityId: 'auto_storefront_sync',
+    summary: 'Initialized built-in storefront items in Firestore before inline CMS update.',
+  });
+
+  return true;
 }
 
 export async function getDirectorAccessConfig(): Promise<WorkspaceAccessConfig> {

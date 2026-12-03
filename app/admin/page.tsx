@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
+import { OverviewContentManager } from '@/components/admin/OverviewContentManager';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
 import {
@@ -40,7 +41,16 @@ import {
 
 function OverviewContent() {
   const { user } = useAdminAuth();
-  const { websiteSettings, hasFirestoreProducts } = useCms();
+  const {
+    websiteSettings,
+    hasFirestoreProducts,
+    rawProducts,
+    categories: liveCategories,
+    brands: liveBrands,
+    collections: liveCollections,
+    offers: liveOffers,
+    homepageSections: liveSections,
+  } = useCms();
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryMeta[]>([]);
   const [brands, setBrands] = useState<BrandMeta[]>([]);
@@ -106,9 +116,24 @@ function OverviewContent() {
     }
   };
 
-  const publishedCount = products.filter((p) => p.status === 'published').length;
-  const draftCount = products.filter((p) => p.status === 'draft').length;
-  const activeOffersCount = offers.filter((o) => o.status === 'published' && o.active).length;
+  const catalogInitialized = Boolean(websiteSettings.catalogInitialized);
+  const shownProducts =
+    products.length > 0 || catalogInitialized ? products : rawProducts;
+  const shownCategories =
+    categories.length > 0 || catalogInitialized ? categories : liveCategories;
+  const shownBrands = brands.length > 0 || catalogInitialized ? brands : liveBrands;
+  const shownCollections =
+    collections.length > 0 || catalogInitialized ? collections : liveCollections;
+  const shownOffers = offers.length > 0 || catalogInitialized ? offers : liveOffers;
+  const shownSections =
+    sections.length > 0 || catalogInitialized ? sections : liveSections;
+
+  const publishedCount = shownProducts.filter((p) => (p.status || 'published') === 'published').length;
+  const draftCount = shownProducts.filter((p) => p.status === 'draft').length;
+  const activeOffersCount = shownOffers.filter(
+    (o) => (o.status || 'published') === 'published' && o.active
+  ).length;
+  const isUsingBuiltInDefaults = !catalogInitialized && products.length === 0;
 
   const latestUpdateIso =
     logs[0]?.createdAt ||
@@ -155,21 +180,22 @@ function OverviewContent() {
         )}
 
         {/* Initial Firestore Sync Banner when Firestore CMS has not yet been seeded */}
-        {(!hasFirestoreProducts || products.length === 0) && (
+        {(!hasFirestoreProducts && !catalogInitialized && products.length === 0) && (
           <div className="bg-white rounded-2xl border-2 border-[#4caf50] p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5 max-w-2xl">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#1b5e20] bg-[#e8f5e9] px-2.5 py-1 rounded">
                 <Database className="w-3.5 h-3.5" />
-                <span>Initial Firestore Sync Recommended</span>
+                <span>Temporary Storefront Items Detected</span>
               </div>
               <h2 className="text-lg font-extrabold text-[#171c18]">
-                Migrate Existing HI OPPA Catalog &amp; Storefront Settings to Firestore
+                Sync Built-In HI OPPA Catalog &amp; Storefront Items to Firestore
               </h2>
               <p className="text-xs text-[#4a554a] leading-relaxed">
-                Your storefront is currently displaying built-in default catalog items because no
-                published products exist in Firestore yet. Click below once to copy all 20 Korean
-                products, 4 categories, 8 brands, collections, offers, homepage sections, and
-                settings into your live Firestore database for editing.
+                Your storefront currently shows {rawProducts.length} temporary catalog products,{' '}
+                {liveCategories.length} categories, {liveBrands.length} brands, and{' '}
+                {liveSections.length} homepage sections. You can edit, replace, or remove any item
+                directly in the manager below (auto-syncs on first change), or click once to sync
+                all records now.
               </p>
             </div>
             <button
@@ -184,7 +210,7 @@ function OverviewContent() {
           </div>
         )}
 
-        {/* Live Firestore Stats Grid */}
+        {/* Live Storefront Stats Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <Link
             href="/admin/products"
@@ -199,11 +225,13 @@ function OverviewContent() {
               </div>
             </div>
             <div className="text-3xl font-extrabold text-[#171c18] tabular-nums">
-              {products.length}
+              {shownProducts.length}
             </div>
             <div className="text-xs text-[#4a554a] mt-1">
               <span className="font-bold text-[#1b5e20]">{publishedCount} Published</span> &bull;{' '}
-              <span>{draftCount} Draft</span>
+              <span>
+                {isUsingBuiltInDefaults ? 'Built-in defaults active' : `${draftCount} Draft`}
+              </span>
             </div>
           </Link>
 
@@ -220,11 +248,11 @@ function OverviewContent() {
               </div>
             </div>
             <div className="text-3xl font-extrabold text-[#171c18] tabular-nums">
-              {categories.length} / {brands.length}
+              {shownCategories.length} / {shownBrands.length}
             </div>
             <div className="text-xs text-[#4a554a] mt-1">
-              {categories.filter((c) => c.status === 'published').length} Categories &bull;{' '}
-              {brands.filter((b) => b.status === 'published').length} Brands Live
+              {shownCategories.filter((c) => (c.status || 'published') === 'published').length} Categories &bull;{' '}
+              {shownBrands.filter((b) => (b.status || 'published') === 'published').length} Brands Live
             </div>
           </Link>
 
@@ -241,10 +269,10 @@ function OverviewContent() {
               </div>
             </div>
             <div className="text-3xl font-extrabold text-[#171c18] tabular-nums">
-              {collections.length} / {activeOffersCount}
+              {shownCollections.length} / {activeOffersCount}
             </div>
             <div className="text-xs text-[#4a554a] mt-1">
-              {collections.length} Curated Collections &bull; {activeOffersCount} Active Deals
+              {shownCollections.length} Curated Collections &bull; {activeOffersCount} Active Deals
             </div>
           </Link>
 
@@ -279,11 +307,23 @@ function OverviewContent() {
               </button>
             </div>
             <div className="text-[11px] text-[#4a554a]">
-              {sections.filter((s) => s.enabled && s.status === 'published').length} Homepage
+              {shownSections.filter((s) => s.enabled && (s.status || 'published') === 'published').length} Homepage
               sections enabled
             </div>
           </div>
         </div>
+
+        {/* Storefront Content & Temporary Items Manager (View, Edit, Replace, Remove) */}
+        <OverviewContentManager
+          actor={actor}
+          firestoreProducts={products}
+          firestoreCategories={categories}
+          firestoreBrands={brands}
+          firestoreCollections={collections}
+          firestoreOffers={offers}
+          firestoreSections={sections}
+          onNotify={(msg) => setStatusMessage(msg)}
+        />
 
         {/* Quick Actions + Real Activity Logs */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

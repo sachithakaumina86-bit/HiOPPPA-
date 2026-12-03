@@ -448,6 +448,7 @@
         "standardShippingFeeLkr": { "type": "number" },
         "outstationShippingFeeLkr": { "type": "number" },
         "gaMeasurementId": { "type": "string" },
+        "catalogInitialized": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

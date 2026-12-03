@@ -394,6 +394,7 @@ export interface WebsiteSettings {
   standardShippingFeeLkr?: number;
   outstationShippingFeeLkr?: number;
   gaMeasurementId?: string;
+  catalogInitialized?: boolean;
   updatedAt?: string;
 }
 

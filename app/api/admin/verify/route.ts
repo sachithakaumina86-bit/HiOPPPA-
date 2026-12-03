@@ -14,11 +14,95 @@ interface FirestoreFieldValue {
   booleanValue?: boolean;
 }
 
+interface VerifiedTokenClaims {
+  uid: string;
+  email: string;
+  name?: string;
+}
+
 function getFirebaseErrorCode(err: unknown): string {
   if (typeof err === 'object' && err !== null && 'code' in err) {
     return String((err as { code?: string }).code || '');
   }
   return '';
+}
+
+function isTokenRejectionCode(code: string): boolean {
+  return (
+    code.includes('id-token-expired') ||
+    code.includes('id-token-revoked') ||
+    code.includes('argument-error') ||
+    code.includes('invalid-id-token') ||
+    code.includes('user-disabled')
+  );
+}
+
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const json = Buffer.from(parts[1], 'base64url').toString('utf8');
+    const parsed = JSON.parse(json) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyWithIdentityToolkit(
+  idToken: string
+): Promise<{ status: 'ok'; user: VerifiedTokenClaims } | { status: 'invalid' } | { status: 'error' }> {
+  const payload = decodeJwtPayload(idToken);
+  const expectedIssuer = `https://securetoken.google.com/${firebaseConfig.projectId}`;
+  if (
+    !payload ||
+    payload.aud !== firebaseConfig.projectId ||
+    payload.iss !== expectedIssuer
+  ) {
+    return { status: 'invalid' };
+  }
+
+  try {
+    const endpoint = `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+      cache: 'no-store',
+    });
+
+    if (res.status === 400 || res.status === 401) {
+      return { status: 'invalid' };
+    }
+    if (!res.ok) {
+      return { status: 'error' };
+    }
+
+    const data = (await res.json()) as {
+      users?: Array<{
+        localId?: string;
+        email?: string;
+        displayName?: string;
+        disabled?: boolean;
+      }>;
+    };
+
+    const user = data.users?.[0];
+    if (!user?.localId || user.disabled) {
+      return { status: 'invalid' };
+    }
+
+    return {
+      status: 'ok',
+      user: {
+        uid: user.localId,
+        email: user.email || '',
+        name: user.displayName,
+      },
+    };
+  } catch {
+    return { status: 'error' };
+  }
 }
 
 async function resolveDirectorAccessConfig(idToken: string): Promise<{
@@ -69,49 +153,96 @@ async function resolveDirectorAccessConfig(idToken: string): Promise<{
 }
 
 export async function POST(req: NextRequest) {
-  let idToken = '';
-
   try {
-    const contentType = req.headers.get('content-type') || '';
-    if (contentType.includes('application/json')) {
-      const body = (await req.json()) as { idToken?: unknown };
-      if (typeof body?.idToken === 'string') {
-        idToken = body.idToken.trim();
+    let idToken = '';
+
+    try {
+      const contentType = req.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const body = (await req.json()) as { idToken?: unknown };
+        if (typeof body?.idToken === 'string') {
+          idToken = body.idToken.trim();
+        }
+      }
+    } catch {
+      // Ignore malformed JSON body and fall back to Authorization header if provided
+    }
+
+    if (!idToken) {
+      const authHeader = req.headers.get('authorization') || '';
+      const match = authHeader.match(/^Bearer\s+(.+)$/i);
+      idToken = match?.[1]?.trim() || '';
+    }
+
+    if (!idToken || idToken.length > 8192 || !JWT_PATTERN.test(idToken)) {
+      return NextResponse.json(
+        {
+          authorized: false,
+          reason: 'missing_or_invalid_token',
+          message: 'Authentication required. Please sign in to continue.',
+        },
+        { status: 401 }
+      );
+    }
+
+    let verified: VerifiedTokenClaims | null = null;
+
+    try {
+      const decoded = await getFirebaseAdminAuth().verifyIdToken(idToken);
+      verified = {
+        uid: decoded.uid,
+        email: decoded.email || '',
+        name: typeof decoded.name === 'string' ? decoded.name : undefined,
+      };
+    } catch (adminErr) {
+      const code = getFirebaseErrorCode(adminErr);
+      if (isTokenRejectionCode(code)) {
+        return NextResponse.json(
+          {
+            authorized: false,
+            reason: 'invalid_session',
+            message: 'Your Firebase session is invalid or expired. Please sign in again.',
+          },
+          { status: 401 }
+        );
+      }
+
+      const fallback = await verifyWithIdentityToolkit(idToken);
+      if (fallback.status === 'invalid') {
+        return NextResponse.json(
+          {
+            authorized: false,
+            reason: 'invalid_session',
+            message: 'Your Firebase session is invalid or expired. Please sign in again.',
+          },
+          { status: 401 }
+        );
+      }
+      if (fallback.status === 'ok') {
+        verified = fallback.user;
+      } else {
+        console.error('Firebase verification unavailable:', adminErr);
+        return NextResponse.json(
+          {
+            authorized: false,
+            reason: 'verification_unavailable',
+            message: 'Unable to verify Firebase session right now. Please try again in a moment.',
+          },
+          { status: 503 }
+        );
       }
     }
-  } catch {
-    // Ignore malformed JSON body and fall back to Authorization header if provided
-  }
 
-  if (!idToken) {
-    const authHeader = req.headers.get('authorization') || '';
-    const match = authHeader.match(/^Bearer\s+(.+)$/i);
-    idToken = match?.[1]?.trim() || '';
-  }
+    const normalizedEmail = verified.email.trim().toLowerCase();
 
-  if (!idToken || idToken.length > 8192 || !JWT_PATTERN.test(idToken)) {
-    return NextResponse.json(
-      {
-        authorized: false,
-        reason: 'missing_or_invalid_token',
-        message: 'Authentication required. Please sign in to continue.',
-      },
-      { status: 401 }
-    );
-  }
-
-  try {
-    const decoded = await getFirebaseAdminAuth().verifyIdToken(idToken);
-    const normalizedEmail = (decoded.email || '').trim().toLowerCase();
-
-    if (decoded.uid === OWNER_FIREBASE_UID && normalizedEmail === OWNER_EMAIL.toLowerCase()) {
+    if (verified.uid === OWNER_FIREBASE_UID && normalizedEmail === OWNER_EMAIL.toLowerCase()) {
       return NextResponse.json({
         authorized: true,
         role: 'owner',
         owner: {
-          uid: decoded.uid,
-          email: decoded.email || OWNER_EMAIL,
-          displayName: typeof decoded.name === 'string' ? decoded.name : 'HI OPPA Owner',
+          uid: verified.uid,
+          email: verified.email || OWNER_EMAIL,
+          displayName: verified.name || 'HI OPPA Owner',
           role: 'owner',
         },
       });
@@ -122,18 +253,15 @@ export async function POST(req: NextRequest) {
       directorConfig.active &&
       normalizedEmail &&
       normalizedEmail === directorConfig.email &&
-      decoded.uid !== OWNER_FIREBASE_UID
+      verified.uid !== OWNER_FIREBASE_UID
     ) {
       return NextResponse.json({
         authorized: true,
         role: 'director',
         owner: {
-          uid: decoded.uid,
-          email: decoded.email || directorConfig.email,
-          displayName:
-            typeof decoded.name === 'string' && decoded.name
-              ? decoded.name
-              : directorConfig.displayName,
+          uid: verified.uid,
+          email: verified.email || directorConfig.email,
+          displayName: verified.name || directorConfig.displayName,
           role: 'director',
         },
       });
@@ -149,24 +277,7 @@ export async function POST(req: NextRequest) {
       { status: 403 }
     );
   } catch (err) {
-    const code = getFirebaseErrorCode(err);
-    if (
-      code.includes('id-token-expired') ||
-      code.includes('id-token-revoked') ||
-      code.includes('argument-error') ||
-      code.includes('invalid-id-token')
-    ) {
-      return NextResponse.json(
-        {
-          authorized: false,
-          reason: 'invalid_session',
-          message: 'Your Firebase session is invalid or expired. Please sign in again.',
-        },
-        { status: 401 }
-      );
-    }
-
-    console.error('Firebase Admin verifyIdToken error:', err);
+    console.error('Unexpected /api/admin/verify error:', err);
     return NextResponse.json(
       {
         authorized: false,

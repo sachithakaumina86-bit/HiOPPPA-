@@ -191,15 +191,25 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     };
   }, [previewMode]);
 
+  const catalogInitialized = Boolean(fsWebsite?.catalogInitialized);
+
   const rawProducts = useMemo(() => {
-    const source = fsProducts && fsProducts.length > 0 ? fsProducts : DEFAULT_PRODUCTS;
+    const source = catalogInitialized
+      ? fsProducts ?? []
+      : fsProducts && fsProducts.length > 0
+      ? fsProducts
+      : DEFAULT_PRODUCTS;
     return [...source].sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
-  }, [fsProducts]);
+  }, [catalogInitialized, fsProducts]);
 
   const offers = useMemo(() => {
-    const source = fsOffers !== null ? fsOffers : DEFAULT_OFFERS;
+    const source = catalogInitialized
+      ? fsOffers ?? []
+      : fsOffers && fsOffers.length > 0
+      ? fsOffers
+      : DEFAULT_OFFERS;
     return source;
-  }, [fsOffers]);
+  }, [catalogInitialized, fsOffers]);
 
   const activeOffers = useMemo(
     () => offers.filter((offer) => isOfferCurrentlyActive(offer)),
@@ -212,31 +222,44 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const categories = useMemo(() => {
-    const source = fsCategories && fsCategories.length > 0 ? fsCategories : DEFAULT_CATEGORIES;
+    const source = catalogInitialized
+      ? fsCategories ?? []
+      : fsCategories && fsCategories.length > 0
+      ? fsCategories
+      : DEFAULT_CATEGORIES;
     return source
       .filter((c) => c.enabled !== false)
       .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
-  }, [fsCategories]);
+  }, [catalogInitialized, fsCategories]);
 
   const brands = useMemo(() => {
-    const source = fsBrands && fsBrands.length > 0 ? fsBrands : DEFAULT_BRANDS;
+    const source = catalogInitialized
+      ? fsBrands ?? []
+      : fsBrands && fsBrands.length > 0
+      ? fsBrands
+      : DEFAULT_BRANDS;
     return source
       .filter((b) => b.enabled !== false)
       .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
-  }, [fsBrands]);
+  }, [catalogInitialized, fsBrands]);
 
   const collections = useMemo(() => {
-    const source = fsCollections && fsCollections.length > 0 ? fsCollections : DEFAULT_COLLECTIONS;
+    const source = catalogInitialized
+      ? fsCollections ?? []
+      : fsCollections && fsCollections.length > 0
+      ? fsCollections
+      : DEFAULT_COLLECTIONS;
     return [...source].sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
-  }, [fsCollections]);
+  }, [catalogInitialized, fsCollections]);
 
   const homepageSections = useMemo(() => {
-    const source =
-      fsHomepageSections && fsHomepageSections.length > 0
-        ? fsHomepageSections
-        : DEFAULT_HOMEPAGE_SECTIONS;
+    const source = catalogInitialized
+      ? fsHomepageSections ?? []
+      : fsHomepageSections && fsHomepageSections.length > 0
+      ? fsHomepageSections
+      : DEFAULT_HOMEPAGE_SECTIONS;
     return [...source].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  }, [fsHomepageSections]);
+  }, [catalogInitialized, fsHomepageSections]);
 
   const navigation = useMemo(
     () => fsNavigation || DEFAULT_NAVIGATION,

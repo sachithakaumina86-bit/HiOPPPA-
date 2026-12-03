@@ -150,16 +150,39 @@ async function verifyWorkspaceSession(
 }> {
   try {
     const idToken = await firebaseUser.getIdToken(forceRefreshToken);
-    const res = await fetch('/api/admin/verify', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ idToken }),
-      cache: 'no-store',
-    });
 
-    const rawText = await res.text();
+    let res: Response | null = null;
+    let rawText = '';
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      res = await fetch('/api/admin/verify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ idToken }),
+        cache: 'no-store',
+      });
+      rawText = await res.text();
+
+      const looksLikeJson = rawText.trim().startsWith('{');
+      if (res.status >= 500 && !looksLikeJson && attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        continue;
+      }
+      break;
+    }
+
+    if (!res) {
+      return {
+        authorized: false,
+        role: null,
+        reason: 'verification_error',
+        message: 'Unable to reach verification endpoint. Please try again.',
+        profile: null,
+      };
+    }
+
     let data: {
       authorized?: boolean;
       role?: WorkspaceRole;
