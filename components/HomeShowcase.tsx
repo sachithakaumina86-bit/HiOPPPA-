@@ -21,7 +21,6 @@ import {
   PlaneLanding,
   ShieldCheck,
   ShoppingBag,
-  Snowflake,
   Sparkles,
   Sprout,
   Star,
@@ -248,21 +247,15 @@ export function HomeShowcase() {
                   transition={{ duration: 0.25 }}
                   className="max-w-2xl flex flex-col justify-center"
                 >
-                  <div className="flex flex-wrap items-center gap-2 mb-4">
-                    <div className="inline-flex flex-wrap items-center gap-2 bg-black/45 backdrop-blur-sm px-3.5 py-1.5 rounded-full border border-white/25 w-fit shadow-xs">
-                      <BadgeCheck className="w-4 h-4 text-[#94f990]" />
-                      <span className="text-xs uppercase font-extrabold tracking-wider text-white">
-                        {currentSlide.badge}
-                      </span>
-                      <span className="text-white/50">•</span>
-                      <span className="text-xs font-semibold text-[#94f990]">
-                        {currentSlide.badgeSub}
-                      </span>
-                    </div>
-                    <div className="inline-flex items-center gap-1.5 bg-[#1b5e20]/85 backdrop-blur-sm px-3 py-1.5 rounded-full border border-[#94f990]/40 text-xs font-bold text-[#94f990] shadow-xs">
-                      <Snowflake className="w-3.5 h-3.5" />
-                      <span>Season&apos;s Greetings</span>
-                    </div>
+                  <div className="inline-flex flex-wrap items-center gap-2 bg-black/45 backdrop-blur-sm px-3.5 py-1.5 rounded-full border border-white/25 mb-4 w-fit shadow-xs">
+                    <BadgeCheck className="w-4 h-4 text-[#94f990]" />
+                    <span className="text-xs uppercase font-extrabold tracking-wider text-white">
+                      {currentSlide.badge}
+                    </span>
+                    <span className="text-white/50">•</span>
+                    <span className="text-xs font-semibold text-[#94f990]">
+                      {currentSlide.badgeSub}
+                    </span>
                   </div>
 
                   <h1 className="text-4xl md:text-5xl lg:text-[58px] font-extrabold tracking-tight text-white leading-[1.06] mb-4 drop-shadow-sm">
