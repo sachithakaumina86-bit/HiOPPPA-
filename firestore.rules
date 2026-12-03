@@ -279,6 +279,9 @@ service cloud.firestore {
         && isValidString(data.currencyCode, 2, 10)
         && isValidString(data.currencySymbol, 1, 10)
         && data.sitePublished is bool
+        && (!('holidaySnowEnabled' in data) || data.holidaySnowEnabled is bool)
+        && (!('holidaySnowIntensity' in data) || (data.holidaySnowIntensity is number && data.holidaySnowIntensity >= 1 && data.holidaySnowIntensity <= 100))
+        && (!('holidaySnowSpeed' in data) || (data.holidaySnowSpeed is number && data.holidaySnowSpeed >= 0.25 && data.holidaySnowSpeed <= 4))
         && data.updatedAt is timestamp;
     }
 

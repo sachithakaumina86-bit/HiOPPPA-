@@ -462,6 +462,9 @@
         "outstationShippingFeeLkr": { "type": "number" },
         "gaMeasurementId": { "type": "string" },
         "catalogInitialized": { "type": "boolean" },
+        "holidaySnowEnabled": { "type": "boolean" },
+        "holidaySnowIntensity": { "type": "number" },
+        "holidaySnowSpeed": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [

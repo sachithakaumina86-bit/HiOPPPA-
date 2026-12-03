@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { StoreImage } from '@/components/StoreImage';
+import { useCms } from '@/components/CmsContext';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
@@ -108,10 +109,24 @@ function createEmptyProduct(): Product {
 
 function ProductsManagementContent() {
   const { user } = useAdminAuth();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [categories, setCategories] = useState<CategoryMeta[]>([]);
-  const [brands, setBrands] = useState<BrandMeta[]>([]);
-  const [collections, setCollections] = useState<CmsCollection[]>([]);
+  const {
+    websiteSettings,
+    rawProducts: cmsProducts,
+    categories: cmsCategories,
+    brands: cmsBrands,
+    collections: cmsCollections,
+  } = useCms();
+  const [fsProducts, setFsProducts] = useState<Product[]>([]);
+  const [fsCategories, setFsCategories] = useState<CategoryMeta[]>([]);
+  const [fsBrands, setFsBrands] = useState<BrandMeta[]>([]);
+  const [fsCollections, setFsCollections] = useState<CmsCollection[]>([]);
+
+  const catalogInitialized = Boolean(websiteSettings.catalogInitialized);
+  const products = fsProducts.length > 0 || catalogInitialized ? fsProducts : cmsProducts;
+  const categories = fsCategories.length > 0 || catalogInitialized ? fsCategories : cmsCategories;
+  const brands = fsBrands.length > 0 || catalogInitialized ? fsBrands : cmsBrands;
+  const collections =
+    fsCollections.length > 0 || catalogInitialized ? fsCollections : cmsCollections;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
@@ -129,10 +144,10 @@ function ProductsManagementContent() {
 
   useEffect(() => {
     const unsubs = [
-      subscribeAdminCollection<Product>('products', setProducts),
-      subscribeAdminCollection<CategoryMeta>('categories', setCategories),
-      subscribeAdminCollection<BrandMeta>('brands', setBrands),
-      subscribeAdminCollection<CmsCollection>('collections', setCollections),
+      subscribeAdminCollection<Product>('products', setFsProducts),
+      subscribeAdminCollection<CategoryMeta>('categories', setFsCategories),
+      subscribeAdminCollection<BrandMeta>('brands', setFsBrands),
+      subscribeAdminCollection<CmsCollection>('collections', setFsCollections),
     ];
     return () => unsubs.forEach((u) => u());
   }, []);

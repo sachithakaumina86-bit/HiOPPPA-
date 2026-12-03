@@ -640,6 +640,9 @@ export const DEFAULT_WEBSITE_SETTINGS: WebsiteSettings = {
   standardShippingFeeLkr: SHIPPING_CONFIG.standardDeliveryFeeLkr,
   outstationShippingFeeLkr: SHIPPING_CONFIG.outstationDeliveryFeeLkr,
   gaMeasurementId: '',
+  holidaySnowEnabled: true,
+  holidaySnowIntensity: 45,
+  holidaySnowSpeed: 1,
 };
 
 export const DEFAULT_SEO_SETTINGS: SeoSettings = {

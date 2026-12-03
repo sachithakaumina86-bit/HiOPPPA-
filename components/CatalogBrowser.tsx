@@ -57,10 +57,10 @@ export function CatalogBrowser({
     lockedBrandSlug ? [lockedBrandSlug] : []
   );
   const [brandSearch, setBrandSearch] = useState('');
-  const [minPrice, setMinPrice] = useState(0);
-  const [maxPrice, setMaxPrice] = useState(maxCatalogPrice);
-  const [pendingMin, setPendingMin] = useState('0');
-  const [pendingMax, setPendingMax] = useState(String(maxCatalogPrice));
+  const [customMinPrice, setCustomMinPrice] = useState<number | null>(null);
+  const [customMaxPrice, setCustomMaxPrice] = useState<number | null>(null);
+  const [pendingMinInput, setPendingMinInput] = useState<string | null>(null);
+  const [pendingMaxInput, setPendingMaxInput] = useState<string | null>(null);
   const [collectionFilter, setCollectionFilter] = useState<string>(initialCollection || 'all');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [searchTerm, setSearchTerm] = useState(initialQuery);
@@ -70,6 +70,10 @@ export function CatalogBrowser({
   const [page, setPage] = useState(1);
 
   const pageSize = 8;
+  const minPrice = customMinPrice ?? 0;
+  const maxPrice = customMaxPrice ?? maxCatalogPrice;
+  const pendingMin = pendingMinInput ?? String(minPrice);
+  const pendingMax = pendingMaxInput ?? String(maxPrice);
 
   const toggleCategory = (slug: MainCategorySlug) => {
     if (lockedCategory) return;
@@ -93,18 +97,20 @@ export function CatalogBrowser({
       parsedMin,
       Number(pendingMax.replace(/[^\d]/g, '')) || maxCatalogPrice
     );
-    setMinPrice(parsedMin);
-    setMaxPrice(parsedMax);
+    setCustomMinPrice(parsedMin);
+    setCustomMaxPrice(parsedMax);
+    setPendingMinInput(String(parsedMin));
+    setPendingMaxInput(String(parsedMax));
     setPage(1);
   };
 
   const resetAllFilters = () => {
     setSelectedCategories(lockedCategory ? [lockedCategory] : []);
     setSelectedBrands(lockedBrandSlug ? [lockedBrandSlug] : []);
-    setMinPrice(0);
-    setMaxPrice(maxCatalogPrice);
-    setPendingMin('0');
-    setPendingMax(String(maxCatalogPrice));
+    setCustomMinPrice(null);
+    setCustomMaxPrice(null);
+    setPendingMinInput(null);
+    setPendingMaxInput(null);
     setCollectionFilter('all');
     setInStockOnly(false);
     setSearchTerm(initialQuery || '');
@@ -317,8 +323,8 @@ export function CatalogBrowser({
           step={100}
           value={Math.min(maxCatalogPrice, Number(pendingMax.replace(/[^\d]/g, '')) || maxCatalogPrice)}
           onChange={(e) => {
-            setPendingMax(e.target.value);
-            setMaxPrice(Number(e.target.value));
+            setPendingMaxInput(e.target.value);
+            setCustomMaxPrice(Number(e.target.value));
             setPage(1);
           }}
           className="w-full accent-[#1b5e20] cursor-pointer"
@@ -333,7 +339,7 @@ export function CatalogBrowser({
               <input
                 type="text"
                 value={pendingMin}
-                onChange={(e) => setPendingMin(e.target.value)}
+                onChange={(e) => setPendingMinInput(e.target.value)}
                 className="w-full bg-[#f5f7f5] border border-[#e2e8e2] text-xs font-bold pl-9 pr-2 py-1.5 rounded-lg tabular-nums focus:outline-none focus:border-[#1b5e20]"
               />
             </div>
@@ -347,7 +353,7 @@ export function CatalogBrowser({
               <input
                 type="text"
                 value={pendingMax}
-                onChange={(e) => setPendingMax(e.target.value)}
+                onChange={(e) => setPendingMaxInput(e.target.value)}
                 className="w-full bg-[#f5f7f5] border border-[#e2e8e2] text-xs font-bold pl-9 pr-2 py-1.5 rounded-lg tabular-nums focus:outline-none focus:border-[#1b5e20]"
               />
             </div>

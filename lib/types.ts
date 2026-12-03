@@ -395,6 +395,9 @@ export interface WebsiteSettings {
   outstationShippingFeeLkr?: number;
   gaMeasurementId?: string;
   catalogInitialized?: boolean;
+  holidaySnowEnabled?: boolean;
+  holidaySnowIntensity?: number;
+  holidaySnowSpeed?: number;
   updatedAt?: string;
 }
 

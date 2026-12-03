@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
+import { HolidaySnowControls } from '@/components/admin/HolidaySnowControls';
 import { OverviewContentManager } from '@/components/admin/OverviewContentManager';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
@@ -312,6 +313,9 @@ function OverviewContent() {
             </div>
           </div>
         </div>
+
+        {/* Holiday Snow Master On/Off & Adjustments */}
+        <HolidaySnowControls compact onNotify={(msg) => setStatusMessage(msg)} />
 
         {/* Storefront Content & Temporary Items Manager (View, Edit, Replace, Remove) */}
         <OverviewContentManager

@@ -300,11 +300,16 @@ export function HomeShowcase() {
       }
 
       case 'collections': {
+        const pickedFromConfig = (section.config.categorySlugs || [])
+          .map((slug) => getCategoryBySlug(slug))
+          .filter((c): c is NonNullable<typeof c> => Boolean(c));
+        const seenSlugs = new Set(pickedFromConfig.map((c) => c.slug));
+        const extraHomepageCats = categories.filter(
+          (c) => c.showOnHomepage !== false && !seenSlugs.has(c.slug)
+        );
         const pickedCats =
-          section.config.categorySlugs && section.config.categorySlugs.length > 0
-            ? section.config.categorySlugs
-                .map((slug) => getCategoryBySlug(slug))
-                .filter((c): c is NonNullable<typeof c> => Boolean(c))
+          pickedFromConfig.length > 0
+            ? [...pickedFromConfig, ...extraHomepageCats]
             : categories.filter((c) => c.showOnHomepage !== false);
 
         return (
@@ -389,12 +394,14 @@ export function HomeShowcase() {
       }
 
       case 'k-beauty': {
-        const picked =
-          section.config.productIds && section.config.productIds.length > 0
-            ? section.config.productIds
-                .map((id) => getProductById(id))
-                .filter((p): p is NonNullable<typeof p> => Boolean(p))
-            : products.filter((p) => p.mainCategory === 'k-beauty').slice(0, 4);
+        const pickedFromConfig = (section.config.productIds || [])
+          .map((id) => getProductById(id))
+          .filter((p): p is NonNullable<typeof p> => Boolean(p));
+        const pickedIds = new Set(pickedFromConfig.map((p) => p.id));
+        const fallbackBeauty = products.filter(
+          (p) => p.mainCategory === 'k-beauty' && !pickedIds.has(p.id)
+        );
+        const picked = [...pickedFromConfig, ...fallbackBeauty].slice(0, 4);
 
         const bullets = section.config.spotlightBullets || [
           'Direct Temperature-Shielded Air Freight',
@@ -527,12 +534,14 @@ export function HomeShowcase() {
       }
 
       case 'k-food': {
-        const picked =
-          section.config.productIds && section.config.productIds.length > 0
-            ? section.config.productIds
-                .map((id) => getProductById(id))
-                .filter((p): p is NonNullable<typeof p> => Boolean(p))
-            : products.filter((p) => p.mainCategory === 'k-food').slice(0, 6);
+        const pickedFromConfig = (section.config.productIds || [])
+          .map((id) => getProductById(id))
+          .filter((p): p is NonNullable<typeof p> => Boolean(p));
+        const pickedIds = new Set(pickedFromConfig.map((p) => p.id));
+        const fallbackFood = products.filter(
+          (p) => p.mainCategory === 'k-food' && !pickedIds.has(p.id)
+        );
+        const picked = [...pickedFromConfig, ...fallbackFood].slice(0, 6);
 
         return (
           <motion.section
@@ -578,12 +587,14 @@ export function HomeShowcase() {
       }
 
       case 'best-sellers': {
-        const picked =
-          section.config.productIds && section.config.productIds.length > 0
-            ? section.config.productIds
-                .map((id) => getProductById(id))
-                .filter((p): p is NonNullable<typeof p> => Boolean(p))
-            : products.filter((p) => p.isBestSeller || p.isFeatured).slice(0, 3);
+        const pickedFromConfig = (section.config.productIds || [])
+          .map((id) => getProductById(id))
+          .filter((p): p is NonNullable<typeof p> => Boolean(p));
+        const pickedIds = new Set(pickedFromConfig.map((p) => p.id));
+        const fallbackBest = products.filter(
+          (p) => (p.isBestSeller || p.isFeatured) && !pickedIds.has(p.id)
+        );
+        const picked = [...pickedFromConfig, ...fallbackBest].slice(0, 3);
 
         return (
           <motion.section
@@ -704,12 +715,14 @@ export function HomeShowcase() {
       }
 
       case 'brands': {
-        const pickedBrands =
-          section.config.brandSlugs && section.config.brandSlugs.length > 0
-            ? section.config.brandSlugs
-                .map((slug) => getBrandBySlug(slug))
-                .filter((b): b is NonNullable<typeof b> => Boolean(b))
-            : brands;
+        const pickedFromConfig = (section.config.brandSlugs || [])
+          .map((slug) => getBrandBySlug(slug))
+          .filter((b): b is NonNullable<typeof b> => Boolean(b));
+        const seenBrandSlugs = new Set(pickedFromConfig.map((b) => b.slug));
+        const extraBrands = brands.filter(
+          (b) => b.featured !== false && !seenBrandSlugs.has(b.slug)
+        );
+        const pickedBrands = [...pickedFromConfig, ...extraBrands];
 
         const displayBrands = pickedBrands.length > 0 ? pickedBrands : brands;
 

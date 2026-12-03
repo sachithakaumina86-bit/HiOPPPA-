@@ -25,6 +25,7 @@ import {
   Search,
   Settings,
   Share2,
+  Snowflake,
   Sparkles,
   Tag,
   UserCheck,
@@ -62,6 +63,7 @@ const NAV_GROUPS = [
     label: 'Storefront & Content',
     items: [
       { href: '/admin/homepage', label: 'Homepage Builder', icon: LayoutTemplate },
+      { href: '/admin/holiday-snow', label: 'Holiday Snow', icon: Snowflake },
       { href: '/admin/navigation', label: 'Navigation', icon: Compass },
       { href: '/admin/media', label: 'Media Library', icon: ImageIcon },
       { href: '/admin/policies', label: 'Policies & Pages', icon: FileText },
