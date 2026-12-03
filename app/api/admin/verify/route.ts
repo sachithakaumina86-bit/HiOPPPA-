@@ -1,13 +1,18 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   DEFAULT_DIRECTOR_EMAIL,
   OWNER_EMAIL,
   OWNER_FIREBASE_UID,
 } from '@/lib/cms-defaults';
-import { getFirebaseAdminAuth } from '@/lib/firebase-admin';
 import firebaseConfig from '../../../../firebase-applet-config.json';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
 const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+const GOOGLE_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
 interface FirestoreFieldValue {
   stringValue?: string;
@@ -20,28 +25,50 @@ interface VerifiedTokenClaims {
   name?: string;
 }
 
-function getFirebaseErrorCode(err: unknown): string {
-  if (typeof err === 'object' && err !== null && 'code' in err) {
-    return String((err as { code?: string }).code || '');
+interface CertCache {
+  certs: Record<string, string>;
+  expiresAtMs: number;
+}
+
+let cachedCerts: CertCache | null = null;
+
+function parseMaxAgeSeconds(cacheControl: string | null): number {
+  if (!cacheControl) return 3600;
+  const match = cacheControl.match(/max-age=(\d+)/i);
+  if (!match) return 3600;
+  const parsed = Number(match[1]);
+  return Number.isFinite(parsed) && parsed > 60 ? parsed : 3600;
+}
+
+async function getFirebasePublicCerts(forceRefresh = false): Promise<Record<string, string> | null> {
+  const now = Date.now();
+  if (!forceRefresh && cachedCerts && now < cachedCerts.expiresAtMs) {
+    return cachedCerts.certs;
   }
-  return '';
-}
 
-function isTokenRejectionCode(code: string): boolean {
-  return (
-    code.includes('id-token-expired') ||
-    code.includes('id-token-revoked') ||
-    code.includes('argument-error') ||
-    code.includes('invalid-id-token') ||
-    code.includes('user-disabled')
-  );
-}
-
-function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const json = Buffer.from(parts[1], 'base64url').toString('utf8');
+    const res = await fetch(GOOGLE_CERTS_URL, { cache: 'no-store' });
+    if (!res.ok) {
+      return cachedCerts?.certs || null;
+    }
+    const json = (await res.json()) as Record<string, string>;
+    if (!json || typeof json !== 'object') {
+      return cachedCerts?.certs || null;
+    }
+    const maxAgeSec = parseMaxAgeSeconds(res.headers.get('cache-control'));
+    cachedCerts = {
+      certs: json,
+      expiresAtMs: now + maxAgeSec * 1000,
+    };
+    return json;
+  } catch {
+    return cachedCerts?.certs || null;
+  }
+}
+
+function decodeBase64UrlJson(segment: string): Record<string, unknown> | null {
+  try {
+    const json = Buffer.from(segment, 'base64url').toString('utf8');
     const parsed = JSON.parse(json) as unknown;
     return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
   } catch {
@@ -49,19 +76,85 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   }
 }
 
-async function verifyWithIdentityToolkit(
+async function verifyFirebaseJwtCryptographic(
   idToken: string
 ): Promise<{ status: 'ok'; user: VerifiedTokenClaims } | { status: 'invalid' } | { status: 'error' }> {
-  const payload = decodeJwtPayload(idToken);
+  const parts = idToken.split('.');
+  if (parts.length !== 3) {
+    return { status: 'invalid' };
+  }
+
+  const [headerB64, payloadB64, signatureB64] = parts;
+  const header = decodeBase64UrlJson(headerB64);
+  const payload = decodeBase64UrlJson(payloadB64);
+
+  if (!header || !payload) {
+    return { status: 'invalid' };
+  }
+
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    return { status: 'invalid' };
+  }
+
+  const nowSeconds = Math.floor(Date.now() / 1000);
   const expectedIssuer = `https://securetoken.google.com/${firebaseConfig.projectId}`;
+
   if (
-    !payload ||
+    typeof payload.exp !== 'number' ||
+    payload.exp <= nowSeconds ||
+    typeof payload.iat !== 'number' ||
+    payload.iat > nowSeconds + 300 ||
+    (typeof payload.auth_time === 'number' && payload.auth_time > nowSeconds + 300) ||
     payload.aud !== firebaseConfig.projectId ||
-    payload.iss !== expectedIssuer
+    payload.iss !== expectedIssuer ||
+    typeof payload.sub !== 'string' ||
+    payload.sub.length === 0 ||
+    payload.sub.length > 128
   ) {
     return { status: 'invalid' };
   }
 
+  let certs = await getFirebasePublicCerts(false);
+  let certPem = certs?.[header.kid];
+  if (!certPem) {
+    certs = await getFirebasePublicCerts(true);
+    certPem = certs?.[header.kid];
+  }
+
+  if (!certs) {
+    return { status: 'error' };
+  }
+
+  if (!certPem) {
+    return { status: 'invalid' };
+  }
+
+  try {
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const signature = Buffer.from(signatureB64, 'base64url');
+    const isValidSignature = verifier.verify(certPem, signature);
+    if (!isValidSignature) {
+      return { status: 'invalid' };
+    }
+  } catch {
+    return { status: 'invalid' };
+  }
+
+  return {
+    status: 'ok',
+    user: {
+      uid: payload.sub,
+      email: typeof payload.email === 'string' ? payload.email : '',
+      name: typeof payload.name === 'string' ? payload.name : undefined,
+    },
+  };
+}
+
+async function verifyWithIdentityToolkit(
+  idToken: string
+): Promise<{ status: 'ok'; user: VerifiedTokenClaims } | { status: 'invalid' } | { status: 'error' }> {
   try {
     const endpoint = `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
     const res = await fetch(endpoint, {
@@ -185,52 +278,48 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // 1. Cryptographically verify the Firebase ID token using Google's official X.509 certificates
+    const cryptoResult = await verifyFirebaseJwtCryptographic(idToken);
+    if (cryptoResult.status === 'invalid') {
+      return NextResponse.json(
+        {
+          authorized: false,
+          reason: 'invalid_session',
+          message: 'Your Firebase session is invalid or expired. Please sign in again.',
+        },
+        { status: 401 }
+      );
+    }
+
+    // 2. Verify live account status (not disabled/deleted) via Firebase Auth REST API
+    const restResult = await verifyWithIdentityToolkit(idToken);
+    if (restResult.status === 'invalid') {
+      return NextResponse.json(
+        {
+          authorized: false,
+          reason: 'invalid_session',
+          message: 'Your Firebase session is invalid or expired. Please sign in again.',
+        },
+        { status: 401 }
+      );
+    }
+
     let verified: VerifiedTokenClaims | null = null;
+    if (restResult.status === 'ok') {
+      verified = restResult.user;
+    } else if (cryptoResult.status === 'ok') {
+      verified = cryptoResult.user;
+    }
 
-    try {
-      const decoded = await getFirebaseAdminAuth().verifyIdToken(idToken);
-      verified = {
-        uid: decoded.uid,
-        email: decoded.email || '',
-        name: typeof decoded.name === 'string' ? decoded.name : undefined,
-      };
-    } catch (adminErr) {
-      const code = getFirebaseErrorCode(adminErr);
-      if (isTokenRejectionCode(code)) {
-        return NextResponse.json(
-          {
-            authorized: false,
-            reason: 'invalid_session',
-            message: 'Your Firebase session is invalid or expired. Please sign in again.',
-          },
-          { status: 401 }
-        );
-      }
-
-      const fallback = await verifyWithIdentityToolkit(idToken);
-      if (fallback.status === 'invalid') {
-        return NextResponse.json(
-          {
-            authorized: false,
-            reason: 'invalid_session',
-            message: 'Your Firebase session is invalid or expired. Please sign in again.',
-          },
-          { status: 401 }
-        );
-      }
-      if (fallback.status === 'ok') {
-        verified = fallback.user;
-      } else {
-        console.error('Firebase verification unavailable:', adminErr);
-        return NextResponse.json(
-          {
-            authorized: false,
-            reason: 'verification_unavailable',
-            message: 'Unable to verify Firebase session right now. Please try again in a moment.',
-          },
-          { status: 503 }
-        );
-      }
+    if (!verified) {
+      return NextResponse.json(
+        {
+          authorized: false,
+          reason: 'verification_unavailable',
+          message: 'Unable to verify Firebase session right now. Please try again in a moment.',
+        },
+        { status: 503 }
+      );
     }
 
     const normalizedEmail = verified.email.trim().toLowerCase();

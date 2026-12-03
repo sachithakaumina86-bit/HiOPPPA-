@@ -52,6 +52,10 @@ function extractFirebaseErrorCode(err: unknown): string {
 
 function mapAuthError(err: unknown): string {
   const code = extractFirebaseErrorCode(err);
+  const rawMessage =
+    typeof err === 'object' && err !== null && 'message' in err
+      ? String((err as { message?: string }).message || '')
+      : '';
 
   if (code.includes('auth/invalid-email')) {
     return 'Please enter a valid email address.';
@@ -74,13 +78,30 @@ function mapAuthError(err: unknown): string {
   if (code.includes('auth/operation-not-allowed')) {
     return 'Email/Password sign-in is currently disabled in Firebase Console. Enable it under Firebase Console → Authentication → Sign-in method → Email/Password → Enable → Save.';
   }
+  if (code.includes('auth/unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Domain "${host}" is not authorized in Firebase Authentication. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (
+    code.includes('requests-from-referer') ||
+    rawMessage.toLowerCase().includes('requests-from-referer') ||
+    rawMessage.toLowerCase().includes('referer')
+  ) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return `Firebase API requests from "${host}" are blocked by Google Cloud API key HTTP referrer restrictions. Allow "${host}" in Google Cloud Console → APIs & Services → Credentials.`;
+  }
+  if (code.includes('auth/app-not-authorized') || code.includes('auth/invalid-api-key')) {
+    return `Firebase app configuration mismatch (${code}). Verify Firebase Console project settings and Authorized domains.`;
+  }
   if (code.includes('auth/too-many-requests')) {
     return 'Too many attempts. Please wait a few minutes before trying again or reset your password.';
   }
   if (code.includes('auth/network-request-failed')) {
     return 'Network error while connecting to Firebase Authentication. Check your internet connection and try again.';
   }
-  return 'Authentication could not be completed. Please try again.';
+  return code
+    ? `Authentication could not be completed (${code}). Please try again.`
+    : 'Authentication could not be completed. Please try again.';
 }
 
 async function syncOwnerFirestoreRecord(firebaseUser: User, fallbackName?: string): Promise<AdminUser> {
@@ -149,7 +170,7 @@ async function verifyWorkspaceSession(
   profile: AdminUser | null;
 }> {
   try {
-    const idToken = await firebaseUser.getIdToken(forceRefreshToken);
+    let currentToken = await firebaseUser.getIdToken(forceRefreshToken);
 
     let res: Response | null = null;
     let rawText = '';
@@ -157,10 +178,11 @@ async function verifyWorkspaceSession(
     for (let attempt = 0; attempt < 2; attempt++) {
       res = await fetch('/api/admin/verify', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ idToken }),
+        body: JSON.stringify({ idToken: currentToken }),
         cache: 'no-store',
       });
       rawText = await res.text();
@@ -168,6 +190,10 @@ async function verifyWorkspaceSession(
       const looksLikeJson = rawText.trim().startsWith('{');
       if (res.status >= 500 && !looksLikeJson && attempt === 0) {
         await new Promise((resolve) => setTimeout(resolve, 350));
+        continue;
+      }
+      if (res.status === 401 && !forceRefreshToken && attempt === 0) {
+        currentToken = await firebaseUser.getIdToken(true);
         continue;
       }
       break;
