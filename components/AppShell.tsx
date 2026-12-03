@@ -7,6 +7,7 @@ import { Eye, MessageCircle, Wrench } from 'lucide-react';
 import { AdminAuthProvider, useAdminAuth } from '@/lib/admin-auth';
 import { CartDrawer } from './CartDrawer';
 import { CmsProvider, useCms } from './CmsContext';
+import { FestiveSeasonOverlay } from './FestiveSeasonOverlay';
 import { Footer } from './Footer';
 import { Header } from './Header';
 import { QuickViewModal } from './QuickViewModal';
@@ -161,6 +162,7 @@ function ShellBody({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       )}
+      <FestiveSeasonOverlay />
       <Header />
       <main className="flex-1">{children}</main>
       <Footer />

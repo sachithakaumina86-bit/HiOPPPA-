@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ImagePlus, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
@@ -344,7 +345,7 @@ function CategoriesContent() {
               <div className="flex items-center justify-between p-3 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6]">
                 <div className="flex items-center gap-3">
                   {editing.image && (
-                    <img
+                    <StoreImage
                       src={editing.image}
                       alt={editing.name}
                       className="w-10 h-10 object-cover rounded border border-[#e6ebe6]"

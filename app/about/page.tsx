@@ -23,6 +23,7 @@ import {
 import { ASSETS } from '@/lib/catalog';
 import { useCms } from '@/components/CmsContext';
 import { SocialLinks } from '@/components/SocialLinks';
+import { StoreImage } from '@/components/StoreImage';
 import { SafeFormattedPreview } from '@/components/admin/RichTextEditor';
 
 function renderPolicyBody(content: string) {
@@ -101,9 +102,10 @@ export default function AboutPage() {
           <div className="bg-white rounded-xl p-6 lg:p-10 shadow-xs border border-[#e2e8e2]">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
               <div className="lg:col-span-3 flex flex-col items-center justify-center p-4 bg-[#f0f5ee] rounded-lg h-44 border border-[#e2e8e2]">
-                <img
+                <StoreImage
                   src={websiteSettings.logoUrl || ASSETS.hiOppaLogo}
                   alt="HI OPPA Official Logo"
+                  priority
                   className="max-h-24 w-auto object-contain"
                 />
                 <span className="text-[10px] text-[#41493e] uppercase mt-3 tracking-widest font-bold text-center">
@@ -121,7 +123,7 @@ export default function AboutPage() {
               </div>
 
               <div className="lg:col-span-3 flex flex-col items-center justify-center p-4 bg-[#f0f5ee] rounded-lg h-44 border border-[#e2e8e2]">
-                <img
+                <StoreImage
                   src={footerSettings.hetlLogoUrl || websiteSettings.hetlLogoUrl || ASSETS.hetlLogo}
                   alt="Hanguk Eco Trade Lanka Official Logo"
                   className="max-h-24 w-auto object-contain"
@@ -180,7 +182,7 @@ export default function AboutPage() {
                   Seoul Clinical Standard
                 </span>
                 <div className="flex-1 flex items-center justify-center overflow-hidden my-2">
-                  <img
+                  <StoreImage
                     src={ASSETS.medicubeZeroPoreCream}
                     alt="Authentic Korean clinical skincare curation"
                     className="max-h-36 object-contain"
@@ -218,7 +220,7 @@ export default function AboutPage() {
                   Seoul Pantry Import
                 </span>
                 <div className="flex-1 flex items-center justify-center overflow-hidden my-2">
-                  <img
+                  <StoreImage
                     src={ASSETS.neoguriSeafood}
                     alt="Authentic Korean Nongshim pantry curation"
                     className="max-h-36 object-contain"

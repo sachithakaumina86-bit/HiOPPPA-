@@ -205,9 +205,20 @@ service cloud.firestore {
         && isValidString(data.id, 1, 128)
         && isValidString(data.name, 1, 200)
         && isValidString(data.altText, 0, 300)
-        && isValidString(data.url, 4, 1500)
+        && isValidString(data.url, 4, 8000)
         && isValidString(data.mediaType, 1, 60)
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicMedia(data) {
+      return data.keys().hasAll(['id', 'contentType', 'dataBase64', 'sizeBytes', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'contentType', 'dataBase64', 'sizeBytes', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.contentType, 6, 40)
+        && data.contentType.matches('^image/(webp|jpeg|jpg|png|gif|avif)$')
+        && isValidString(data.dataBase64, 16, 900000)
+        && isNonNegNumber(data.sizeBytes)
         && data.updatedAt is timestamp;
     }
 
@@ -262,7 +273,7 @@ service cloud.firestore {
         ])
         && data.id == 'main'
         && isValidString(data.websiteName, 1, 120)
-        && isValidString(data.logoUrl, 1, 1000)
+        && isValidString(data.logoUrl, 1, 8000)
         && data.announcementEnabled is bool
         && isValidString(data.announcementText, 0, 300)
         && isValidString(data.currencyCode, 2, 10)
@@ -550,6 +561,23 @@ service cloud.firestore {
         && isValidMediaItem(incoming())
         && incoming().id == mediaId
         && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(mediaId) && isOwnerAdmin();
+    }
+
+    // Public optimized media binaries served through /api/media/[id]
+    match /publicMedia/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isOwnerAdmin();
+      allow create: if isValidId(mediaId)
+        && isOwnerAdmin()
+        && isValidPublicMedia(incoming())
+        && incoming().id == mediaId
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(mediaId)
+        && isOwnerAdmin()
+        && isValidPublicMedia(incoming())
+        && incoming().id == mediaId
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(mediaId) && isOwnerAdmin();
     }

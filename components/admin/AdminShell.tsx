@@ -33,6 +33,7 @@ import {
 import { useAdminAuth } from '@/lib/admin-auth';
 import { subscribeActivityLogs } from '@/lib/cms-service';
 import { ActivityLogEntry } from '@/lib/types';
+import { StoreImage } from '@/components/StoreImage';
 import { useCms } from '../CmsContext';
 
 interface AdminShellProps {
@@ -105,9 +106,10 @@ export function AdminShell({ title, subtitle, children, actions }: AdminShellPro
     <div className="flex flex-col h-full bg-white border-r border-[#e6ebe6]">
       <div className="px-5 py-4 border-b border-[#e6ebe6] flex items-center justify-between gap-2">
         <Link href="/admin" className="flex items-center gap-2.5 min-w-0">
-          <img
+          <StoreImage
             src={websiteSettings.logoUrl || '/assets/aistudio/logo.png'}
             alt={websiteSettings.websiteName || 'HI OPPA'}
+            priority
             className="h-8 w-auto object-contain shrink-0"
           />
           <div className="min-w-0">

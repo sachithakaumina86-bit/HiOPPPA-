@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ArrowRight, Minus, Plus, ShoppingBag, Sparkles, Trash2, X } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
 import { useCms } from './CmsContext';
+import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
 
 export function CartDrawer() {
@@ -88,7 +89,7 @@ export function CartDrawer() {
                   className="w-20 h-20 rounded-lg bg-white p-1.5 flex items-center justify-center shrink-0 border border-[#e2e8e2]"
                 >
                   {line.product.image ? (
-                    <img
+                    <StoreImage
                       src={line.product.image}
                       alt={line.product.name}
                       className="max-h-full max-w-full object-contain"

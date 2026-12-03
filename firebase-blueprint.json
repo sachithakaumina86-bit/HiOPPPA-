@@ -427,6 +427,19 @@
         "updatedAt"
       ]
     },
+    "PublicMedia": {
+      "title": "PublicMedia",
+      "description": "Optimized public image payload stored for reliable CDN-cached delivery via /api/media/[id]",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "contentType": { "type": "string" },
+        "dataBase64": { "type": "string", "maxLength": 900000 },
+        "sizeBytes": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "contentType", "dataBase64", "sizeBytes", "updatedAt"]
+    },
     "WebsiteSettings": {
       "title": "WebsiteSettings",
       "description": "Global storefront appearance, announcement bar, currency, and publishing state",
@@ -617,6 +630,10 @@
     "/mediaLibrary/{mediaId}": {
       "schema": "MediaItem",
       "description": "Uploaded asset metadata"
+    },
+    "/publicMedia/{mediaId}": {
+      "schema": "PublicMedia",
+      "description": "Optimized image payload backing /api/media/[id]"
     },
     "/websiteSettings/{docId}": {
       "schema": "WebsiteSettings",

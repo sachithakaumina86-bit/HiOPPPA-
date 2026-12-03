@@ -25,6 +25,7 @@ import {
 import { saveGuestOrderLocal } from '@/lib/store-service';
 import { OrderRecord, PaymentMethod } from '@/lib/types';
 import { useCms } from '@/components/CmsContext';
+import { StoreImage } from '@/components/StoreImage';
 import { useStore } from '@/components/StoreContext';
 
 export default function CheckoutPage() {
@@ -756,7 +757,7 @@ export default function CheckoutPage() {
                   >
                     <div className="w-12 h-12 rounded-lg bg-[#f5f7f5] border border-[#e2e8e2] shrink-0 flex items-center justify-center p-1">
                       {line.product.image ? (
-                        <img
+                        <StoreImage
                           src={line.product.image}
                           alt={line.product.name}
                           className="max-h-full max-w-full object-contain"

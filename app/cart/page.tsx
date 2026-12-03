@@ -16,6 +16,7 @@ import {
 import { formatLkr, SRI_LANKA_DISTRICTS } from '@/lib/catalog';
 import { useCms } from '@/components/CmsContext';
 import { ProductCard } from '@/components/ProductCard';
+import { StoreImage } from '@/components/StoreImage';
 import { useStore } from '@/components/StoreContext';
 
 export default function CartPage() {
@@ -118,7 +119,7 @@ export default function CartPage() {
                       className="w-24 h-24 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2] shrink-0 flex items-center justify-center p-2 overflow-hidden"
                     >
                       {line.product.image ? (
-                        <img
+                        <StoreImage
                           src={line.product.image}
                           alt={line.product.name}
                           className="max-h-full max-w-full object-contain"

@@ -10,6 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
@@ -239,7 +240,7 @@ function SeoSettingsContent() {
               <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   {form.defaultOgImageUrl && (
-                    <img
+                    <StoreImage
                       src={form.defaultOgImageUrl}
                       alt="Default OG"
                       className="w-12 h-12 rounded-lg object-contain bg-white border border-[#e6ebe6] p-1"

@@ -6,6 +6,7 @@ import { ArrowRight, CheckCircle2, Mail, MessageCircle } from 'lucide-react';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { useCms } from './CmsContext';
 import { SocialLinks } from './SocialLinks';
+import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
 
 export function Footer() {
@@ -58,7 +59,7 @@ export function Footer() {
           <div className="lg:col-span-2">
             <div className="flex items-center gap-3 mb-4">
               <div className="bg-white rounded-lg p-1.5 shadow-xs">
-                <img
+                <StoreImage
                   src={footerSettings.footerLogoUrl || websiteSettings.logoUrl}
                   alt={websiteSettings.websiteName}
                   className="h-9 w-auto object-contain"

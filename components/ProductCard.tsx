@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Check, Eye, Heart, Leaf, ShoppingCart, Sparkles, Star } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
 import { Product } from '@/lib/types';
+import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
 
 interface ProductCardProps {
@@ -80,7 +81,7 @@ export function ProductCard({
             <Heart className={`w-4 h-4 ${wishlisted ? 'fill-[#1b5e20]' : ''}`} />
           </button>
 
-          <img
+          <StoreImage
             src={product.image}
             alt={product.galleryMeta?.[0]?.altText || product.name}
             className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform duration-300 ease-out"

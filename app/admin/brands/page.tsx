@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { Award, CheckCircle2, ImagePlus, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
@@ -149,7 +150,7 @@ function BrandsContent() {
                 <div className="flex items-center justify-between gap-2 mb-3">
                   <div className="w-11 h-11 rounded-full bg-[#f5f7f5] border border-[#e6ebe6] flex items-center justify-center overflow-hidden">
                     {b.logoImage ? (
-                      <img src={b.logoImage} alt={b.name} className="w-8 h-8 object-contain" />
+                      <StoreImage src={b.logoImage} alt={b.name} className="w-8 h-8 object-contain" />
                     ) : (
                       <Award className="w-5 h-5 text-[#1b5e20]" />
                     )}

@@ -22,6 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
 import { useCms } from '@/components/CmsContext';
 import { formatLkr } from '@/lib/catalog';
@@ -29,6 +30,7 @@ import {
   DEFAULT_WEBSITE_SETTINGS,
   HERO_DEFAULT_VIDEO_URL,
 } from '@/lib/cms-defaults';
+import { normalizeExternalImageUrl } from '@/lib/image-utils';
 import {
   deleteBrand,
   deleteCategory,
@@ -452,7 +454,7 @@ export function OverviewContentManager({
           p.originalPriceLkr && Number(p.originalPriceLkr) > 0
             ? Number(p.originalPriceLkr)
             : undefined;
-        const mainImg = p.image?.trim() || '';
+        const mainImg = normalizeExternalImageUrl(p.image?.trim() || '');
         const otherGallery = (p.gallery || []).filter((g) => g && g !== mainImg);
         const gallery = mainImg ? [mainImg, ...otherGallery] : otherGallery;
         const variants =
@@ -801,7 +803,7 @@ export function OverviewContentManager({
                     <div className="flex items-start gap-3.5 min-w-0 flex-1">
                       <div className="w-16 h-16 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] flex items-center justify-center shrink-0 overflow-hidden p-1.5">
                         {p.image ? (
-                          <img
+                          <StoreImage
                             src={p.image}
                             alt={p.name}
                             className="max-h-full max-w-full object-contain"
@@ -913,7 +915,7 @@ export function OverviewContentManager({
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
                     <div className="w-16 h-16 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] flex items-center justify-center shrink-0 overflow-hidden">
                       {sec.config.heroImageUrl ? (
-                        <img
+                        <StoreImage
                           src={sec.config.heroImageUrl}
                           alt={sec.title}
                           className="w-full h-full object-cover"
@@ -1060,7 +1062,7 @@ export function OverviewContentManager({
                     <div className="flex items-start gap-3.5 min-w-0 flex-1">
                       <div className="w-12 h-12 rounded-xl bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center shrink-0 overflow-hidden">
                         {offer.bannerImage ? (
-                          <img
+                          <StoreImage
                             src={offer.bannerImage}
                             alt={offer.title}
                             className="w-full h-full object-cover"
@@ -1132,7 +1134,7 @@ export function OverviewContentManager({
                     <div className="flex items-start gap-3.5 min-w-0 flex-1">
                       <div className="w-12 h-12 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] text-[#1b5e20] flex items-center justify-center shrink-0 overflow-hidden">
                         {cat.image ? (
-                          <img
+                          <StoreImage
                             src={cat.image}
                             alt={cat.name}
                             className="w-full h-full object-cover"
@@ -1194,7 +1196,7 @@ export function OverviewContentManager({
                     <div className="flex items-start gap-3.5 min-w-0 flex-1">
                       <div className="w-12 h-12 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] text-[#1b5e20] flex items-center justify-center shrink-0 overflow-hidden p-1">
                         {brand.logoImage ? (
-                          <img
+                          <StoreImage
                             src={brand.logoImage}
                             alt={brand.name}
                             className="max-h-full max-w-full object-contain"
@@ -1257,7 +1259,7 @@ export function OverviewContentManager({
                     <div className="flex items-start gap-3.5 min-w-0 flex-1">
                       <div className="w-12 h-12 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] text-[#1b5e20] flex items-center justify-center shrink-0 overflow-hidden">
                         {col.image ? (
-                          <img
+                          <StoreImage
                             src={col.image}
                             alt={col.title}
                             className="w-full h-full object-cover"
@@ -1351,7 +1353,7 @@ export function OverviewContentManager({
                 >
                   <div className="h-14 bg-white rounded-lg border border-[#e6ebe6] flex items-center justify-center p-2">
                     {logoItem.val ? (
-                      <img
+                      <StoreImage
                         src={logoItem.val}
                         alt={logoItem.label}
                         className="max-h-full max-w-full object-contain"
@@ -1506,7 +1508,7 @@ export function OverviewContentManager({
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-16 h-16 rounded-lg bg-white border border-[#e6ebe6] flex items-center justify-center p-1 shrink-0 overflow-hidden">
                         {editModal.data.image ? (
-                          <img
+                          <StoreImage
                             src={editModal.data.image}
                             alt={editModal.data.name}
                             className="max-h-full max-w-full object-contain"
@@ -1528,7 +1530,16 @@ export function OverviewContentManager({
                               data: { ...editModal.data, image: e.target.value },
                             })
                           }
-                          placeholder="/assets/... or https://..."
+                          onBlur={(e) =>
+                            setEditModal({
+                              kind: 'product',
+                              data: {
+                                ...editModal.data,
+                                image: normalizeExternalImageUrl(e.target.value.trim()),
+                              },
+                            })
+                          }
+                          placeholder="/assets/... or Google / Facebook / https:// URL"
                           className="w-full bg-white border border-[#e6ebe6] rounded-lg px-2.5 py-1.5 font-mono"
                         />
                       </div>

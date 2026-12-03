@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
@@ -28,6 +29,7 @@ import {
   toSafeId,
   toSlug,
 } from '@/lib/cms-service';
+import { normalizeExternalImageUrl } from '@/lib/image-utils';
 import {
   AvailabilityStatus,
   BrandMeta,
@@ -123,6 +125,7 @@ function ProductsManagementContent() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [quickImageUrl, setQuickImageUrl] = useState('');
 
   useEffect(() => {
     const unsubs = [
@@ -177,6 +180,7 @@ function ProductsManagementContent() {
       next.brandSlug = brands[0].slug;
     }
     setIsNewRecord(true);
+    setQuickImageUrl('');
     setEditing(next);
   };
 
@@ -188,6 +192,7 @@ function ProductsManagementContent() {
             (url, idx) => ({ url, altText: p.name, isMain: idx === 0 })
           );
     setIsNewRecord(false);
+    setQuickImageUrl('');
     setEditing({
       ...p,
       galleryMeta,
@@ -198,6 +203,28 @@ function ProductsManagementContent() {
       keyIngredients: p.keyIngredients || [],
       collectionSlugs: p.collectionSlugs || [],
     });
+  };
+
+  const handleAddQuickImageUrl = () => {
+    if (!editing) return;
+    const normalized = normalizeExternalImageUrl(quickImageUrl.trim());
+    if (!normalized) return;
+    const currentMeta = editing.galleryMeta || [];
+    const nextMeta: GalleryImageMeta[] = [
+      ...currentMeta,
+      {
+        url: normalized,
+        altText: editing.name || 'Product image',
+        isMain: currentMeta.length === 0,
+      },
+    ];
+    setEditing({
+      ...editing,
+      image: editing.image || normalized,
+      gallery: nextMeta.map((m) => m.url),
+      galleryMeta: nextMeta,
+    });
+    setQuickImageUrl('');
   };
 
   const handleDuplicate = async (p: Product) => {
@@ -485,7 +512,7 @@ function ProductsManagementContent() {
                           <div className="flex items-center gap-3">
                             <div className="w-11 h-11 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] flex items-center justify-center shrink-0 overflow-hidden p-1">
                               {p.image ? (
-                                <img
+                                <StoreImage
                                   src={p.image}
                                   alt={p.name}
                                   className="max-h-full max-w-full object-contain"
@@ -884,6 +911,39 @@ function ProductsManagementContent() {
                   </button>
                 </div>
 
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                  <input
+                    type="text"
+                    value={quickImageUrl}
+                    onChange={(e) => setQuickImageUrl(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddQuickImageUrl();
+                      }
+                    }}
+                    placeholder="Paste external image URL (Google, Facebook, Drive, HTTPS)..."
+                    className="flex-1 bg-white border border-[#e6ebe6] rounded-lg px-3 py-1.5 text-xs font-mono focus:outline-none focus:border-[#1b5e20]"
+                  />
+                  {quickImageUrl.trim() && (
+                    <div className="w-8 h-8 rounded bg-white border border-[#e6ebe6] flex items-center justify-center overflow-hidden shrink-0">
+                      <StoreImage
+                        src={quickImageUrl}
+                        alt="URL preview"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!quickImageUrl.trim()}
+                    onClick={handleAddQuickImageUrl}
+                    className="px-3 py-1.5 rounded-lg bg-[#388e3c] hover:bg-[#1b5e20] text-white text-[11px] font-bold disabled:opacity-50 shrink-0"
+                  >
+                    Add Image URL
+                  </button>
+                </div>
+
                 {(editing.galleryMeta || []).length === 0 ? (
                   <p className="text-[#4a554a]">No images selected yet.</p>
                 ) : (
@@ -893,7 +953,7 @@ function ProductsManagementContent() {
                         key={`${imgMeta.url}-${idx}`}
                         className="flex flex-wrap sm:flex-nowrap items-center gap-3 bg-white p-2.5 rounded-lg border border-[#e6ebe6]"
                       >
-                        <img
+                        <StoreImage
                           src={imgMeta.url}
                           alt={imgMeta.altText || editing.name}
                           className="w-12 h-12 object-contain rounded bg-[#f5f7f5] p-1 shrink-0"

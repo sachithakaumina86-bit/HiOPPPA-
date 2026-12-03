@@ -11,6 +11,7 @@ import {
   Droplets,
   Flame,
   Flower2,
+  Gift,
   HandHeart,
   Headphones,
   Leaf,
@@ -20,6 +21,7 @@ import {
   PlaneLanding,
   ShieldCheck,
   ShoppingBag,
+  Snowflake,
   Sparkles,
   Sprout,
   Star,
@@ -35,7 +37,11 @@ import { HomepageSection } from '@/lib/types';
 import { useCms } from './CmsContext';
 import { ProductCard } from './ProductCard';
 import { SocialLinks } from './SocialLinks';
+import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
+
+const SECTION_REVEAL_VIEWPORT = { once: true, amount: 0.1 } as const;
+const SECTION_REVEAL_TRANSITION = { duration: 0.48, ease: [0.22, 1, 0.36, 1] as const };
 
 export function HomeShowcase() {
   const {
@@ -203,9 +209,10 @@ export function HomeShowcase() {
             {/* Hero Campaign Banner */}
             <section className="relative w-full min-h-[520px] lg:min-h-[600px] flex items-center overflow-hidden bg-[#0a2910]">
               {heroMediaType === 'image' && heroImgSrc ? (
-                <img
+                <StoreImage
                   src={heroImgSrc}
                   alt={currentSlide.headlineHighlight || section.title}
+                  priority
                   className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
                 />
               ) : (
@@ -241,15 +248,21 @@ export function HomeShowcase() {
                   transition={{ duration: 0.25 }}
                   className="max-w-2xl flex flex-col justify-center"
                 >
-                  <div className="inline-flex flex-wrap items-center gap-2 bg-black/45 backdrop-blur-sm px-3.5 py-1.5 rounded-full border border-white/25 w-fit mb-4 shadow-xs">
-                    <BadgeCheck className="w-4 h-4 text-[#94f990]" />
-                    <span className="text-xs uppercase font-extrabold tracking-wider text-white">
-                      {currentSlide.badge}
-                    </span>
-                    <span className="text-white/50">•</span>
-                    <span className="text-xs font-semibold text-[#94f990]">
-                      {currentSlide.badgeSub}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-2 mb-4">
+                    <div className="inline-flex flex-wrap items-center gap-2 bg-black/45 backdrop-blur-sm px-3.5 py-1.5 rounded-full border border-white/25 w-fit shadow-xs">
+                      <BadgeCheck className="w-4 h-4 text-[#94f990]" />
+                      <span className="text-xs uppercase font-extrabold tracking-wider text-white">
+                        {currentSlide.badge}
+                      </span>
+                      <span className="text-white/50">•</span>
+                      <span className="text-xs font-semibold text-[#94f990]">
+                        {currentSlide.badgeSub}
+                      </span>
+                    </div>
+                    <div className="inline-flex items-center gap-1.5 bg-[#1b5e20]/85 backdrop-blur-sm px-3 py-1.5 rounded-full border border-[#94f990]/40 text-xs font-bold text-[#94f990] shadow-xs">
+                      <Snowflake className="w-3.5 h-3.5" />
+                      <span>Season&apos;s Greetings</span>
+                    </div>
                   </div>
 
                   <h1 className="text-4xl md:text-5xl lg:text-[58px] font-extrabold tracking-tight text-white leading-[1.06] mb-4 drop-shadow-sm">
@@ -295,7 +308,15 @@ export function HomeShowcase() {
             : categories.filter((c) => c.showOnHomepage !== false);
 
         return (
-          <section key={section.id} className="py-16 bg-white" id="collections">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-white"
+            id="collections"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
                 <div>
@@ -314,49 +335,56 @@ export function HomeShowcase() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 {pickedCats.map((cat, idx) => (
-                  <Link
+                  <motion.div
                     key={cat.slug}
-                    href={`/category/${cat.slug}`}
-                    className="group relative bg-[#f5f7f5] rounded-2xl p-6 border border-[#e2e8e2] hover:border-[#1b5e20] transition-all shadow-xs flex flex-col justify-between"
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={SECTION_REVEAL_VIEWPORT}
+                    transition={{ duration: 0.35, delay: Math.min(idx * 0.06, 0.24) }}
                   >
-                    <div>
-                      <div className="w-12 h-12 rounded-xl bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center mb-4 overflow-hidden">
-                        {cat.image ? (
-                          <img
-                            src={cat.image}
-                            alt={cat.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : idx === 0 ? (
-                          <Sparkles className="w-6 h-6" />
-                        ) : idx === 1 ? (
-                          <UtensilsCrossed className="w-6 h-6" />
-                        ) : idx === 2 ? (
-                          <Leaf className="w-6 h-6" />
-                        ) : (
-                          <PackageCheck className="w-6 h-6" />
-                        )}
+                    <Link
+                      href={`/category/${cat.slug}`}
+                      className="group relative bg-[#f5f7f5] rounded-2xl p-6 border border-[#e2e8e2] hover:border-[#1b5e20] transition-all shadow-xs flex flex-col justify-between h-full"
+                    >
+                      <div>
+                        <div className="w-12 h-12 rounded-xl bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center mb-4 overflow-hidden">
+                          {cat.image ? (
+                            <StoreImage
+                              src={cat.image}
+                              alt={cat.name}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : idx === 0 ? (
+                            <Sparkles className="w-6 h-6" />
+                          ) : idx === 1 ? (
+                            <UtensilsCrossed className="w-6 h-6" />
+                          ) : idx === 2 ? (
+                            <Leaf className="w-6 h-6" />
+                          ) : (
+                            <PackageCheck className="w-6 h-6" />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#388e3c]">
+                          {cat.subtitle}
+                        </span>
+                        <h3 className="text-xl font-extrabold text-[#171c18] mt-1">{cat.name}</h3>
+                        <p className="text-xs text-[#4a554a] mt-2 leading-relaxed">{cat.description}</p>
                       </div>
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#388e3c]">
-                        {cat.subtitle}
-                      </span>
-                      <h3 className="text-xl font-extrabold text-[#171c18] mt-1">{cat.name}</h3>
-                      <p className="text-xs text-[#4a554a] mt-2 leading-relaxed">{cat.description}</p>
-                    </div>
-                    <div className="mt-8 pt-4 border-t border-[#e2e8e2] flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#1b5e20] flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                        <span>{cat.ctaLabel}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </span>
-                      <span className="text-[11px] font-semibold text-[#4a554a]">
-                        {cat.itemCountLabel}
-                      </span>
-                    </div>
-                  </Link>
+                      <div className="mt-8 pt-4 border-t border-[#e2e8e2] flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#1b5e20] flex items-center gap-1 group-hover:translate-x-1 transition-transform">
+                          <span>{cat.ctaLabel}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#4a554a]">
+                          {cat.itemCountLabel}
+                        </span>
+                      </div>
+                    </Link>
+                  </motion.div>
                 ))}
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
@@ -375,7 +403,15 @@ export function HomeShowcase() {
         ];
 
         return (
-          <section key={section.id} className="py-16 bg-[#f5f7f5] border-y border-[#e2e8e2]" id="k-beauty">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-[#f5f7f5] border-y border-[#e2e8e2]"
+            id="k-beauty"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
                 <div>
@@ -440,13 +476,20 @@ export function HomeShowcase() {
                 </div>
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
       case 'campaign-banner': {
         return (
-          <section key={section.id} className="bg-[#1b5e20] text-white py-12 relative overflow-hidden">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="bg-[#1b5e20] text-white py-12 relative overflow-hidden"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="flex flex-col md:flex-row items-center justify-between gap-6 border border-white/20 bg-[#388e3c]/40 p-8 rounded-2xl">
                 <div className="max-w-2xl">
@@ -479,7 +522,7 @@ export function HomeShowcase() {
                 </div>
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
@@ -492,7 +535,15 @@ export function HomeShowcase() {
             : products.filter((p) => p.mainCategory === 'k-food').slice(0, 6);
 
         return (
-          <section key={section.id} className="py-16 bg-white" id="k-food">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-white"
+            id="k-food"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
                 <div>
@@ -522,7 +573,7 @@ export function HomeShowcase() {
                 ))}
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
@@ -535,7 +586,14 @@ export function HomeShowcase() {
             : products.filter((p) => p.isBestSeller || p.isFeatured).slice(0, 3);
 
         return (
-          <section key={section.id} className="py-16 bg-[#f5f7f5] border-y border-[#e2e8e2]">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-[#f5f7f5] border-y border-[#e2e8e2]"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
                 <div>
@@ -566,8 +624,12 @@ export function HomeShowcase() {
                   const outOfStock = prod.availabilityStatus === 'out_of_stock';
 
                   return (
-                    <div
+                    <motion.div
                       key={prod.id}
+                      initial={{ opacity: 0, y: 16 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={SECTION_REVEAL_VIEWPORT}
+                      transition={{ duration: 0.35, delay: Math.min(idx * 0.08, 0.24) }}
                       className="bg-white rounded-2xl p-6 border border-[#e2e8e2] shadow-xs hover:shadow-md hover:border-[#1b5e20] transition-all flex flex-col justify-between group"
                     >
                       <div>
@@ -587,7 +649,7 @@ export function HomeShowcase() {
                           className="w-full aspect-[4/3] bg-[#f5f7f5] rounded-xl p-4 flex items-center justify-center mb-4"
                         >
                           {prod.image ? (
-                            <img
+                            <StoreImage
                               src={prod.image}
                               alt={prod.name}
                               className="max-h-52 w-auto object-contain group-hover:scale-105 transition-transform"
@@ -632,12 +694,12 @@ export function HomeShowcase() {
                           <span>{outOfStock ? 'Out of Stock' : 'Add To Cart'}</span>
                         </button>
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
@@ -652,7 +714,15 @@ export function HomeShowcase() {
         const displayBrands = pickedBrands.length > 0 ? pickedBrands : brands;
 
         return (
-          <section key={section.id} className="py-16 bg-white" id="brands">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-white"
+            id="brands"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="text-center max-w-2xl mx-auto mb-10">
                 <span className="text-xs font-bold uppercase tracking-widest text-[#388e3c]">
@@ -675,7 +745,7 @@ export function HomeShowcase() {
                   >
                     <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center text-[#1b5e20] border border-[#e2e8e2] mb-3 group-hover:border-[#388e3c] overflow-hidden">
                       {brand.logoImage ? (
-                        <img
+                        <StoreImage
                           src={brand.logoImage}
                           alt={brand.name}
                           className="w-8 h-8 object-contain"
@@ -692,14 +762,22 @@ export function HomeShowcase() {
                 ))}
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
       case 'k-lifestyle': {
         const cards = section.config.lifestyleCards || [];
         return (
-          <section key={section.id} className="py-16 bg-[#f5f7f5] border-y border-[#e2e8e2]" id="k-lifestyle">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-[#f5f7f5] border-y border-[#e2e8e2]"
+            id="k-lifestyle"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-4">
                 <div>
@@ -723,9 +801,13 @@ export function HomeShowcase() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {cards.map((card) => (
-                  <div
+                {cards.map((card, idx) => (
+                  <motion.div
                     key={card.id}
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={SECTION_REVEAL_VIEWPORT}
+                    transition={{ duration: 0.35, delay: Math.min(idx * 0.08, 0.24) }}
                     className="bg-white rounded-2xl p-6 border border-[#e2e8e2] shadow-xs flex flex-col justify-between"
                   >
                     <div>
@@ -760,11 +842,11 @@ export function HomeShowcase() {
                         <ArrowRight className="w-3.5 h-3.5" />
                       </Link>
                     </div>
-                  </div>
+                  </motion.div>
                 ))}
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
@@ -777,13 +859,25 @@ export function HomeShowcase() {
         const displayDeals = offerMatched.slice(0, 4);
 
         return (
-          <section key={section.id} className="py-16 bg-white" id="special-offers">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-white"
+            id="special-offers"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
-              <div className="bg-[#1b5e20] text-white rounded-2xl p-6 md:p-8 mb-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-md">
-                <div>
-                  <div className="flex items-center gap-2 text-[#94f990] text-xs font-bold uppercase tracking-wider mb-1">
+              <div className="bg-[#1b5e20] text-white rounded-2xl p-6 md:p-8 mb-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-md relative overflow-hidden">
+                <div className="relative z-10">
+                  <div className="flex flex-wrap items-center gap-2 text-[#94f990] text-xs font-bold uppercase tracking-wider mb-1">
                     <Zap className="w-4 h-4" />
                     <span>{section.subtitle || 'Limited Inbound Batch Allocation'}</span>
+                    <span className="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded text-[10px] text-white">
+                      <Gift className="w-3 h-3 text-[#94f990]" />
+                      <span>Holiday Gifting</span>
+                    </span>
                   </div>
                   <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
                     {section.title}
@@ -792,7 +886,7 @@ export function HomeShowcase() {
                     <p className="text-xs md:text-sm text-white/80 mt-1">{section.description}</p>
                   )}
                 </div>
-                <div className="flex items-center gap-2 bg-[#388e3c]/80 px-4 py-2 rounded-xl border border-white/20 text-xs font-bold tabular-nums">
+                <div className="relative z-10 flex items-center gap-2 bg-[#388e3c]/80 px-4 py-2 rounded-xl border border-white/20 text-xs font-bold tabular-nums">
                   <span className="text-[#94f990] uppercase mr-1">
                     {section.config.countdownLabel || 'Deals Expire In:'}
                   </span>
@@ -845,19 +939,30 @@ export function HomeShowcase() {
                 ))}
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
       case 'trust-benefits': {
         const cards = section.config.trustCards || [];
         return (
-          <section key={section.id} className="py-16 bg-[#e8f5e9]/45 border-t border-[#e2e8e2]">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-[#e8f5e9]/45 border-t border-[#e2e8e2]"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {cards.map((card) => (
-                  <div
+                {cards.map((card, idx) => (
+                  <motion.div
                     key={card.id}
+                    initial={{ opacity: 0, y: 14 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={SECTION_REVEAL_VIEWPORT}
+                    transition={{ duration: 0.35, delay: Math.min(idx * 0.06, 0.24) }}
                     className="bg-white rounded-xl p-6 border border-[#e2e8e2] shadow-xs flex items-start gap-4"
                   >
                     <div className="w-12 h-12 rounded-xl bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center shrink-0">
@@ -879,17 +984,24 @@ export function HomeShowcase() {
                           : card.description}
                       </p>
                     </div>
-                  </div>
+                  </motion.div>
                 ))}
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 
       case 'newsletter': {
         return (
-          <section key={section.id} className="py-16 bg-white">
+          <motion.section
+            key={section.id}
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={SECTION_REVEAL_VIEWPORT}
+            transition={SECTION_REVEAL_TRANSITION}
+            className="py-16 bg-white"
+          >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="bg-[#1b5e20] text-white rounded-3xl p-8 md:p-12 relative overflow-hidden shadow-lg">
                 <div className="absolute -right-20 -top-20 w-80 h-80 bg-[#388e3c] rounded-full blur-3xl opacity-60 pointer-events-none" />
@@ -931,7 +1043,7 @@ export function HomeShowcase() {
                 </div>
               </div>
             </div>
-          </section>
+          </motion.section>
         );
       }
 

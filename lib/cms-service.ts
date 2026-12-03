@@ -36,7 +36,13 @@ import {
   DEFAULT_WEBSITE_SETTINGS,
   DEFAULT_DIRECTOR_EMAIL,
 } from './cms-defaults';
-import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import { auth, db, handleFirestoreError, OperationType, storage } from './firebase';
+import {
+  ALLOWED_MEDIA_MIME_TYPES,
+  inferMimeTypeFromFile,
+  normalizeExternalImageUrl,
+  optimizeImageFile,
+} from './image-utils';
 import {
   ActivityLogEntry,
   BrandMeta,
@@ -320,70 +326,128 @@ async function deleteEntityDoc(
   }
 }
 
-export const saveProduct = (
+let catalogInitializedCache = false;
+let catalogSyncPromise: Promise<void> | null = null;
+
+async function autoSyncCatalogIfNeeded(actor?: { uid: string; email: string }): Promise<void> {
+  if (catalogInitializedCache) return;
+  if (!catalogSyncPromise) {
+    const effectiveActor = actor || {
+      uid: auth.currentUser?.uid || 'system',
+      email: auth.currentUser?.email || 'hioppa.lk@gmail.com',
+    };
+    catalogSyncPromise = ensureStorefrontSynced(effectiveActor)
+      .then(() => {
+        catalogInitializedCache = true;
+      })
+      .finally(() => {
+        catalogSyncPromise = null;
+      });
+  }
+  await catalogSyncPromise;
+}
+
+export async function saveProduct(
   product: Product,
   actor?: { uid: string; email: string; action: string; summary: string }
-) => saveEntityDoc('products', product.id, product, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return saveEntityDoc('products', product.id, product, actor);
+}
 
-export const deleteProduct = (
+export async function deleteProduct(
   id: string,
   actor?: { uid: string; email: string; summary: string }
-) => deleteEntityDoc('products', id, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return deleteEntityDoc('products', id, actor);
+}
 
-export const saveCategory = (
+export async function saveCategory(
   cat: CategoryMeta,
   actor?: { uid: string; email: string; action: string; summary: string }
-) => saveEntityDoc('categories', cat.id || cat.slug, { ...cat, id: cat.id || cat.slug }, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return saveEntityDoc('categories', cat.id || cat.slug, { ...cat, id: cat.id || cat.slug }, actor);
+}
 
-export const deleteCategory = (
+export async function deleteCategory(
   id: string,
   actor?: { uid: string; email: string; summary: string }
-) => deleteEntityDoc('categories', id, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return deleteEntityDoc('categories', id, actor);
+}
 
-export const saveBrand = (
+export async function saveBrand(
   brand: BrandMeta,
   actor?: { uid: string; email: string; action: string; summary: string }
-) => saveEntityDoc('brands', brand.id || brand.slug, { ...brand, id: brand.id || brand.slug }, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return saveEntityDoc('brands', brand.id || brand.slug, { ...brand, id: brand.id || brand.slug }, actor);
+}
 
-export const deleteBrand = (
+export async function deleteBrand(
   id: string,
   actor?: { uid: string; email: string; summary: string }
-) => deleteEntityDoc('brands', id, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return deleteEntityDoc('brands', id, actor);
+}
 
-export const saveCollection = (
+export async function saveCollection(
   col: CmsCollection,
   actor?: { uid: string; email: string; action: string; summary: string }
-) => saveEntityDoc('collections', col.id, col, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return saveEntityDoc('collections', col.id, col, actor);
+}
 
-export const deleteCollection = (
+export async function deleteCollection(
   id: string,
   actor?: { uid: string; email: string; summary: string }
-) => deleteEntityDoc('collections', id, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return deleteEntityDoc('collections', id, actor);
+}
 
-export const saveOffer = (
+export async function saveOffer(
   offer: CmsOffer,
   actor?: { uid: string; email: string; action: string; summary: string }
-) => saveEntityDoc('offers', offer.id, offer, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return saveEntityDoc('offers', offer.id, offer, actor);
+}
 
-export const deleteOffer = (
+export async function deleteOffer(
   id: string,
   actor?: { uid: string; email: string; summary: string }
-) => deleteEntityDoc('offers', id, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return deleteEntityDoc('offers', id, actor);
+}
 
-export const saveHomepageSection = (
+export async function saveHomepageSection(
   section: HomepageSection,
   actor?: { uid: string; email: string; action: string; summary: string }
-) => saveEntityDoc('homepageSections', section.id, section, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return saveEntityDoc('homepageSections', section.id, section, actor);
+}
 
-export const deleteHomepageSection = (
+export async function deleteHomepageSection(
   id: string,
   actor?: { uid: string; email: string; summary: string }
-) => deleteEntityDoc('homepageSections', id, actor);
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return deleteEntityDoc('homepageSections', id, actor);
+}
 
 export async function reorderHomepageSections(
   sections: HomepageSection[],
   actor?: { uid: string; email: string }
 ): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
   const batch = writeBatch(db);
   for (let i = 0; i < sections.length; i++) {
     const s = sections[i];
@@ -466,16 +530,21 @@ export const saveFooterSettings = (
     actor ? { ...actor, action: 'update', summary: 'Updated footer settings.' } : undefined
   );
 
-export const saveWebsiteSettings = (
+export async function saveWebsiteSettings(
   settings: WebsiteSettings,
   actor?: { uid: string; email: string }
-) =>
-  saveSingletonDoc(
+): Promise<void> {
+  await autoSyncCatalogIfNeeded(actor);
+  return saveSingletonDoc(
     'websiteSettings',
     'main',
-    settings as unknown as Record<string, unknown>,
+    { ...settings, catalogInitialized: settings.catalogInitialized ?? true } as unknown as Record<
+      string,
+      unknown
+    >,
     actor ? { ...actor, action: 'update', summary: 'Updated global website settings.' } : undefined
   );
+}
 
 export const saveSeoSettings = (
   seo: SeoSettings,
@@ -500,57 +569,133 @@ export async function uploadMediaFile(params: {
   if (file.size <= 0 || file.size > maxBytes) {
     throw new Error('File must be between 1 byte and 10 MB.');
   }
-  const allowedMimeTypes = new Set([
-    'image/jpeg',
-    'image/jpg',
-    'image/png',
-    'image/webp',
-    'image/gif',
-    'image/avif',
-    'video/mp4',
-    'video/webm',
-    'video/quicktime',
-  ]);
-  if (!allowedMimeTypes.has(file.type)) {
-    throw new Error('Unsupported media format. Allowed: JPG, PNG, WebP, GIF, AVIF, MP4, WebM, MOV.');
+  const detectedMime = inferMimeTypeFromFile(file);
+  if (!ALLOWED_MEDIA_MIME_TYPES.has(detectedMime)) {
+    throw new Error(
+      'Unsupported media format. Allowed: JPG, PNG, WebP, GIF, AVIF, MP4, WebM, MOV.'
+    );
   }
 
-  const id = `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const safeFileName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const storagePath = `cms-media/${mediaType}/${id}_${safeFileName}`;
-  const storageRef = ref(storage, storagePath);
+  onProgress?.(10);
+  const optimized = await optimizeImageFile(file);
+  onProgress?.(30);
 
-  const url = await new Promise<string>((resolve, reject) => {
-    const task = uploadBytesResumable(storageRef, file, { contentType: file.type });
-    task.on(
-      'state_changed',
-      (snapshot) => {
-        if (onProgress && snapshot.totalBytes > 0) {
-          onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100));
-        }
-      },
-      (err) => reject(err),
-      async () => {
-        try {
-          const downloadUrl = await getDownloadURL(task.snapshot.ref);
-          resolve(downloadUrl);
-        } catch (err) {
-          reject(err);
+  const id = `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const safeFileName = optimized.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const candidateStoragePath = `cms-media/${mediaType}/${id}_${safeFileName}`;
+
+  let resolvedUrl = '';
+  let resolvedStoragePath = '';
+
+  // 1. Prefer server-side Owner-authenticated Firebase Storage upload (avoids browser CORS issues)
+  try {
+    const idToken = await auth.currentUser?.getIdToken();
+    if (idToken) {
+      const formData = new FormData();
+      const uploadFile = new File([optimized.blob], safeFileName, {
+        type: optimized.contentType,
+      });
+      formData.append('file', uploadFile);
+      formData.append('storagePath', candidateStoragePath);
+
+      const res = await fetch('/api/admin/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: formData,
+      });
+
+      if (res.ok) {
+        const result = (await res.json()) as {
+          uploaded?: boolean;
+          url?: string;
+          storagePath?: string;
+        };
+        if (result.uploaded && result.url) {
+          resolvedUrl = result.url;
+          resolvedStoragePath = result.storagePath || candidateStoragePath;
+          onProgress?.(75);
         }
       }
-    );
-  });
+    }
+  } catch (err) {
+    console.warn('Server upload attempt fell back:', err);
+  }
+
+  // 2. Reliable Firestore publicMedia persistence for images (/api/media/[id])
+  if (!resolvedUrl && optimized.base64 && optimized.base64.length <= 900000) {
+    try {
+      await setDoc(doc(db, 'publicMedia', id), {
+        id,
+        contentType: optimized.contentType,
+        dataBase64: optimized.base64,
+        sizeBytes: optimized.sizeBytes,
+        updatedAt: serverTimestamp(),
+      });
+      resolvedUrl = `/api/media/${id}`;
+      resolvedStoragePath = '';
+      onProgress?.(80);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `publicMedia/${id}`);
+    }
+  }
+
+  // 3. Direct Firebase Storage client fallback only for large video files or oversized assets
+  if (!resolvedUrl) {
+    const storageRef = ref(storage, candidateStoragePath);
+    resolvedUrl = await new Promise<string>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        try {
+          task.cancel();
+        } catch {
+          // ignore
+        }
+        reject(new Error('Storage upload timed out. Please use an image under 8 MB or paste an image URL.'));
+      }, 10000);
+
+      const task = uploadBytesResumable(storageRef, optimized.blob, {
+        contentType: optimized.contentType,
+      });
+      task.on(
+        'state_changed',
+        (snapshot) => {
+          if (onProgress && snapshot.totalBytes > 0) {
+            onProgress(
+              Math.min(85, 30 + Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 55))
+            );
+          }
+        },
+        (err) => {
+          clearTimeout(timeout);
+          reject(err);
+        },
+        async () => {
+          clearTimeout(timeout);
+          try {
+            const downloadUrl = await getDownloadURL(task.snapshot.ref);
+            resolve(downloadUrl);
+          } catch (err) {
+            reject(err);
+          }
+        }
+      );
+    });
+    resolvedStoragePath = candidateStoragePath;
+  }
 
   const item: MediaItem = {
     id,
     name: file.name,
     altText: altText?.trim() || file.name.replace(/\.[^.]+$/, ''),
-    url,
-    storagePath,
+    url: resolvedUrl,
+    storagePath: resolvedStoragePath,
     mediaType,
-    contentType: file.type,
-    sizeBytes: file.size,
+    contentType: optimized.contentType,
+    sizeBytes: optimized.sizeBytes,
   };
+
+  onProgress?.(90);
 
   await saveEntityDoc(
     'mediaLibrary',
@@ -561,6 +706,7 @@ export async function uploadMediaFile(params: {
       : undefined
   );
 
+  onProgress?.(100);
   return item;
 }
 
@@ -571,12 +717,16 @@ export async function registerMediaUrl(params: {
   altText?: string;
   actor?: { uid: string; email: string };
 }): Promise<MediaItem> {
+  const normalizedUrl = normalizeExternalImageUrl(params.url);
+  if (!normalizedUrl || normalizedUrl.length < 4 || normalizedUrl.length > 8000) {
+    throw new Error('Please provide a valid image URL.');
+  }
   const id = `media_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const item: MediaItem = {
     id,
-    name: params.name.trim(),
-    altText: params.altText?.trim() || params.name.trim(),
-    url: params.url.trim(),
+    name: params.name.trim() || 'External Image',
+    altText: params.altText?.trim() || params.name.trim() || 'HI OPPA product media',
+    url: normalizedUrl,
     mediaType: params.mediaType,
   };
   await saveEntityDoc(
@@ -662,6 +812,17 @@ export async function deleteMediaItem(
       await deleteObject(ref(storage, item.storagePath));
     } catch (err) {
       console.warn('Storage delete skipped or already removed:', err);
+    }
+  }
+
+  if (item.url?.startsWith('/api/media/')) {
+    const publicMediaId = item.url.slice('/api/media/'.length).split('?')[0];
+    if (/^[a-zA-Z0-9_-]{1,128}$/.test(publicMediaId)) {
+      try {
+        await deleteDoc(doc(db, 'publicMedia', publicMediaId));
+      } catch (err) {
+        console.warn('Public media doc delete skipped:', err);
+      }
     }
   }
 
@@ -850,6 +1011,7 @@ export async function ensureStorefrontSynced(actor: {
   const webRef = doc(db, 'websiteSettings', 'main');
   const webSnap = await getDoc(webRef);
   if (webSnap.exists() && webSnap.data()?.catalogInitialized === true) {
+    catalogInitializedCache = true;
     return false;
   }
 
@@ -1053,6 +1215,7 @@ export async function ensureStorefrontSynced(actor: {
     summary: 'Initialized built-in storefront items in Firestore before inline CMS update.',
   });
 
+  catalogInitializedCache = true;
   return true;
 }
 

@@ -31,6 +31,7 @@ import { formatLkr } from '@/lib/catalog';
 import { Product } from '@/lib/types';
 import { useCms } from './CmsContext';
 import { ProductCard } from './ProductCard';
+import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
 
 export function ProductDetailClient({
@@ -233,12 +234,13 @@ export function ProductDetailClient({
 
               <div className="w-full aspect-square max-h-[460px] flex items-center justify-center overflow-hidden">
                 {images.length > 0 ? (
-                  <img
+                  <StoreImage
                     src={images[activeImageIndex] || images[0]}
                     alt={
                       product.galleryMeta?.[activeImageIndex]?.altText ||
                       product.name
                     }
+                    priority
                     className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
                   />
                 ) : (
@@ -271,7 +273,7 @@ export function ProductDetailClient({
                         : 'border-[#e2e8e2] opacity-75 hover:opacity-100'
                     }`}
                   >
-                    <img
+                    <StoreImage
                       src={src}
                       alt={product.galleryMeta?.[idx]?.altText || `${product.name} view ${idx + 1}`}
                       className="w-full h-full object-contain"
@@ -564,7 +566,7 @@ export function ProductDetailClient({
                   <div className="flex items-center gap-3 p-3 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2] w-full sm:w-auto flex-1">
                     <div className="w-16 h-16 bg-white rounded-lg p-1 flex items-center justify-center shrink-0">
                       {product.image ? (
-                        <img
+                        <StoreImage
                           src={product.image}
                           alt={product.name}
                           className="w-full h-full object-contain"
@@ -596,7 +598,7 @@ export function ProductDetailClient({
                   >
                     <div className="w-16 h-16 bg-white rounded-lg p-1 flex items-center justify-center shrink-0">
                       {companionProduct.image ? (
-                        <img
+                        <StoreImage
                           src={companionProduct.image}
                           alt={companionProduct.name}
                           className="w-full h-full object-contain"
@@ -932,9 +934,10 @@ export function ProductDetailClient({
             <X className="w-5 h-5" />
           </button>
           <div className="bg-white rounded-2xl p-6 max-w-2xl w-full aspect-square flex items-center justify-center">
-            <img
+            <StoreImage
               src={images[activeImageIndex] || images[0]}
               alt={product.name}
+              priority
               className="max-h-full max-w-full object-contain"
             />
           </div>

@@ -10,12 +10,14 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { useAdminAuth } from '@/lib/admin-auth';
 import {
   registerMediaUrl,
   subscribeAdminCollection,
   uploadMediaFile,
 } from '@/lib/cms-service';
+import { normalizeExternalImageUrl } from '@/lib/image-utils';
 import { MediaItem } from '@/lib/types';
 
 interface MediaPickerModalProps {
@@ -194,7 +196,7 @@ export function MediaPickerModal({
                 type="text"
                 value={externalUrl}
                 onChange={(e) => setExternalUrl(e.target.value)}
-                placeholder="Or paste /assets/... or https://... URL"
+                placeholder="Paste Google, Facebook, or HTTPS image URL"
                 className="w-full bg-white border border-[#e6ebe6] rounded-lg pl-8 pr-3 py-2 text-xs focus:outline-none focus:border-[#1b5e20]"
               />
             </div>
@@ -206,6 +208,23 @@ export function MediaPickerModal({
               Use URL
             </button>
           </form>
+          {externalUrl.trim() && (
+            <div className="mt-2.5 flex items-center gap-3 p-2 rounded-lg bg-white border border-[#e6ebe6]">
+              <div className="w-10 h-10 rounded-md overflow-hidden border border-[#e6ebe6] bg-[#f5f7f5] shrink-0">
+                <StoreImage
+                  src={normalizeExternalImageUrl(externalUrl)}
+                  alt="External preview"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-bold text-[#171c18]">Live URL Preview</p>
+                <p className="text-[11px] text-[#717a6d] truncate">
+                  {normalizeExternalImageUrl(externalUrl)}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
@@ -242,7 +261,7 @@ export function MediaPickerModal({
                           <span className="text-[10px] font-bold uppercase">MP4 Video</span>
                         </div>
                       ) : (
-                        <img
+                        <StoreImage
                           src={item.url}
                           alt={item.altText || item.name}
                           className="max-h-full max-w-full object-contain group-hover:scale-105 transition-transform"

@@ -15,6 +15,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { useAdminAuth } from '@/lib/admin-auth';
@@ -25,6 +26,7 @@ import {
   updateMediaMeta,
   uploadMediaFile,
 } from '@/lib/cms-service';
+import { normalizeExternalImageUrl } from '@/lib/image-utils';
 import { MediaItem } from '@/lib/types';
 
 const MEDIA_TYPES: MediaItem['mediaType'][] = [
@@ -99,7 +101,7 @@ function MediaLibraryContent() {
         });
         uploadedCount++;
       }
-      setNotice(`Uploaded ${uploadedCount} media asset${uploadedCount === 1 ? '' : 's'} to Firebase Storage.`);
+      setNotice(`Uploaded ${uploadedCount} media asset${uploadedCount === 1 ? '' : 's'} ready for storefront.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to upload file.');
     } finally {
@@ -110,14 +112,15 @@ function MediaLibraryContent() {
 
   const handleRegisterUrl = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!extUrl.trim() || !extName.trim() || !actor) return;
+    if (!extUrl.trim() || !actor) return;
+    const resolvedName = extName.trim() || 'External Media Asset';
     setError(null);
     try {
       await registerMediaUrl({
-        name: extName.trim(),
+        name: resolvedName,
         url: extUrl.trim(),
         mediaType: extType,
-        altText: extAlt.trim() || extName.trim(),
+        altText: extAlt.trim() || resolvedName,
         actor,
       });
       setExtUrl('');
@@ -237,10 +240,10 @@ function MediaLibraryContent() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-extrabold text-[#171c18]">
-                  Upload Images or Video to Firebase Storage
+                  Upload Images or Video to Media Library
                 </h2>
                 <p className="text-xs text-[#4a554a]">
-                  Drag &amp; drop files here or click Upload. Max size 10 MB per file.
+                  Drag &amp; drop files here or click Upload. Images are optimized automatically (max 10 MB).
                 </p>
               </div>
               <select
@@ -259,7 +262,7 @@ function MediaLibraryContent() {
             {uploading ? (
               <div className="space-y-2 py-2">
                 <div className="flex justify-between text-xs font-bold text-[#1b5e20]">
-                  <span>Uploading to Cloud Storage...</span>
+                  <span>Optimizing &amp; uploading asset...</span>
                   <span>{progress}%</span>
                 </div>
                 <div className="w-full h-2 rounded-full bg-[#e6ebe6] overflow-hidden">
@@ -295,10 +298,9 @@ function MediaLibraryContent() {
             <div className="grid grid-cols-2 gap-2">
               <input
                 type="text"
-                required
                 value={extName}
                 onChange={(e) => setExtName(e.target.value)}
-                placeholder="Asset name *"
+                placeholder="Asset label (optional)"
                 className="bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 text-xs"
               />
               <select
@@ -318,9 +320,23 @@ function MediaLibraryContent() {
               required
               value={extUrl}
               onChange={(e) => setExtUrl(e.target.value)}
-              placeholder="/assets/... or https://..."
+              placeholder="Paste Google, Facebook, or https:// image URL"
               className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 text-xs font-mono"
             />
+            {extUrl.trim() && extType !== 'video' && (
+              <div className="flex items-center gap-2.5 p-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]">
+                <div className="w-10 h-10 rounded bg-white border border-[#e6ebe6] flex items-center justify-center overflow-hidden shrink-0">
+                  <StoreImage
+                    src={extUrl}
+                    alt={extName || 'External asset preview'}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+                <div className="min-w-0 flex-1 text-[10px] text-[#4a554a] truncate font-mono">
+                  {normalizeExternalImageUrl(extUrl)}
+                </div>
+              </div>
+            )}
             <div className="flex gap-2">
               <input
                 type="text"
@@ -369,7 +385,7 @@ function MediaLibraryContent() {
                         </span>
                       </div>
                     ) : (
-                      <img
+                      <StoreImage
                         src={item.url}
                         alt={item.altText || item.name}
                         className="max-h-full max-w-full object-contain p-2"

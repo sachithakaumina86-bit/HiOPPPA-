@@ -10,6 +10,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
@@ -134,7 +135,7 @@ function FooterManagementContent() {
               <div className="flex items-center gap-4">
                 <div className="w-28 h-16 rounded-lg bg-[#0d1f0e] border border-[#e6ebe6] flex items-center justify-center p-2 shrink-0">
                   {form.footerLogoUrl ? (
-                    <img
+                    <StoreImage
                       src={form.footerLogoUrl}
                       alt="HI OPPA Footer Logo"
                       className="max-h-full max-w-full object-contain"
@@ -161,7 +162,7 @@ function FooterManagementContent() {
               <div className="flex items-center gap-4">
                 <div className="w-28 h-16 rounded-lg bg-[#0d1f0e] border border-[#e6ebe6] flex items-center justify-center p-2 shrink-0">
                   {form.hetlLogoUrl ? (
-                    <img
+                    <StoreImage
                       src={form.hetlLogoUrl}
                       alt="HETL Corporate Logo"
                       className="max-h-full max-w-full object-contain"

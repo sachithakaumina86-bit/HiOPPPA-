@@ -11,6 +11,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { StoreImage } from '@/components/StoreImage';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
@@ -185,7 +186,7 @@ function WebsiteSettingsContent() {
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-12 h-12 rounded-lg bg-white border border-[#e6ebe6] flex items-center justify-center p-1 shrink-0">
                     {slot.val ? (
-                      <img
+                      <StoreImage
                         src={slot.val}
                         alt={slot.label}
                         className="max-h-full max-w-full object-contain"

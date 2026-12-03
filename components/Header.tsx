@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
 import { useCms } from './CmsContext';
+import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
 
 export function Header() {
@@ -128,9 +129,10 @@ export function Header() {
                 <Menu className="w-5 h-5" />
               </button>
               <Link href="/" className="flex items-center gap-3 shrink-0 group">
-                <img
+                <StoreImage
                   src={websiteSettings.logoUrl}
                   alt={`${websiteSettings.websiteName} Official Logo`}
+                  priority
                   className="h-10 md:h-12 w-auto object-contain transition-transform group-hover:scale-105"
                 />
                 <div className="hidden xl:flex flex-col border-l border-[#e2e8e2] pl-3">
@@ -184,7 +186,7 @@ export function Header() {
                         >
                           <div className="w-11 h-11 rounded-lg bg-[#f5f7f5] p-1 flex items-center justify-center shrink-0">
                             {item.image ? (
-                              <img
+                              <StoreImage
                                 src={item.image}
                                 alt={item.name}
                                 className="max-h-full max-w-full object-contain"
@@ -356,7 +358,7 @@ export function Header() {
           <aside className="fixed top-0 left-0 bottom-0 w-80 max-w-[85vw] bg-white shadow-2xl flex flex-col z-10 overflow-y-auto">
             <div className="p-4 border-b border-[#e2e8e2] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <img
+                <StoreImage
                   src={websiteSettings.logoUrl}
                   alt={websiteSettings.websiteName}
                   className="h-9 w-auto object-contain"

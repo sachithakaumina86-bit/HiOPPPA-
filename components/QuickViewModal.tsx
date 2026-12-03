@@ -16,6 +16,7 @@ import {
 import { formatLkr } from '@/lib/catalog';
 import { Product } from '@/lib/types';
 import { useCms } from './CmsContext';
+import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
 
 export function QuickViewModal() {
@@ -91,9 +92,10 @@ function QuickViewModalContent({
           )}
           <div className="w-full aspect-square flex items-center justify-center">
             {quickViewProduct.image ? (
-              <img
+              <StoreImage
                 src={quickViewProduct.image}
                 alt={quickViewProduct.name}
+                priority
                 className="max-h-full max-w-full object-contain"
               />
             ) : (
