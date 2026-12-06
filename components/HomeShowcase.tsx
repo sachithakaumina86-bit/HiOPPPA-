@@ -20,16 +20,13 @@ import {
   PackageCheck,
   PlaneLanding,
   ShieldCheck,
-  ShoppingBag,
   Sparkles,
   Sprout,
-  Star,
   Thermometer,
   Truck,
   UtensilsCrossed,
   Zap,
 } from 'lucide-react';
-import { formatLkr } from '@/lib/catalog';
 import { HERO_DEFAULT_VIDEO_URL } from '@/lib/cms-defaults';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { HomepageSection } from '@/lib/types';
@@ -57,7 +54,7 @@ export function HomeShowcase() {
     getCategoryBySlug,
     getBrandBySlug,
   } = useCms();
-  const { addToCart, showToast } = useStore();
+  const { showToast } = useStore();
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterBusy, setNewsletterBusy] = useState(false);
@@ -618,89 +615,17 @@ export function HomeShowcase() {
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {picked.map((prod, idx) => {
-                  const isBundleCard = prod.id === 'hotdak-carbo-creamy-stir-fry' && idx === 2;
-                  const targetVariant = isBundleCard
-                    ? prod.variants?.[1] || prod.variants?.[0]
-                    : prod.variants?.[0];
-                  const displayPrice = targetVariant?.priceLkr ?? prod.priceLkr;
-                  const displayOriginal = targetVariant?.originalPriceLkr ?? prod.originalPriceLkr;
-                  const outOfStock = prod.availabilityStatus === 'out_of_stock';
-
-                  return (
-                    <motion.div
-                      key={prod.id}
-                      initial={{ opacity: 0, y: 16 }}
-                      whileInView={{ opacity: 1, y: 0 }}
-                      viewport={SECTION_REVEAL_VIEWPORT}
-                      transition={{ duration: 0.35, delay: Math.min(idx * 0.08, 0.24) }}
-                      className="bg-white rounded-2xl p-6 border border-[#e2e8e2] shadow-xs hover:shadow-md hover:border-[#1b5e20] transition-all flex flex-col justify-between group"
-                    >
-                      <div>
-                        <div className="flex items-center justify-between mb-4">
-                          <span className="bg-[#e8f5e9] text-[#1b5e20] font-bold text-xs px-2.5 py-1 rounded uppercase">
-                            {prod.badge || `#${idx + 1} Best Seller`}
-                          </span>
-                          <span className="text-xs font-bold text-[#388e3c] flex items-center gap-1">
-                            <Star className="w-4 h-4 fill-[#388e3c]" />
-                            <span>
-                              {prod.rating.toFixed(1)} ({prod.reviewCount})
-                            </span>
-                          </span>
-                        </div>
-                        <Link
-                          href={`/product/${prod.slug}`}
-                          className="w-full aspect-[4/3] bg-[#f5f7f5] rounded-xl p-4 flex items-center justify-center mb-4"
-                        >
-                          {prod.image ? (
-                            <StoreImage
-                              src={prod.image}
-                              alt={prod.name}
-                              className="max-h-52 w-auto object-contain group-hover:scale-105 transition-transform"
-                            />
-                          ) : (
-                            <Sparkles className="w-10 h-10 text-[#1b5e20]" />
-                          )}
-                        </Link>
-                        <span className="text-xs font-bold text-[#388e3c] uppercase">
-                          {prod.brand}
-                        </span>
-                        <Link href={`/product/${prod.slug}`}>
-                          <h3 className="text-base font-extrabold text-[#171c18] hover:text-[#1b5e20] mt-1">
-                            {isBundleCard && targetVariant
-                              ? `${prod.name} (${targetVariant.label})`
-                              : prod.name}
-                          </h3>
-                        </Link>
-                        <p className="text-xs text-[#4a554a] mt-2 leading-relaxed">
-                          {prod.shortDescription}
-                        </p>
-                      </div>
-
-                      <div className="mt-6 pt-4 border-t border-[#e2e8e2] flex items-center justify-between gap-2">
-                        <div className="tabular-nums">
-                          <span className="text-lg font-extrabold text-[#1b5e20]">
-                            {formatLkr(displayPrice)}
-                          </span>
-                          {displayOriginal && displayOriginal > displayPrice && (
-                            <span className="text-xs text-[#717a6d] line-through ml-2">
-                              {formatLkr(displayOriginal)}
-                            </span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={outOfStock}
-                          onClick={() => addToCart(prod.id, targetVariant?.id, 1, true)}
-                          className="py-2.5 px-4 bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
-                        >
-                          <ShoppingBag className="w-4 h-4" />
-                          <span>{outOfStock ? 'Out of Stock' : 'Add To Cart'}</span>
-                        </button>
-                      </div>
-                    </motion.div>
-                  );
-                })}
+                {picked.map((prod, idx) => (
+                  <motion.div
+                    key={prod.id}
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={SECTION_REVEAL_VIEWPORT}
+                    transition={{ duration: 0.35, delay: Math.min(idx * 0.08, 0.24) }}
+                  >
+                    <ProductCard product={prod} variant="featured" />
+                  </motion.div>
+                ))}
               </div>
             </div>
           </motion.section>

@@ -156,12 +156,20 @@ export function applyActiveOffersToProduct(product: Product, activeOffers: CmsOf
     return product;
   }
 
+  const syncedVariants =
+    product.variants && product.variants.length > 0
+      ? product.variants.map((v, idx) =>
+          idx === 0 ? { ...v, priceLkr: bestPrice, originalPriceLkr: basePrice } : v
+        )
+      : product.variants;
+
   return {
     ...product,
     priceLkr: bestPrice,
     originalPriceLkr: basePrice,
     badge: bestOffer.badgeText || product.badge,
     isSpecialOffer: true,
+    variants: syncedVariants,
   };
 }
 

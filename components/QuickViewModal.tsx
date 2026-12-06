@@ -169,8 +169,9 @@ function QuickViewModalContent({
                   Select Pack / Size:
                 </span>
                 <div className="flex flex-wrap gap-2">
-                  {variants.map((v) => {
+                  {variants.map((v, idx) => {
                     const selected = v.id === activeVariant?.id;
+                    const variantPrice = idx === 0 ? quickViewProduct.priceLkr : v.priceLkr;
                     return (
                       <button
                         key={v.id}
@@ -184,7 +185,7 @@ function QuickViewModalContent({
                       >
                         <div>{v.label}</div>
                         <div className="text-[11px] font-semibold tabular-nums">
-                          {formatLkr(v.priceLkr)}
+                          {formatLkr(variantPrice)}
                         </div>
                       </button>
                     );

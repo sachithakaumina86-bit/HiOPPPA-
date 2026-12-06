@@ -24,6 +24,7 @@ import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { formatLkr } from '@/lib/catalog';
 import {
+  applyActiveOffersToProduct,
   deleteProduct,
   saveProduct,
   subscribeAdminCollection,
@@ -115,6 +116,7 @@ function ProductsManagementContent() {
     categories: cmsCategories,
     brands: cmsBrands,
     collections: cmsCollections,
+    activeOffers,
   } = useCms();
   const [fsProducts, setFsProducts] = useState<Product[]>([]);
   const [fsCategories, setFsCategories] = useState<CategoryMeta[]>([]);
@@ -220,6 +222,30 @@ function ProductsManagementContent() {
     });
   };
 
+  const syncGalleryDraft = (
+    draft: Product,
+    nextMeta: GalleryImageMeta[],
+    preferredMainUrl?: string
+  ): Product => {
+    const normalizedMeta = nextMeta.map((item, idx) => ({
+      ...item,
+      isMain: preferredMainUrl
+        ? item.url === preferredMainUrl
+        : item.isMain ?? idx === 0,
+    }));
+    const mainEntry = normalizedMeta.find((m) => m.isMain) || normalizedMeta[0];
+    const ensuredMeta = normalizedMeta.map((item, idx) => ({
+      ...item,
+      isMain: mainEntry ? item.url === mainEntry.url && (item.isMain || idx === normalizedMeta.indexOf(mainEntry)) : idx === 0,
+    }));
+    return {
+      ...draft,
+      image: mainEntry?.url || '',
+      gallery: ensuredMeta.map((m) => m.url).filter(Boolean),
+      galleryMeta: ensuredMeta,
+    };
+  };
+
   const handleAddQuickImageUrl = () => {
     if (!editing) return;
     const normalized = normalizeExternalImageUrl(quickImageUrl.trim());
@@ -233,12 +259,7 @@ function ProductsManagementContent() {
         isMain: currentMeta.length === 0,
       },
     ];
-    setEditing({
-      ...editing,
-      image: editing.image || normalized,
-      gallery: nextMeta.map((m) => m.url),
-      galleryMeta: nextMeta,
-    });
+    setEditing(syncGalleryDraft(editing, nextMeta));
     setQuickImageUrl('');
   };
 
@@ -314,10 +335,16 @@ function ProductsManagementContent() {
       const resolvedId = isNewRecord ? toSafeId(resolvedSlug || editing.id) : editing.id;
 
       const meta = editing.galleryMeta || [];
-      const mainImg = meta.find((m) => m.isMain)?.url || meta[0]?.url || editing.image || '';
+      const mainImg = meta.find((m) => m.isMain)?.url || meta[0]?.url || '';
       const galleryUrls = meta.map((m) => m.url).filter(Boolean);
 
       const finalStatus = targetStatus || editing.status || 'draft';
+      const finalPrice = Math.max(0, Number(editing.priceLkr) || 0);
+      const finalOriginalPrice =
+        editing.originalPriceLkr && Number(editing.originalPriceLkr) > 0
+          ? Number(editing.originalPriceLkr)
+          : undefined;
+      const finalStock = Math.max(0, Number(editing.stockQuantity) || 0);
 
       const payload: Product = {
         ...editing,
@@ -330,12 +357,9 @@ function ProductsManagementContent() {
         originTag: editing.originTag.trim() || 'Seoul Direct',
         lotCode: editing.lotCode.trim() || 'SEOUL-2026',
         packSummary: editing.packSummary.trim() || 'Standard',
-        priceLkr: Math.max(0, Number(editing.priceLkr) || 0),
-        originalPriceLkr:
-          editing.originalPriceLkr && Number(editing.originalPriceLkr) > 0
-            ? Number(editing.originalPriceLkr)
-            : undefined,
-        stockQuantity: Math.max(0, Number(editing.stockQuantity) || 0),
+        priceLkr: finalPrice,
+        originalPriceLkr: finalOriginalPrice,
+        stockQuantity: finalStock,
         rating: Math.min(5, Math.max(0, Number(editing.rating) || 4.9)),
         reviewCount: Math.max(0, Number(editing.reviewCount) || 0),
         image: mainImg,
@@ -343,13 +367,22 @@ function ProductsManagementContent() {
         galleryMeta: meta,
         variants:
           editing.variants && editing.variants.length > 0
-            ? editing.variants
+            ? editing.variants.map((v, idx) =>
+                idx === 0
+                  ? {
+                      ...v,
+                      priceLkr: finalPrice,
+                      originalPriceLkr: finalOriginalPrice,
+                    }
+                  : v
+              )
             : [
                 {
                   id: 'standard',
                   label: editing.packSummary || 'Standard',
-                  priceLkr: Math.max(0, Number(editing.priceLkr) || 0),
-                  stockQuantity: Math.max(10, Number(editing.stockQuantity) || 10),
+                  priceLkr: finalPrice,
+                  originalPriceLkr: finalOriginalPrice,
+                  stockQuantity: finalStock || 10,
                 },
               ],
         status: finalStatus,
@@ -549,12 +582,27 @@ function ProductsManagementContent() {
                           <div className="text-[11px] text-[#388e3c]">{p.brand}</div>
                         </td>
                         <td className="py-3 px-3 tabular-nums">
-                          <div className="font-extrabold text-[#1b5e20]">{formatLkr(p.priceLkr)}</div>
-                          {p.originalPriceLkr && (
-                            <div className="text-[10px] text-[#717a6d] line-through">
-                              {formatLkr(p.originalPriceLkr)}
-                            </div>
-                          )}
+                          {(() => {
+                            const effective = applyActiveOffersToProduct(p, activeOffers);
+                            const hasOfferOverride = effective.priceLkr !== p.priceLkr;
+                            return (
+                              <>
+                                <div className="font-extrabold text-[#1b5e20]">
+                                  {formatLkr(p.priceLkr)}
+                                </div>
+                                {p.originalPriceLkr && (
+                                  <div className="text-[10px] text-[#717a6d] line-through">
+                                    {formatLkr(p.originalPriceLkr)}
+                                  </div>
+                                )}
+                                {hasOfferOverride && (
+                                  <div className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 inline-block mt-1">
+                                    Active Offer Live: {formatLkr(effective.priceLkr)}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </td>
                         <td className="py-3 px-3">
                           <span
@@ -791,7 +839,19 @@ function ProductsManagementContent() {
                     type="number"
                     min={0}
                     value={editing.priceLkr}
-                    onChange={(e) => setEditing({ ...editing, priceLkr: Number(e.target.value) })}
+                    onChange={(e) => {
+                      const nextPrice = Number(e.target.value);
+                      setEditing({
+                        ...editing,
+                        priceLkr: nextPrice,
+                        variants:
+                          editing.variants && editing.variants.length > 0
+                            ? editing.variants.map((v, idx) =>
+                                idx === 0 ? { ...v, priceLkr: nextPrice } : v
+                              )
+                            : editing.variants,
+                      });
+                    }}
                     className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 font-bold tabular-nums focus:outline-none focus:border-[#1b5e20]"
                   />
                 </div>
@@ -803,12 +863,19 @@ function ProductsManagementContent() {
                     type="number"
                     min={0}
                     value={editing.originalPriceLkr || ''}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextOrig = e.target.value ? Number(e.target.value) : undefined;
                       setEditing({
                         ...editing,
-                        originalPriceLkr: e.target.value ? Number(e.target.value) : undefined,
-                      })
-                    }
+                        originalPriceLkr: nextOrig,
+                        variants:
+                          editing.variants && editing.variants.length > 0
+                            ? editing.variants.map((v, idx) =>
+                                idx === 0 ? { ...v, originalPriceLkr: nextOrig } : v
+                              )
+                            : editing.variants,
+                      });
+                    }}
                     placeholder="Optional compare price"
                     className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 tabular-nums focus:outline-none focus:border-[#1b5e20]"
                   />
@@ -991,7 +1058,7 @@ function ProductsManagementContent() {
                               ...item,
                               isMain: i === idx,
                             }));
-                            setEditing({ ...editing, galleryMeta: next });
+                            setEditing(syncGalleryDraft(editing, next, imgMeta.url));
                           }}
                           className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${
                             imgMeta.isMain || idx === 0
@@ -1008,7 +1075,7 @@ function ProductsManagementContent() {
                             const next = [...(editing.galleryMeta || [])];
                             const [moved] = next.splice(idx, 1);
                             next.splice(idx - 1, 0, moved);
-                            setEditing({ ...editing, galleryMeta: next });
+                            setEditing(syncGalleryDraft(editing, next));
                           }}
                           className="p-1 text-[#4a554a] disabled:opacity-30"
                         >
@@ -1021,7 +1088,7 @@ function ProductsManagementContent() {
                             const next = [...(editing.galleryMeta || [])];
                             const [moved] = next.splice(idx, 1);
                             next.splice(idx + 1, 0, moved);
-                            setEditing({ ...editing, galleryMeta: next });
+                            setEditing(syncGalleryDraft(editing, next));
                           }}
                           className="p-1 text-[#4a554a] disabled:opacity-30"
                         >
@@ -1030,8 +1097,14 @@ function ProductsManagementContent() {
                         <button
                           type="button"
                           onClick={() => {
-                            const next = (editing.galleryMeta || []).filter((_, i) => i !== idx);
-                            setEditing({ ...editing, galleryMeta: next });
+                            const filteredMeta = (editing.galleryMeta || []).filter(
+                              (_, i) => i !== idx
+                            );
+                            const ensuredMeta =
+                              filteredMeta.length > 0 && !filteredMeta.some((m) => m.isMain)
+                                ? filteredMeta.map((m, i) => ({ ...m, isMain: i === 0 }))
+                                : filteredMeta;
+                            setEditing(syncGalleryDraft(editing, ensuredMeta));
                           }}
                           className="p-1 text-[#ba1a1a]"
                         >
@@ -1088,11 +1161,16 @@ function ProductsManagementContent() {
                       />
                       <input
                         type="number"
-                        value={v.priceLkr}
+                        value={idx === 0 ? editing.priceLkr : v.priceLkr}
                         onChange={(e) => {
+                          const nextVal = Number(e.target.value);
                           const next = [...editing.variants];
-                          next[idx] = { ...v, priceLkr: Number(e.target.value) };
-                          setEditing({ ...editing, variants: next });
+                          next[idx] = { ...v, priceLkr: nextVal };
+                          setEditing({
+                            ...editing,
+                            priceLkr: idx === 0 ? nextVal : editing.priceLkr,
+                            variants: next,
+                          });
                         }}
                         placeholder="Price LKR"
                         className="sm:col-span-3 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5 tabular-nums"
@@ -1284,11 +1362,7 @@ function ProductsManagementContent() {
               isMain: prevMeta.length === 0,
             },
           ];
-          setEditing({
-            ...editing,
-            image: editing.image || url,
-            galleryMeta: nextMeta,
-          });
+          setEditing(syncGalleryDraft(editing, nextMeta));
         }}
       />
     </AdminShell>

@@ -397,8 +397,9 @@ export function ProductDetailClient({
                     Select Size / Pack:
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {variants.map((v) => {
+                    {variants.map((v, idx) => {
                       const active = v.id === activeVariant?.id;
+                      const variantPrice = idx === 0 ? product.priceLkr : v.priceLkr;
                       return (
                         <button
                           key={v.id}
@@ -427,7 +428,7 @@ export function ProductDetailClient({
                             ) : null}
                           </div>
                           <div className="text-xs font-semibold text-[#4a554a] tabular-nums">
-                            {formatLkr(v.priceLkr)}
+                            {formatLkr(variantPrice)}
                             {v.stockQuantity > 0 ? ` (${v.stockQuantity} in stock)` : ''}
                           </div>
                         </button>

@@ -32,6 +32,7 @@ import {
 } from '@/lib/cms-defaults';
 import { normalizeExternalImageUrl } from '@/lib/image-utils';
 import {
+  applyActiveOffersToProduct,
   deleteBrand,
   deleteCategory,
   deleteCollection,
@@ -122,6 +123,7 @@ export function OverviewContentManager({
     brands: liveBrands,
     collections: liveCollections,
     offers: liveOffers,
+    activeOffers,
     homepageSections: liveSections,
     websiteSettings,
     contactSettings,
@@ -838,6 +840,15 @@ export function OverviewContentManager({
                               </span>
                             )}
                           </div>
+                          {(() => {
+                            const effective = applyActiveOffersToProduct(p, activeOffers);
+                            if (effective.priceLkr === p.priceLkr) return null;
+                            return (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
+                                Active Offer Live: {formatLkr(effective.priceLkr)}
+                              </span>
+                            );
+                          })()}
                         </div>
 
                         <p className="text-xs text-[#4a554a] line-clamp-2 leading-relaxed">
@@ -1556,12 +1567,28 @@ export function OverviewContentManager({
                       {editModal.data.image && (
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            const removedUrl = editModal.data.image;
+                            const nextGallery = (editModal.data.gallery || []).filter(
+                              (url) => url && url !== removedUrl
+                            );
+                            const nextMeta = (editModal.data.galleryMeta || []).filter(
+                              (m) => m.url && m.url !== removedUrl
+                            );
+                            const nextMain = nextGallery[0] || nextMeta[0]?.url || '';
                             setEditModal({
                               kind: 'product',
-                              data: { ...editModal.data, image: '' },
-                            })
-                          }
+                              data: {
+                                ...editModal.data,
+                                image: nextMain,
+                                gallery: nextGallery,
+                                galleryMeta: nextMeta.map((m, idx) => ({
+                                  ...m,
+                                  isMain: idx === 0,
+                                })),
+                              },
+                            });
+                          }}
                           className="px-2.5 py-2 rounded-lg border border-[#e6ebe6] bg-white text-[#ba1a1a] font-bold"
                         >
                           Clear
