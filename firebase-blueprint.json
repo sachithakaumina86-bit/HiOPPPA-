@@ -288,9 +288,25 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
-        "whatsappNumber": { "type": "string" },
-        "whatsappDisplay": { "type": "string" },
-        "secondaryPhone": { "type": "string" },
+        "whatsappNumber": { "type": "string", "maxLength": 30 },
+        "whatsappDisplay": { "type": "string", "maxLength": 40 },
+        "primaryPhone": { "type": "string", "maxLength": 40 },
+        "secondaryPhone": { "type": "string", "maxLength": 40 },
+        "contactNumbers": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 110 },
+              "label": { "type": "string", "maxLength": 80 },
+              "number": { "type": "string", "maxLength": 40 },
+              "type": { "type": "string", "enum": ["phone", "whatsapp", "both"] },
+              "isPrimary": { "type": "boolean" }
+            },
+            "required": ["id", "label", "number", "type"]
+          }
+        },
         "email": { "type": "string" },
         "supportEmail": { "type": "string" },
         "privacyEmail": { "type": "string" },

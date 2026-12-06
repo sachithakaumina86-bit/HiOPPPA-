@@ -58,8 +58,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [wishlistIds, setWishlistIds] = useState<string[]>([]);
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>([]);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
-  const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
+  const [quickViewProductId, setQuickViewProductId] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const quickViewProduct = useMemo(
+    () => (quickViewProductId ? getProductById(quickViewProductId) ?? null : null),
+    [getProductById, quickViewProductId]
+  );
 
   const showToast = useCallback((title: string, type: 'success' | 'info' | 'error' = 'success') => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -213,11 +218,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const openQuickView = useCallback((product: Product) => {
-    setQuickViewProduct(product);
+    setQuickViewProductId(product.id);
   }, []);
 
   const closeQuickView = useCallback(() => {
-    setQuickViewProduct(null);
+    setQuickViewProductId(null);
   }, []);
 
   const trackProductView = useCallback((productId: string) => {

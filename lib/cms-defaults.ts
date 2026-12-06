@@ -29,7 +29,7 @@ export const OWNER_FIREBASE_UID = 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3';
 export const OWNER_EMAIL = 'hioppa.lk@gmail.com';
 export const DEFAULT_DIRECTOR_EMAIL = 'director@hioppa.lk';
 
-export const HERO_DEFAULT_VIDEO_URL = 'https://files.catbox.moe/alea6q.mp4';
+export const HERO_DEFAULT_VIDEO_URL = '/assets/hero-korean-campaign.mp4';
 
 export const DEFAULT_PRODUCTS: Product[] = PRODUCTS.map((p, index) => ({
   ...p,
@@ -398,7 +398,7 @@ export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSection[] = [
     sectionKey: 'trust-benefits',
     title: 'Brand Trust & Trade Benefits',
     subtitle: 'Hanguk Eco Trade Guarantee',
-    description: 'Verified Korean import logistics and local Colombo support.',
+    description: 'Verified Korean import logistics and Matara Headquarters support.',
     enabled: true,
     order: 10,
     status: 'published',
@@ -424,8 +424,8 @@ export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSection[] = [
         },
         {
           id: 'support',
-          title: 'Colombo Support',
-          description: `Local care team on WhatsApp (${COMPANY_INFO.whatsappDisplay}) & ${COMPANY_INFO.email}.`,
+          title: 'Matara Headquarters',
+          description: `Direct care & dispatch team at Matara Headquarters on ${COMPANY_INFO.whatsappDisplay} & ${COMPANY_INFO.email}.`,
           iconKey: 'headphones',
         },
       ],
@@ -507,13 +507,23 @@ export const DEFAULT_CONTACT_SETTINGS: ContactSettings = {
   id: 'main',
   whatsappNumber: COMPANY_INFO.whatsappNumber,
   whatsappDisplay: COMPANY_INFO.whatsappDisplay,
-  secondaryPhone: '+94 77 084 7071',
+  primaryPhone: COMPANY_INFO.whatsappDisplay,
+  secondaryPhone: '',
+  contactNumbers: [
+    {
+      id: 'owner-primary',
+      label: 'Owner Hotline & WhatsApp',
+      number: COMPANY_INFO.whatsappDisplay,
+      type: 'both',
+      isPrimary: true,
+    },
+  ],
   email: COMPANY_INFO.email,
   supportEmail: COMPANY_INFO.supportEmail,
   privacyEmail: COMPANY_INFO.privacyEmail,
-  officeAddress: 'Colombo Trade & Fulfillment Desk',
-  city: 'Colombo',
-  province: 'Western Province',
+  officeAddress: 'Matara Headquarters — Trade & Fulfillment Center',
+  city: 'Matara',
+  province: 'Southern Province',
   country: 'Sri Lanka',
   businessHours: COMPANY_INFO.hours,
   whatsappButtonLabel: 'Send Order via WhatsApp',
@@ -570,7 +580,7 @@ export const DEFAULT_POLICIES: WebsitePolicy[] = [
     title: 'Returns & Refund Policy',
     summary: '7-day unopened inspection & authenticity assurance.',
     content:
-      '- Unopened, factory-sealed items may be inspected or returned within 7 days of delivery.\n- If any parcel arrives damaged in transit, please contact our Colombo desk on WhatsApp (+94 77 084 7071) within 48 hours with photos for prompt resolution.',
+      '- Unopened, factory-sealed items may be inspected or returned within 7 days of delivery.\n- If any parcel arrives damaged in transit, please contact our Matara Headquarters support desk on WhatsApp (+94 77 084 7071) within 48 hours with photos for prompt resolution.',
     displayOrder: 3,
     status: 'published',
   },
@@ -669,9 +679,9 @@ export const DEFAULT_SEO_SETTINGS: SeoSettings = {
         'Direct Korean-to-Sri Lankan trade standards, authenticity verification, shipping, and refund policies.',
     },
     contact: {
-      title: 'Contact HI OPPA Colombo Concierge',
+      title: 'Contact HI OPPA Matara Headquarters',
       description:
-        'Reach HI OPPA on WhatsApp (+94 77 084 7071) or hioppa.lk@gmail.com for product inquiries and wholesale support.',
+        'Reach HI OPPA Matara Headquarters on WhatsApp (+94 77 084 7071) or hioppa.lk@gmail.com for product inquiries and wholesale support.',
     },
   },
 };

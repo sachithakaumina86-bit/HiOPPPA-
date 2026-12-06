@@ -300,11 +300,21 @@ export interface BankAccountInfo {
   branch: string;
 }
 
+export interface ContactNumberEntry {
+  id: string;
+  label: string;
+  number: string;
+  type: 'phone' | 'whatsapp' | 'both';
+  isPrimary?: boolean;
+}
+
 export interface ContactSettings {
   id: string;
   whatsappNumber: string;
   whatsappDisplay: string;
+  primaryPhone?: string;
   secondaryPhone?: string;
+  contactNumbers?: ContactNumberEntry[];
   email: string;
   supportEmail: string;
   privacyEmail: string;

@@ -16,8 +16,10 @@ import {
   Headphones,
   Leaf,
   Mail,
+  MessageCircle,
   Microscope,
   PackageCheck,
+  Phone,
   PlaneLanding,
   ShieldCheck,
   Sparkles,
@@ -27,7 +29,9 @@ import {
   UtensilsCrossed,
   Zap,
 } from 'lucide-react';
+import { formatLkr } from '@/lib/catalog';
 import { HERO_DEFAULT_VIDEO_URL } from '@/lib/cms-defaults';
+import { resolveHeroVideoUrl, toTelHref, toWhatsAppHref } from '@/lib/cms-service';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { HomepageSection } from '@/lib/types';
 import { useCms } from './CmsContext';
@@ -47,10 +51,12 @@ export function HomeShowcase() {
     brands,
     activeOffers,
     contactSettings,
+    resolvedContactNumbers,
     websiteSettings,
     footerSettings,
     previewMode,
     getProductById,
+    getProductBySlug,
     getCategoryBySlug,
     getBrandBySlug,
   } = useCms();
@@ -59,17 +65,33 @@ export function HomeShowcase() {
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterBusy, setNewsletterBusy] = useState(false);
   const [countdown, setCountdown] = useState({ hours: 18, mins: 45, secs: 22 });
-  const [isHeroVideoReady, setIsHeroVideoReady] = useState(false);
+  const [failedVideoUrls, setFailedVideoUrls] = useState<Record<string, boolean>>({});
   const heroVideoRef = useRef<HTMLVideoElement | null>(null);
 
-  useEffect(() => {
-    const videoEl = heroVideoRef.current;
-    if (!videoEl) return;
-    videoEl.playbackRate = 0.9;
-    if (videoEl.readyState >= 4) {
-      setIsHeroVideoReady(true);
+  const ensureHeroVideoPlaying = (el: HTMLVideoElement | null) => {
+    if (!el) return;
+    el.muted = true;
+    el.defaultMuted = true;
+    el.playsInline = true;
+    el.playbackRate = 0.9;
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        // Ignore strict browser autoplay gesture restrictions cleanly
+      });
     }
-  }, []);
+  };
+
+  useEffect(() => {
+    ensureHeroVideoPlaying(heroVideoRef.current);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        ensureHeroVideoPlaying(heroVideoRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [activeSlideIndex]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -165,10 +187,18 @@ export function HomeShowcase() {
         const currentSlide = slides[safeIndex];
         const heroMediaType =
           currentSlide.mediaType || (section.config.heroImageUrl && !section.config.videoUrl ? 'image' : 'video');
+        const configuredVideoSrc = resolveHeroVideoUrl(
+          currentSlide.mediaUrl || section.config.videoUrl
+        );
         const heroVideoSrc =
-          currentSlide.mediaUrl || section.config.videoUrl || HERO_DEFAULT_VIDEO_URL;
+          failedVideoUrls[configuredVideoSrc] && configuredVideoSrc !== HERO_DEFAULT_VIDEO_URL
+            ? HERO_DEFAULT_VIDEO_URL
+            : configuredVideoSrc;
+        const heroVideoFailed = Boolean(failedVideoUrls[heroVideoSrc]);
         const heroImgSrc =
-          currentSlide.mediaUrl || section.config.heroImageUrl || '';
+          (currentSlide.mediaType === 'image' ? currentSlide.mediaUrl : '') ||
+          section.config.heroImageUrl ||
+          '';
 
         return (
           <React.Fragment key={section.id}>
@@ -204,32 +234,36 @@ export function HomeShowcase() {
 
             {/* Hero Campaign Banner */}
             <section className="relative w-full min-h-[520px] lg:min-h-[600px] flex items-center overflow-hidden bg-[#0a2910]">
-              {heroMediaType === 'image' && heroImgSrc ? (
+              {(heroMediaType === 'image' || heroVideoFailed) && heroImgSrc ? (
                 <StoreImage
                   src={heroImgSrc}
                   alt={currentSlide.headlineHighlight || section.title}
                   priority
                   className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none"
                 />
-              ) : (
+              ) : !heroVideoFailed ? (
                 <video
+                  key={heroVideoSrc}
                   ref={heroVideoRef}
                   autoPlay
                   muted
                   loop
                   playsInline
                   preload="auto"
+                  poster={heroImgSrc || undefined}
                   aria-hidden="true"
-                  onLoadedMetadata={(e) => {
-                    e.currentTarget.playbackRate = 0.9;
-                  }}
-                  onCanPlayThrough={() => setIsHeroVideoReady(true)}
-                  className={`absolute inset-0 w-full h-full object-cover z-0 pointer-events-none transform-gpu will-change-transform transition-opacity duration-1000 ${
-                    isHeroVideoReady ? 'opacity-100' : 'opacity-0'
-                  }`}
+                  onLoadedMetadata={(e) => ensureHeroVideoPlaying(e.currentTarget)}
+                  onLoadedData={(e) => ensureHeroVideoPlaying(e.currentTarget)}
+                  onCanPlay={(e) => ensureHeroVideoPlaying(e.currentTarget)}
+                  onError={() =>
+                    setFailedVideoUrls((prev) =>
+                      prev[heroVideoSrc] ? prev : { ...prev, [heroVideoSrc]: true }
+                    )
+                  }
+                  className="absolute inset-0 w-full h-full object-cover z-0 pointer-events-none transform-gpu will-change-transform opacity-100"
                   src={heroVideoSrc}
                 />
-              )}
+              ) : null}
 
               <div
                 aria-hidden="true"
@@ -732,49 +766,58 @@ export function HomeShowcase() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {cards.map((card, idx) => (
-                  <motion.div
-                    key={card.id}
-                    initial={{ opacity: 0, y: 16 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={SECTION_REVEAL_VIEWPORT}
-                    transition={{ duration: 0.35, delay: Math.min(idx * 0.08, 0.24) }}
-                    className="bg-white rounded-2xl p-6 border border-[#e2e8e2] shadow-xs flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="w-10 h-10 rounded-lg bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center mb-4">
-                        {card.iconKey === 'handheart' ? (
-                          <HandHeart className="w-5 h-5" />
-                        ) : card.iconKey === 'flame' ? (
-                          <Flame className="w-5 h-5" />
-                        ) : card.iconKey === 'sparkles' ? (
-                          <Sparkles className="w-5 h-5" />
-                        ) : (
-                          <Leaf className="w-5 h-5" />
-                        )}
+                {cards.map((card, idx) => {
+                  const linkedSlug = card.href.startsWith('/product/')
+                    ? card.href.replace('/product/', '').split('?')[0].split('#')[0]
+                    : '';
+                  const linkedProduct = linkedSlug ? getProductBySlug(linkedSlug) : undefined;
+                  const resolvedPriceLabel = linkedProduct
+                    ? formatLkr(linkedProduct.priceLkr)
+                    : card.priceLabel;
+                  return (
+                    <motion.div
+                      key={card.id}
+                      initial={{ opacity: 0, y: 16 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={SECTION_REVEAL_VIEWPORT}
+                      transition={{ duration: 0.35, delay: Math.min(idx * 0.08, 0.24) }}
+                      className="bg-white rounded-2xl p-6 border border-[#e2e8e2] shadow-xs flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="w-10 h-10 rounded-lg bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center mb-4">
+                          {card.iconKey === 'handheart' ? (
+                            <HandHeart className="w-5 h-5" />
+                          ) : card.iconKey === 'flame' ? (
+                            <Flame className="w-5 h-5" />
+                          ) : card.iconKey === 'sparkles' ? (
+                            <Sparkles className="w-5 h-5" />
+                          ) : (
+                            <Leaf className="w-5 h-5" />
+                          )}
+                        </div>
+                        <span className="text-[11px] font-extrabold text-[#388e3c] uppercase">
+                          {card.eyebrow}
+                        </span>
+                        <h3 className="text-lg font-extrabold text-[#171c18] mt-1">{card.title}</h3>
+                        <p className="text-xs text-[#4a554a] mt-2 leading-relaxed">
+                          {linkedProduct?.shortDescription || card.description}
+                        </p>
                       </div>
-                      <span className="text-[11px] font-extrabold text-[#388e3c] uppercase">
-                        {card.eyebrow}
-                      </span>
-                      <h3 className="text-lg font-extrabold text-[#171c18] mt-1">{card.title}</h3>
-                      <p className="text-xs text-[#4a554a] mt-2 leading-relaxed">
-                        {card.description}
-                      </p>
-                    </div>
-                    <div className="mt-6 pt-4 border-t border-[#e2e8e2] flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#1b5e20] tabular-nums">
-                        {card.priceLabel}
-                      </span>
-                      <Link
-                        href={card.href}
-                        className="text-xs font-bold text-[#388e3c] hover:underline flex items-center gap-1"
-                      >
-                        <span>{card.ctaLabel}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
-                    </div>
-                  </motion.div>
-                ))}
+                      <div className="mt-6 pt-4 border-t border-[#e2e8e2] flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#1b5e20] tabular-nums">
+                          {resolvedPriceLabel}
+                        </span>
+                        <Link
+                          href={card.href}
+                          className="text-xs font-bold text-[#388e3c] hover:underline flex items-center gap-1"
+                        >
+                          <span>{card.ctaLabel}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </Link>
+                      </div>
+                    </motion.div>
+                  );
+                })}
               </div>
             </div>
           </motion.section>
@@ -887,36 +930,82 @@ export function HomeShowcase() {
           >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                {cards.map((card, idx) => (
-                  <motion.div
-                    key={card.id}
-                    initial={{ opacity: 0, y: 14 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={SECTION_REVEAL_VIEWPORT}
-                    transition={{ duration: 0.35, delay: Math.min(idx * 0.06, 0.24) }}
-                    className="bg-white rounded-xl p-6 border border-[#e2e8e2] shadow-xs flex items-start gap-4"
-                  >
-                    <div className="w-12 h-12 rounded-xl bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center shrink-0">
-                      {card.iconKey === 'thermometer' ? (
-                        <Thermometer className="w-6 h-6" />
-                      ) : card.iconKey === 'truck' ? (
-                        <Truck className="w-6 h-6" />
-                      ) : card.iconKey === 'headphones' ? (
-                        <Headphones className="w-6 h-6" />
-                      ) : (
-                        <ShieldCheck className="w-6 h-6" />
-                      )}
-                    </div>
-                    <div>
-                      <h4 className="font-extrabold text-sm text-[#171c18]">{card.title}</h4>
-                      <p className="text-xs text-[#4a554a] mt-1 leading-relaxed">
-                        {card.iconKey === 'headphones' && !card.description
-                          ? `Local care team on WhatsApp (${contactSettings.whatsappDisplay}) & ${contactSettings.email}.`
-                          : card.description}
-                      </p>
-                    </div>
-                  </motion.div>
-                ))}
+                {cards.map((card, idx) => {
+                  const isHeadquartersCard =
+                    card.iconKey === 'headphones' ||
+                    card.id === 'support' ||
+                    card.title.trim().toLowerCase() === 'colombo support';
+                  const displayTitle =
+                    card.title.trim().toLowerCase() === 'colombo support'
+                      ? 'Matara Headquarters'
+                      : card.title;
+
+                  return (
+                    <motion.div
+                      key={card.id}
+                      initial={{ opacity: 0, y: 14 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={SECTION_REVEAL_VIEWPORT}
+                      transition={{ duration: 0.35, delay: Math.min(idx * 0.06, 0.24) }}
+                      className="bg-white rounded-xl p-6 border border-[#e2e8e2] shadow-xs flex items-start gap-4"
+                    >
+                      <div className="w-12 h-12 rounded-xl bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center shrink-0">
+                        {card.iconKey === 'thermometer' ? (
+                          <Thermometer className="w-6 h-6" />
+                        ) : card.iconKey === 'truck' ? (
+                          <Truck className="w-6 h-6" />
+                        ) : card.iconKey === 'headphones' ? (
+                          <Headphones className="w-6 h-6" />
+                        ) : (
+                          <ShieldCheck className="w-6 h-6" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h4 className="font-extrabold text-sm text-[#171c18]">{displayTitle}</h4>
+                        <p className="text-xs text-[#4a554a] mt-1 leading-relaxed">
+                          {isHeadquartersCard
+                            ? `${contactSettings.officeAddress} (${contactSettings.city}, ${contactSettings.province}).`
+                            : card.description}
+                        </p>
+                        {isHeadquartersCard && (
+                          <div className="mt-2.5 space-y-1 text-[11px]">
+                            {resolvedContactNumbers.map((entry) => (
+                              <div
+                                key={entry.id}
+                                className="flex flex-wrap items-center gap-1.5 font-semibold text-[#1b5e20]"
+                              >
+                                <a
+                                  href={toTelHref(entry.number)}
+                                  className="inline-flex items-center gap-1 hover:underline"
+                                >
+                                  <Phone className="w-3 h-3 shrink-0" />
+                                  <span>{entry.number}</span>
+                                </a>
+                                {(entry.type === 'whatsapp' || entry.type === 'both') && (
+                                  <a
+                                    href={toWhatsAppHref(entry.number)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-[#e8f5e9] px-1.5 py-0.5 rounded text-[#1b5e20] hover:bg-[#d7eed9]"
+                                  >
+                                    <MessageCircle className="w-2.5 h-2.5" />
+                                    <span>WA</span>
+                                  </a>
+                                )}
+                              </div>
+                            ))}
+                            <a
+                              href={`mailto:${contactSettings.email}`}
+                              className="block text-[11px] font-medium text-[#4a554a] hover:text-[#1b5e20] truncate"
+                            >
+                              {contactSettings.email}
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    </motion.div>
+                  );
+                })}
               </div>
             </div>
           </motion.section>

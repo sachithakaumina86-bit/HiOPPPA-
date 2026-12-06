@@ -16,10 +16,11 @@ export default function HomePage() {
     legalName: COMPANY_INFO.legalEntity,
     description:
       'Sri Lankan e-commerce destination for authentic Korean imported K-Beauty, K-Food, K-Lifestyle, and K-Goods.',
+    telephone: COMPANY_INFO.whatsappDisplay,
     address: {
       '@type': 'PostalAddress',
-      addressLocality: 'Colombo',
-      addressRegion: 'Western Province',
+      addressLocality: 'Matara',
+      addressRegion: 'Southern Province',
       addressCountry: 'LK',
     },
   };

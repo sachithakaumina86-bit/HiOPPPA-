@@ -620,8 +620,8 @@ export function CatalogBrowser({
                   Direct Air Freight Restocks Every Tuesday
                 </h2>
                 <p className="text-xs md:text-sm text-white/80 mt-1.5 leading-relaxed">
-                  Looking for hard-to-find Seoul skincare or bulk ramyun packs? Contact our Colombo
-                  desk for restock alerts or personalized routine advice.
+                  Looking for hard-to-find Seoul skincare or bulk ramyun packs? Contact our Matara
+                  Headquarters team for restock alerts or personalized routine advice.
                 </p>
                 <div className="flex flex-wrap items-center gap-4 mt-4">
                   <Link

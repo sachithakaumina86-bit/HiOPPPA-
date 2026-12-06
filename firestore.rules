@@ -239,6 +239,9 @@ service cloud.firestore {
         && data.id == 'main'
         && isValidString(data.whatsappNumber, 5, 30)
         && isValidString(data.whatsappDisplay, 5, 40)
+        && (!('primaryPhone' in data) || isValidString(data.primaryPhone, 0, 40))
+        && (!('secondaryPhone' in data) || isValidString(data.secondaryPhone, 0, 40))
+        && (!('contactNumbers' in data) || (data.contactNumbers is list && data.contactNumbers.size() <= 20))
         && isValidString(data.email, 5, 120)
         && isValidString(data.supportEmail, 5, 120)
         && isValidString(data.officeAddress, 2, 400)
@@ -497,10 +500,12 @@ service cloud.firestore {
       allow get: if isValidId(docId) && (docId == 'main' || isOwnerAdmin());
       allow list: if isOwnerAdmin();
       allow create: if isValidId(docId)
+        && docId == 'main'
         && isOwnerAdmin()
         && isValidContactSettings(incoming())
         && incoming().updatedAt == request.time;
       allow update: if isValidId(docId)
+        && docId == 'main'
         && isOwnerAdmin()
         && isValidContactSettings(incoming())
         && incoming().updatedAt == request.time;

@@ -11,6 +11,7 @@ import {
   Headphones,
   Menu,
   MessageCircle,
+  Phone,
   Search,
   ShoppingBag,
   Sparkles,
@@ -20,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
+import { toTelHref, toWhatsAppHref } from '@/lib/cms-service';
 import { useCms } from './CmsContext';
 import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
@@ -27,7 +29,14 @@ import { useStore } from './StoreContext';
 export function Header() {
   const pathname = usePathname();
   const router = useRouter();
-  const { products, navigation, contactSettings, websiteSettings, footerSettings } = useCms();
+  const {
+    products,
+    navigation,
+    contactSettings,
+    resolvedContactNumbers,
+    websiteSettings,
+    footerSettings,
+  } = useCms();
   const { cartCount, wishlistIds, setCartDrawerOpen } = useStore();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -106,8 +115,14 @@ export function Header() {
                 href="/contact"
                 className="hover:text-[#81c784] transition-colors flex items-center gap-1 font-semibold text-[#94f990]"
               >
-                <MessageCircle className="w-3.5 h-3.5" />
-                Support ({contactSettings.whatsappDisplay})
+                <Phone className="w-3.5 h-3.5" />
+                <span>
+                  Matara HQ (
+                  {resolvedContactNumbers.find((n) => n.isPrimary)?.number ||
+                    contactSettings.primaryPhone ||
+                    contactSettings.whatsappDisplay}
+                  )
+                </span>
               </Link>
             </div>
           </div>
@@ -424,7 +439,34 @@ export function Header() {
               </Link>
             </nav>
 
-            <div className="mt-auto p-4 border-t border-[#e2e8e2] bg-[#f5f7f5] space-y-2 text-xs">
+            <div className="mt-auto p-4 border-t border-[#e2e8e2] bg-[#f5f7f5] space-y-3 text-xs">
+              <div className="bg-white rounded-xl border border-[#e2e8e2] p-3 space-y-1.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#1b5e20]">
+                  Matara Headquarters &bull; Direct Contact
+                </div>
+                {resolvedContactNumbers.map((entry) => (
+                  <div key={entry.id} className="flex items-center justify-between gap-2 text-[11px]">
+                    <a
+                      href={toTelHref(entry.number)}
+                      className="font-bold text-[#171c18] hover:text-[#1b5e20] inline-flex items-center gap-1"
+                    >
+                      <Phone className="w-3 h-3 text-[#388e3c]" />
+                      <span>{entry.number}</span>
+                    </a>
+                    {(entry.type === 'whatsapp' || entry.type === 'both') && (
+                      <a
+                        href={toWhatsAppHref(entry.number)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-[#1b5e20] hover:underline"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        <span>WA</span>
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
               <Link
                 href="/shop"
                 onClick={() => setMobileMenuOpen(false)}

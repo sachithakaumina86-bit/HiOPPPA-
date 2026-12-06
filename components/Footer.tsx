@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CheckCircle2, Mail, MessageCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Mail, MessageCircle, Phone } from 'lucide-react';
+import { toTelHref, toWhatsAppHref } from '@/lib/cms-service';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { useCms } from './CmsContext';
 import { SocialLinks } from './SocialLinks';
@@ -10,7 +11,7 @@ import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
 
 export function Footer() {
-  const { contactSettings, footerSettings, navigation, websiteSettings } = useCms();
+  const { contactSettings, resolvedContactNumbers, footerSettings, navigation, websiteSettings } = useCms();
   const { showToast } = useStore();
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -85,18 +86,45 @@ export function Footer() {
                   Registration No: {footerSettings.registrationNo}
                 </div>
                 <div className="text-white/80">
-                  {contactSettings.city}, {contactSettings.province}, {contactSettings.country}
+                  {contactSettings.officeAddress} ({contactSettings.city}, {contactSettings.province},{' '}
+                  {contactSettings.country})
                 </div>
                 <div className="pt-2 space-y-1.5">
-                  <a
-                    href={whatsappHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[#94f990] hover:underline flex items-center gap-1.5 font-semibold"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>WhatsApp: {contactSettings.whatsappDisplay}</span>
-                  </a>
+                  {resolvedContactNumbers.map((entry) => (
+                    <div key={entry.id} className="flex flex-wrap items-center gap-2">
+                      <a
+                        href={toTelHref(entry.number)}
+                        className="text-white hover:text-[#94f990] hover:underline inline-flex items-center gap-1.5 font-semibold"
+                      >
+                        <Phone className="w-3.5 h-3.5 shrink-0 text-[#94f990]" />
+                        <span>
+                          {entry.label}: {entry.number}
+                        </span>
+                      </a>
+                      {(entry.type === 'whatsapp' || entry.type === 'both') && (
+                        <a
+                          href={toWhatsAppHref(entry.number)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[10px] font-bold text-[#94f990] hover:underline inline-flex items-center gap-1"
+                        >
+                          <MessageCircle className="w-3 h-3 shrink-0" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                    </div>
+                  ))}
+                  {resolvedContactNumbers.length === 0 && (
+                    <a
+                      href={whatsappHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#94f990] hover:underline flex items-center gap-1.5 font-semibold"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>WhatsApp: {contactSettings.whatsappDisplay}</span>
+                    </a>
+                  )}
                   <a
                     href={`mailto:${contactSettings.email}`}
                     className="text-white/90 hover:text-[#94f990] hover:underline flex items-center gap-1.5 font-medium"

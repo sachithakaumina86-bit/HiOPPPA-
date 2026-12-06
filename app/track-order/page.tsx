@@ -8,16 +8,18 @@ import {
   ChevronRight,
   MessageCircle,
   Package,
+  Phone,
   Search,
   Truck,
 } from 'lucide-react';
 import { useCms } from '@/components/CmsContext';
 import { formatLkr } from '@/lib/catalog';
+import { toTelHref } from '@/lib/cms-service';
 import { getGuestOrdersLocal } from '@/lib/store-service';
 import { OrderRecord } from '@/lib/types';
 
 export default function TrackOrderPage() {
-  const { contactSettings, buildWhatsAppUrl } = useCms();
+  const { contactSettings, resolvedContactNumbers, buildWhatsAppUrl } = useCms();
   const [guestOrders, setGuestOrders] = useState<OrderRecord[]>([]);
   const [orderRefInput, setOrderRefInput] = useState('');
   const [matchedOrder, setMatchedOrder] = useState<OrderRecord | null>(null);
@@ -69,14 +71,14 @@ export default function TrackOrderPage() {
         <div className="bg-white rounded-3xl border border-[#e2e8e2] p-6 md:p-10 shadow-xs space-y-6">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-widest text-[#388e3c]">
-              Colombo Fulfillment &amp; Courier Desk
+              Matara Headquarters &bull; Fulfillment &amp; Courier Desk
             </span>
             <h1 className="text-2xl md:text-3xl font-extrabold text-[#171c18] mt-1">
               Track Your HI OPPA Order
             </h1>
             <p className="text-sm text-[#4a554a] mt-2 leading-relaxed">
               Enter your Order Reference (e.g. HI-OPPA-20261202-XXXX) to inspect your recent browser
-              receipt or message our Colombo dispatch team directly on WhatsApp.
+              receipt or contact our Matara Headquarters dispatch team directly.
             </p>
           </div>
 
@@ -168,15 +170,33 @@ export default function TrackOrderPage() {
                   <Truck className="w-4 h-4 text-[#388e3c]" />
                   <span>Colombo &amp; Suburbs: 1–2 days • Islandwide: 2–4 days</span>
                 </div>
-                <a
-                  href={whatsAppTrackHref}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Message Dispatch ({contactSettings.whatsappDisplay})</span>
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={toTelHref(
+                      resolvedContactNumbers.find((n) => n.isPrimary)?.number ||
+                        contactSettings.primaryPhone ||
+                        contactSettings.whatsappDisplay
+                    )}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#1b5e20] text-[#1b5e20] hover:bg-[#e8f5e9] text-xs font-bold uppercase tracking-wider transition-colors"
+                  >
+                    <Phone className="w-4 h-4" />
+                    <span>
+                      Call{' '}
+                      {resolvedContactNumbers.find((n) => n.isPrimary)?.number ||
+                        contactSettings.primaryPhone ||
+                        contactSettings.whatsappDisplay}
+                    </span>
+                  </a>
+                  <a
+                    href={whatsAppTrackHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Message Dispatch ({contactSettings.whatsappDisplay})</span>
+                  </a>
+                </div>
               </div>
             </div>
           )}

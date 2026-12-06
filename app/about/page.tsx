@@ -14,6 +14,7 @@ import {
   Lock,
   Mail,
   MessageCircle,
+  Phone,
   PlaneTakeoff,
   Recycle,
   ShieldCheck,
@@ -21,6 +22,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { ASSETS } from '@/lib/catalog';
+import { toTelHref, toWhatsAppHref } from '@/lib/cms-service';
 import { useCms } from '@/components/CmsContext';
 import { SocialLinks } from '@/components/SocialLinks';
 import { StoreImage } from '@/components/StoreImage';
@@ -31,7 +33,7 @@ function renderPolicyBody(content: string) {
 }
 
 export default function AboutPage() {
-  const { policies, contactSettings, footerSettings, websiteSettings } = useCms();
+  const { policies, contactSettings, resolvedContactNumbers, footerSettings, websiteSettings } = useCms();
 
   const sortedPolicies = useMemo(
     () => [...policies].sort((a, b) => a.displayOrder - b.displayOrder),
@@ -227,7 +229,7 @@ export default function AboutPage() {
                   />
                 </div>
                 <span className="text-xs font-bold text-[#171c18]">
-                  Colombo Temperature-Controlled Fulfillment
+                  Matara Headquarters Temperature-Controlled Fulfillment
                 </span>
               </div>
             </div>
@@ -401,28 +403,64 @@ export default function AboutPage() {
               <div className="lg:col-span-5 bg-white text-[#181d19] p-6 sm:p-8 rounded-xl shadow-md flex flex-col justify-between">
                 <div>
                   <span className="text-[10px] text-[#00450d] uppercase font-bold tracking-widest block mb-1">
-                    Liaison &amp; Customer Support
+                    Matara Headquarters &amp; Customer Support
                   </span>
                   <h3 className="text-xl font-extrabold mb-4">Get in Touch with Our Team</h3>
                   <div className="space-y-3">
-                    <a
-                      href={whatsappHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-3 p-3 rounded-lg bg-[#f0f5ee] hover:bg-[#e5e9e3] transition-colors group"
-                    >
-                      <div className="w-10 h-10 rounded-full bg-[#006e1c] text-white flex items-center justify-center shrink-0">
-                        <MessageCircle className="w-5 h-5" />
+                    {resolvedContactNumbers.map((entry) => (
+                      <div
+                        key={entry.id}
+                        className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-[#f0f5ee]"
+                      >
+                        <a
+                          href={toTelHref(entry.number)}
+                          className="flex items-center gap-3 min-w-0 hover:text-[#00450d]"
+                        >
+                          <div className="w-10 h-10 rounded-full bg-[#006e1c] text-white flex items-center justify-center shrink-0">
+                            <Phone className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-[#41493e] block">
+                              {entry.label}
+                            </span>
+                            <span className="text-xs font-bold text-[#181d19]">
+                              {entry.number}
+                            </span>
+                          </div>
+                        </a>
+                        {(entry.type === 'whatsapp' || entry.type === 'both') && (
+                          <a
+                            href={toWhatsAppHref(entry.number)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#00450d] text-white text-[10px] font-bold uppercase tracking-wider"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
                       </div>
-                      <div>
-                        <span className="text-[10px] text-[#41493e] block">
-                          Official WhatsApp Order &amp; Care Desk
-                        </span>
-                        <span className="text-xs font-bold text-[#181d19]">
-                          {contactSettings.whatsappDisplay}
-                        </span>
-                      </div>
-                    </a>
+                    ))}
+                    {resolvedContactNumbers.length === 0 && (
+                      <a
+                        href={whatsappHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-3 p-3 rounded-lg bg-[#f0f5ee] hover:bg-[#e5e9e3] transition-colors group"
+                      >
+                        <div className="w-10 h-10 rounded-full bg-[#006e1c] text-white flex items-center justify-center shrink-0">
+                          <MessageCircle className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-[#41493e] block">
+                            Official WhatsApp Order &amp; Care Desk
+                          </span>
+                          <span className="text-xs font-bold text-[#181d19]">
+                            {contactSettings.whatsappDisplay}
+                          </span>
+                        </div>
+                      </a>
+                    )}
 
                     <a
                       href={`mailto:${contactSettings.email}`}

@@ -20,7 +20,7 @@ export const COMPANY_INFO = {
   legalEntity: 'HANGUK ECO TRADE LANKA (PVT) LIMITED',
   registrationNo: 'PV 00294812',
   secondaryRegRef: 'PV 00284910',
-  headquarters: 'Colombo, Western Province, Sri Lanka',
+  headquarters: 'Matara, Southern Province, Sri Lanka',
   whatsappNumber: '94770847071',
   whatsappDisplay: '+94 77 084 7071',
   whatsappHref: 'https://wa.me/94770847071',

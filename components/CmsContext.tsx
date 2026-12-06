@@ -27,8 +27,11 @@ import {
 } from '@/lib/cms-defaults';
 import {
   applyActiveOffersToProduct,
+  getResolvedContactNumbers,
   isOfferCurrentlyActive,
+  normalizeContactSettings,
   normalizeDoc,
+  resolveHeroVideoUrl,
 } from '@/lib/cms-service';
 import { db, testConnection } from '@/lib/firebase';
 import {
@@ -36,6 +39,7 @@ import {
   CategoryMeta,
   CmsCollection,
   CmsOffer,
+  ContactNumberEntry,
   ContactSettings,
   FooterSettings,
   HomepageSection,
@@ -60,6 +64,7 @@ interface CmsContextValue {
   homepageSections: HomepageSection[];
   navigation: NavigationConfig;
   contactSettings: ContactSettings;
+  resolvedContactNumbers: ContactNumberEntry[];
   socialLinks: SocialLinkItem[];
   policies: WebsitePolicy[];
   footerSettings: FooterSettings;
@@ -252,23 +257,83 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     return [...source].sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
   }, [catalogInitialized, fsCollections]);
 
+  const contactSettings = useMemo(
+    () => normalizeContactSettings(fsContact || DEFAULT_CONTACT_SETTINGS),
+    [fsContact]
+  );
+
+  const resolvedContactNumbers = useMemo(
+    () => getResolvedContactNumbers(contactSettings),
+    [contactSettings]
+  );
+
   const homepageSections = useMemo(() => {
     const source = catalogInitialized
       ? fsHomepageSections ?? []
       : fsHomepageSections && fsHomepageSections.length > 0
       ? fsHomepageSections
       : DEFAULT_HOMEPAGE_SECTIONS;
-    return [...source].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
-  }, [catalogInitialized, fsHomepageSections]);
+
+    return [...source]
+      .map((sec) => {
+        if (sec.sectionKey === 'hero') {
+          const nextVideoUrl = resolveHeroVideoUrl(sec.config?.videoUrl);
+          const nextSlides = sec.config?.slides?.map((slide) => ({
+            ...slide,
+            mediaUrl:
+              slide.mediaType === 'image'
+                ? slide.mediaUrl
+                : resolveHeroVideoUrl(slide.mediaUrl || sec.config?.videoUrl),
+          }));
+          return {
+            ...sec,
+            config: {
+              ...sec.config,
+              videoUrl: nextVideoUrl,
+              ...(nextSlides ? { slides: nextSlides } : {}),
+            },
+          };
+        }
+        if (sec.sectionKey === 'trust-benefits') {
+          const nextTrustCards = sec.config?.trustCards?.map((card) => {
+            const isLegacyColomboSupport =
+              card.id === 'support' || card.title.trim().toLowerCase() === 'colombo support';
+            if (!isLegacyColomboSupport) return card;
+            const nextDesc =
+              !card.description || card.description.includes('Local care team on WhatsApp')
+                ? `Direct care & dispatch desk at Matara Headquarters on ${contactSettings.whatsappDisplay} & ${contactSettings.email}.`
+                : card.description;
+            return {
+              ...card,
+              title: card.title.trim().toLowerCase() === 'colombo support' ? 'Matara Headquarters' : card.title,
+              description: nextDesc,
+            };
+          });
+          return {
+            ...sec,
+            description:
+              sec.description === 'Verified Korean import logistics and local Colombo support.'
+                ? 'Verified Korean import logistics and Matara Headquarters support.'
+                : sec.description,
+            config: {
+              ...sec.config,
+              ...(nextTrustCards ? { trustCards: nextTrustCards } : {}),
+            },
+          };
+        }
+        return sec;
+      })
+      .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  }, [
+    catalogInitialized,
+    contactSettings.email,
+    contactSettings.whatsappDisplay,
+    fsHomepageSections,
+  ]);
 
   const navigation = useMemo(
     () => fsNavigation || DEFAULT_NAVIGATION,
     [fsNavigation]
-  );
-
-  const contactSettings = useMemo(
-    () => fsContact || DEFAULT_CONTACT_SETTINGS,
-    [fsContact]
   );
 
   const socialLinks = useMemo(() => {
@@ -361,6 +426,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         homepageSections,
         navigation,
         contactSettings,
+        resolvedContactNumbers,
         socialLinks,
         policies,
         footerSettings,

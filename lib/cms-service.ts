@@ -35,6 +35,7 @@ import {
   DEFAULT_SOCIAL_LINKS,
   DEFAULT_WEBSITE_SETTINGS,
   DEFAULT_DIRECTOR_EMAIL,
+  HERO_DEFAULT_VIDEO_URL,
 } from './cms-defaults';
 import { auth, db, handleFirestoreError, OperationType, storage } from './firebase';
 import {
@@ -49,6 +50,7 @@ import {
   CategoryMeta,
   CmsCollection,
   CmsOffer,
+  ContactNumberEntry,
   ContactSettings,
   FooterSettings,
   HomepageSection,
@@ -494,6 +496,162 @@ export const saveNavigationConfig = (
     actor ? { ...actor, action: 'update', summary: 'Updated navigation menus.' } : undefined
   );
 
+export function resolveHeroVideoUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed || trimmed.includes('catbox.moe/alea6q.mp4')) {
+    return HERO_DEFAULT_VIDEO_URL;
+  }
+  return trimmed;
+}
+
+export function normalizePhoneDigits(phone: string): string {
+  const digits = phone.replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0') && digits.length === 10) {
+    return `94${digits.slice(1)}`;
+  }
+  return digits;
+}
+
+export function toTelHref(phone: string): string {
+  const cleaned = phone.trim().replace(/[^\d+]/g, '');
+  return cleaned ? `tel:${cleaned}` : '#';
+}
+
+export function toWhatsAppHref(phone: string, message?: string): string {
+  const digits = normalizePhoneDigits(phone) || '94770847071';
+  return message
+    ? `https://wa.me/${digits}?text=${encodeURIComponent(message)}`
+    : `https://wa.me/${digits}`;
+}
+
+export function getResolvedContactNumbers(contact: ContactSettings): ContactNumberEntry[] {
+  const rawList = Array.isArray(contact.contactNumbers) ? contact.contactNumbers : [];
+  const validList: ContactNumberEntry[] = [];
+  const seenIds = new Set<string>();
+
+  for (let i = 0; i < rawList.length && validList.length < 20; i++) {
+    const item = rawList[i];
+    const num = typeof item?.number === 'string' ? item.number.trim().slice(0, 40) : '';
+    if (num.length < 5) continue;
+    const baseId = toSafeId(item?.id || `num-${i + 1}`, 'contact');
+    const id = seenIds.has(baseId) ? `${baseId}_${i + 1}` : baseId;
+    seenIds.add(id);
+    const type: ContactNumberEntry['type'] =
+      item?.type === 'phone' || item?.type === 'whatsapp' || item?.type === 'both'
+        ? item.type
+        : 'both';
+    validList.push({
+      id,
+      label:
+        (typeof item?.label === 'string' && item.label.trim().slice(0, 80)) ||
+        (i === 0 ? 'Owner Hotline' : `Contact Line ${i + 1}`),
+      number: num,
+      type,
+      isPrimary: Boolean(item?.isPrimary),
+    });
+  }
+
+  if (validList.length > 0) {
+    const hasPrimary = validList.some((n) => n.isPrimary);
+    return hasPrimary
+      ? validList
+      : validList.map((n, idx) => (idx === 0 ? { ...n, isPrimary: true } : n));
+  }
+
+  const fallback: ContactNumberEntry[] = [];
+  const primary = (contact.primaryPhone || contact.whatsappDisplay || '+94 77 084 7071').trim();
+  if (primary) {
+    fallback.push({
+      id: 'owner-primary',
+      label: 'Owner Hotline & WhatsApp',
+      number: primary,
+      type: 'both',
+      isPrimary: true,
+    });
+  }
+  const secondary = (contact.secondaryPhone || '').trim();
+  if (
+    secondary &&
+    normalizePhoneDigits(secondary) !== normalizePhoneDigits(primary)
+  ) {
+    fallback.push({
+      id: 'secondary-line',
+      label: 'Support & Order Hotline',
+      number: secondary,
+      type: 'phone',
+      isPrimary: false,
+    });
+  }
+  return fallback;
+}
+
+export function normalizeContactSettings(contact: ContactSettings): ContactSettings {
+  const numbers = getResolvedContactNumbers(contact);
+  const primaryEntry = numbers.find((n) => n.isPrimary) || numbers[0];
+  const whatsappEntry =
+    numbers.find((n) => n.isPrimary && (n.type === 'whatsapp' || n.type === 'both')) ||
+    numbers.find((n) => n.type === 'whatsapp' || n.type === 'both') ||
+    primaryEntry;
+  const secondaryEntry = numbers.find((n) => n.id !== primaryEntry?.id);
+
+  const rawAddress = (contact.officeAddress || '').trim();
+  const isLegacyDefaultAddress =
+    rawAddress === '' || rawAddress.toLowerCase() === 'colombo trade & fulfillment desk';
+
+  const whatsappDisplay = (
+    whatsappEntry?.number ||
+    contact.whatsappDisplay ||
+    contact.primaryPhone ||
+    '+94 77 084 7071'
+  ).trim().slice(0, 40);
+
+  const whatsappNumber =
+    normalizePhoneDigits(whatsappDisplay) ||
+    normalizePhoneDigits(contact.whatsappNumber || '94770847071') ||
+    '94770847071';
+
+  const primaryPhone = (
+    primaryEntry?.number ||
+    contact.primaryPhone ||
+    whatsappDisplay
+  ).trim().slice(0, 40);
+
+  const secondaryPhone = (
+    secondaryEntry?.number ||
+    contact.secondaryPhone ||
+    ''
+  ).trim().slice(0, 40);
+
+  return {
+    ...contact,
+    id: 'main',
+    whatsappNumber: whatsappNumber.slice(0, 30),
+    whatsappDisplay,
+    primaryPhone,
+    secondaryPhone,
+    contactNumbers: numbers,
+    email: (contact.email || 'hioppa.lk@gmail.com').trim().slice(0, 120),
+    supportEmail: (contact.supportEmail || contact.email || 'hioppa.lk@gmail.com').trim().slice(0, 120),
+    privacyEmail: (contact.privacyEmail || contact.email || 'hioppa.lk@gmail.com').trim().slice(0, 120),
+    officeAddress: isLegacyDefaultAddress
+      ? DEFAULT_CONTACT_SETTINGS.officeAddress
+      : rawAddress.slice(0, 400),
+    city:
+      isLegacyDefaultAddress && (contact.city || '').trim().toLowerCase() === 'colombo'
+        ? DEFAULT_CONTACT_SETTINGS.city
+        : (contact.city || DEFAULT_CONTACT_SETTINGS.city).trim().slice(0, 100),
+    province:
+      isLegacyDefaultAddress && (contact.province || '').trim().toLowerCase() === 'western province'
+        ? DEFAULT_CONTACT_SETTINGS.province
+        : (contact.province || DEFAULT_CONTACT_SETTINGS.province).trim().slice(0, 100),
+    country: (contact.country || 'Sri Lanka').trim().slice(0, 100),
+    businessHours: (contact.businessHours || DEFAULT_CONTACT_SETTINGS.businessHours).trim().slice(0, 200),
+    whatsappButtonLabel: (contact.whatsappButtonLabel || 'Send Order via WhatsApp').trim().slice(0, 80),
+    contactButtonLabel: (contact.contactButtonLabel || 'Send Inquiry').trim().slice(0, 80),
+  };
+}
+
 export const saveContactSettings = (
   contact: ContactSettings,
   actor?: { uid: string; email: string }
@@ -501,7 +659,7 @@ export const saveContactSettings = (
   saveSingletonDoc(
     'contactSettings',
     'main',
-    contact as unknown as Record<string, unknown>,
+    normalizeContactSettings(contact) as unknown as Record<string, unknown>,
     actor
       ? { ...actor, action: 'update', summary: 'Updated contact, WhatsApp, and bank settings.' }
       : undefined

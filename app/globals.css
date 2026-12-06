@@ -27,9 +27,9 @@
   --color-secondary-fixed: #94F990;
   --color-on-secondary-fixed: #002204;
 
-  --font-sans: var(--font-plus-jakarta), var(--font-inter), system-ui, sans-serif;
-  --font-body: var(--font-inter), system-ui, sans-serif;
-  --font-hangul: var(--font-noto-serif-kr), serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-hangul: "Noto Serif KR", serif;
 }
 
 @layer base {

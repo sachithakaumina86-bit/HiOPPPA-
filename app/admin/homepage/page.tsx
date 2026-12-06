@@ -23,6 +23,7 @@ import { useAdminAuth } from '@/lib/admin-auth';
 import { DEFAULT_HOMEPAGE_SECTIONS } from '@/lib/cms-defaults';
 import {
   reorderHomepageSections,
+  resolveHeroVideoUrl,
   saveHomepageSection,
   subscribeAdminCollection,
 } from '@/lib/cms-service';
@@ -53,10 +54,36 @@ function HomepageBuilderContent() {
   useEffect(() => {
     const unsubs = [
       subscribeAdminCollection<HomepageSection>('homepageSections', (list) => {
-        setSections(
+        const base =
           list.length > 0
             ? [...list].sort((a, b) => a.order - b.order)
-            : [...DEFAULT_HOMEPAGE_SECTIONS]
+            : [...DEFAULT_HOMEPAGE_SECTIONS];
+        setSections(
+          base.map((sec) => {
+            if (sec.sectionKey === 'hero') {
+              return {
+                ...sec,
+                config: {
+                  ...sec.config,
+                  videoUrl: resolveHeroVideoUrl(sec.config?.videoUrl),
+                },
+              };
+            }
+            if (sec.sectionKey === 'trust-benefits' && sec.config?.trustCards) {
+              return {
+                ...sec,
+                config: {
+                  ...sec.config,
+                  trustCards: sec.config.trustCards.map((card) =>
+                    card.title.trim().toLowerCase() === 'colombo support'
+                      ? { ...card, title: 'Matara Headquarters' }
+                      : card
+                  ),
+                },
+              };
+            }
+            return sec;
+          })
         );
       }),
       subscribeAdminCollection<Product>('products', setProducts),
@@ -703,6 +730,52 @@ function HomepageBuilderContent() {
                         </label>
                       );
                     })}
+                  </div>
+                </div>
+              )}
+
+              {/* Trust & Headquarters Cards Editor */}
+              {editing.sectionKey === 'trust-benefits' && (
+                <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-3">
+                  <div className="font-bold uppercase text-[11px] text-[#1b5e20]">
+                    Trust &amp; Headquarters Benefit Cards
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {(editing.config.trustCards || []).map((card, cIdx) => (
+                      <div
+                        key={card.id}
+                        className="bg-white rounded-xl border border-[#e6ebe6] p-3 space-y-2"
+                      >
+                        <input
+                          type="text"
+                          value={card.title}
+                          onChange={(e) => {
+                            const nextCards = [...(editing.config.trustCards || [])];
+                            nextCards[cIdx] = { ...card, title: e.target.value };
+                            setEditing({
+                              ...editing,
+                              config: { ...editing.config, trustCards: nextCards },
+                            });
+                          }}
+                          placeholder="Card Title"
+                          className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5 font-bold"
+                        />
+                        <textarea
+                          rows={2}
+                          value={card.description}
+                          onChange={(e) => {
+                            const nextCards = [...(editing.config.trustCards || [])];
+                            nextCards[cIdx] = { ...card, description: e.target.value };
+                            setEditing({
+                              ...editing,
+                              config: { ...editing.config, trustCards: nextCards },
+                            });
+                          }}
+                          placeholder="Card description"
+                          className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5"
+                        />
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

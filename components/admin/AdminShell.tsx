@@ -73,7 +73,7 @@ const NAV_GROUPS = [
   {
     label: 'Business & Settings',
     items: [
-      { href: '/admin/contact', label: 'Contact & Banks', icon: Phone },
+      { href: '/admin/contact', label: 'Contact Management', icon: Phone },
       { href: '/admin/social-links', label: 'Social Media', icon: Share2 },
       { href: '/admin/seo', label: 'SEO Settings', icon: Search },
       { href: '/admin/website-settings', label: 'Website Settings', icon: Settings },
