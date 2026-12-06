@@ -131,12 +131,6 @@ function AdminProfileContent() {
 
             <div className="space-y-2.5 pt-3 border-t border-[#e6ebe6] text-xs">
               <div className="flex items-center justify-between py-1">
-                <span className="text-[#4a554a] font-semibold">Firebase UID</span>
-                <span className="font-mono text-[11px] text-[#171c18] truncate max-w-[200px]">
-                  {user?.uid}
-                </span>
-              </div>
-              <div className="flex items-center justify-between py-1">
                 <span className="text-[#4a554a] font-semibold">Workspaces</span>
                 <span className="font-bold text-[#1b5e20]">Website + Owner Dashboards</span>
               </div>

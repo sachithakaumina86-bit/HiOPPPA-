@@ -53,8 +53,8 @@ function ActivityLogsContent() {
                     <span className="text-[11px] font-bold text-[#388e3c]">
                       {entry.entityType}
                     </span>
-                    <span className="text-[11px] text-[#717a6d] font-mono">
-                      UID: {entry.actorUid}
+                    <span className="text-[11px] text-[#717a6d] truncate">
+                      {entry.actorEmail}
                     </span>
                   </div>
                   <p className="text-xs font-medium text-[#171c18]">{entry.summary}</p>
