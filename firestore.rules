@@ -239,6 +239,8 @@ service cloud.firestore {
         && data.id == 'main'
         && isValidString(data.whatsappNumber, 5, 30)
         && isValidString(data.whatsappDisplay, 5, 40)
+        && (!('companyHotline' in data) || isValidString(data.companyHotline, 0, 40))
+        && (!('koreanOwnerPhone' in data) || isValidString(data.koreanOwnerPhone, 0, 40))
         && (!('primaryPhone' in data) || isValidString(data.primaryPhone, 0, 40))
         && (!('secondaryPhone' in data) || isValidString(data.secondaryPhone, 0, 40))
         && (!('contactNumbers' in data) || (data.contactNumbers is list && data.contactNumbers.size() <= 20))

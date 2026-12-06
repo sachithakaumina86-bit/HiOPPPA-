@@ -605,20 +605,24 @@ export function OverviewContentManager({
       } else if (editModal.kind === 'contact') {
         const ct = editModal.data;
         const numbers = getResolvedContactNumbers(ct);
-        const primaryEntry = numbers.find((n) => n.isPrimary) || numbers[0];
-        const waEntry =
-          numbers.find((n) => n.isPrimary && (n.type === 'whatsapp' || n.type === 'both')) ||
-          numbers.find((n) => n.type === 'whatsapp' || n.type === 'both') ||
-          primaryEntry;
+        const hotlineEntry = numbers.find((n) => n.id === 'company-hotline') || numbers[0];
+        const ownerEntry = numbers.find((n) => n.id === 'korean-owner') || numbers[1];
+        const waEntry = numbers.find((n) => n.id === 'whatsapp-line') || numbers[2];
+        const waDisplay =
+          waEntry?.number || ct.whatsappDisplay.trim() || contactSettings.whatsappDisplay;
         await saveContactSettings(
           {
             ...ct,
             id: 'main',
             contactNumbers: numbers,
-            primaryPhone: primaryEntry?.number || ct.primaryPhone || ct.whatsappDisplay,
-            whatsappDisplay: waEntry?.number || ct.whatsappDisplay.trim() || contactSettings.whatsappDisplay,
+            companyHotline: hotlineEntry?.number || ct.companyHotline || '+94 77 084 7071',
+            koreanOwnerPhone: ownerEntry?.number || ct.koreanOwnerPhone || '+94 77 084 7071',
+            primaryPhone: hotlineEntry?.number || ct.companyHotline || '+94 77 084 7071',
+            secondaryPhone: ownerEntry?.number || ct.koreanOwnerPhone || '+94 77 084 7071',
+            whatsappDisplay: waDisplay,
             whatsappNumber:
-              normalizePhoneDigits(waEntry?.number || ct.whatsappNumber) ||
+              normalizePhoneDigits(ct.whatsappNumber || waDisplay) ||
+              normalizePhoneDigits(waDisplay) ||
               contactSettings.whatsappNumber,
             email: ct.email.trim() || contactSettings.email,
             supportEmail: ct.supportEmail.trim() || contactSettings.supportEmail,
@@ -626,7 +630,7 @@ export function OverviewContentManager({
           },
           actor
         );
-        onNotify('Saved owner contact numbers, WhatsApp routing, and bank transfer details.');
+        onNotify('Saved Company Hotline, Korean Owner, WhatsApp, and bank transfer details.');
       }
 
       setEditModal(null);
@@ -1468,24 +1472,24 @@ export function OverviewContentManager({
             </div>
 
             <div className="space-y-2 text-xs">
-              <div className="py-1 border-b border-[#e6ebe6] space-y-1">
+              <div className="py-1.5 border-b border-[#e6ebe6] space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[#4a554a] font-semibold">
-                    Owner &amp; Hotline Numbers ({resolvedContactNumbers.length})
+                    Official Phone &amp; WhatsApp Lines ({resolvedContactNumbers.length})
                   </span>
-                  <span className="font-mono font-bold text-[#171c18]">
-                    {contactSettings.whatsappDisplay}
+                  <span className="font-mono font-bold text-[#1b5e20] text-[11px]">
+                    WA Checkout: {contactSettings.whatsappDisplay}
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="grid grid-cols-1 gap-1.5">
                   {resolvedContactNumbers.map((entry) => (
-                    <span
+                    <div
                       key={entry.id}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#f0f5ee] text-[#1b5e20] text-[10px] font-semibold"
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-[#f0f5ee] text-[#1b5e20] text-[11px]"
                     >
-                      <span>{entry.label}:</span>
-                      <span className="font-mono font-bold">{entry.number}</span>
-                    </span>
+                      <span className="font-semibold">{entry.label}</span>
+                      <span className="font-mono font-bold text-[#171c18]">{entry.number}</span>
+                    </div>
                   ))}
                 </div>
               </div>
@@ -2410,10 +2414,10 @@ export function OverviewContentManager({
               {/* Contact & Bank Quick Edit */}
               {editModal.kind === 'contact' && (
                 <div className="space-y-4">
-                  <div className="p-3.5 rounded-xl bg-[#f0f5ee] border border-[#a5d6a7]/60 space-y-2.5">
+                  <div className="p-3.5 rounded-xl bg-[#f0f5ee] border border-[#a5d6a7]/60 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-extrabold uppercase text-[11px] text-[#1b5e20]">
-                        Owner &amp; Hotline Contact Numbers
+                        3 Official Phone Numbers (Company Hotline, Korean Owner, WhatsApp)
                       </span>
                       <button
                         type="button"
@@ -2437,111 +2441,123 @@ export function OverviewContentManager({
                         className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#1b5e20] text-white text-[10px] font-bold uppercase"
                       >
                         <Plus className="w-3 h-3" />
-                        <span>Add Number</span>
+                        <span>Add Extra</span>
                       </button>
                     </div>
                     <div className="space-y-2">
-                      {getResolvedContactNumbers(editModal.data).map((entry) => (
-                        <div
-                          key={entry.id}
-                          className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-[#e6ebe6]"
-                        >
-                          <input
-                            type="text"
-                            value={entry.label}
-                            onChange={(e) => {
-                              const nextList = getResolvedContactNumbers(editModal.data).map((item) =>
-                                item.id === entry.id ? { ...item, label: e.target.value } : item
-                              );
-                              setEditModal({
-                                kind: 'contact',
-                                data: { ...editModal.data, contactNumbers: nextList },
-                              });
-                            }}
-                            placeholder="Label"
-                            className="sm:col-span-4 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5"
-                          />
-                          <input
-                            type="text"
-                            value={entry.number}
-                            onChange={(e) => {
-                              const nextList = getResolvedContactNumbers(editModal.data).map((item) =>
-                                item.id === entry.id ? { ...item, number: e.target.value } : item
-                              );
-                              setEditModal({
-                                kind: 'contact',
-                                data: { ...editModal.data, contactNumbers: nextList },
-                              });
-                            }}
-                            placeholder="+94 77..."
-                            className="sm:col-span-4 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5 font-mono"
-                          />
-                          <select
-                            value={entry.type}
-                            onChange={(e) => {
-                              const nextList = getResolvedContactNumbers(editModal.data).map((item) =>
-                                item.id === entry.id
-                                  ? {
-                                      ...item,
-                                      type: e.target.value as ContactNumberEntry['type'],
-                                    }
-                                  : item
-                              );
-                              setEditModal({
-                                kind: 'contact',
-                                data: { ...editModal.data, contactNumbers: nextList },
-                              });
-                            }}
-                            className="sm:col-span-2 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2 py-1.5"
+                      {getResolvedContactNumbers(editModal.data).map((entry) => {
+                        const isCoreLine =
+                          entry.id === 'company-hotline' ||
+                          entry.id === 'korean-owner' ||
+                          entry.id === 'whatsapp-line';
+                        return (
+                          <div
+                            key={entry.id}
+                            className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-[#e6ebe6]"
                           >
-                            <option value="both">Call &amp; WA</option>
-                            <option value="phone">Call</option>
-                            <option value="whatsapp">WhatsApp</option>
-                          </select>
-                          <div className="sm:col-span-2 flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextList = getResolvedContactNumbers(editModal.data).map(
-                                  (item) => ({ ...item, isPrimary: item.id === entry.id })
+                            <input
+                              type="text"
+                              value={entry.label}
+                              readOnly={isCoreLine}
+                              onChange={(e) => {
+                                const nextList = getResolvedContactNumbers(editModal.data).map((item) =>
+                                  item.id === entry.id ? { ...item, label: e.target.value } : item
                                 );
                                 setEditModal({
                                   kind: 'contact',
                                   data: { ...editModal.data, contactNumbers: nextList },
                                 });
                               }}
-                              className={`px-2 py-1 rounded text-[10px] font-bold ${
-                                entry.isPrimary
-                                  ? 'bg-[#1b5e20] text-white'
-                                  : 'bg-[#f5f7f5] text-[#4a554a]'
+                              placeholder="Label"
+                              className={`sm:col-span-4 border border-[#e6ebe6] rounded px-2.5 py-1.5 font-semibold ${
+                                isCoreLine ? 'bg-[#e8f5e9]/60 text-[#1b5e20]' : 'bg-[#f5f7f5]'
                               }`}
-                            >
-                              {entry.isPrimary ? 'Primary' : 'Main'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const remaining = getResolvedContactNumbers(editModal.data).filter(
-                                  (item) => item.id !== entry.id
+                            />
+                            <input
+                              type="text"
+                              value={entry.number}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                const nextList = getResolvedContactNumbers(editModal.data).map((item) =>
+                                  item.id === entry.id ? { ...item, number: val } : item
                                 );
-                                if (remaining.length === 0) return;
+                                const patched: ContactSettings = {
+                                  ...editModal.data,
+                                  contactNumbers: nextList,
+                                };
+                                if (entry.id === 'company-hotline') {
+                                  patched.companyHotline = val;
+                                  patched.primaryPhone = val;
+                                } else if (entry.id === 'korean-owner') {
+                                  patched.koreanOwnerPhone = val;
+                                  patched.secondaryPhone = val;
+                                } else if (entry.id === 'whatsapp-line') {
+                                  patched.whatsappDisplay = val;
+                                  const digits = normalizePhoneDigits(val);
+                                  if (digits) patched.whatsappNumber = digits;
+                                }
                                 setEditModal({
                                   kind: 'contact',
-                                  data: { ...editModal.data, contactNumbers: remaining },
+                                  data: patched,
                                 });
                               }}
-                              className="p-1 text-[#ba1a1a] hover:bg-[#ffdad6]/40 rounded"
+                              placeholder="+94 77..."
+                              className="sm:col-span-4 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5 font-mono font-bold"
+                            />
+                            <select
+                              value={entry.type}
+                              disabled={entry.id === 'whatsapp-line'}
+                              onChange={(e) => {
+                                const nextList = getResolvedContactNumbers(editModal.data).map((item) =>
+                                  item.id === entry.id
+                                    ? {
+                                        ...item,
+                                        type: e.target.value as ContactNumberEntry['type'],
+                                      }
+                                    : item
+                                );
+                                setEditModal({
+                                  kind: 'contact',
+                                  data: { ...editModal.data, contactNumbers: nextList },
+                                });
+                              }}
+                              className="sm:col-span-3 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2 py-1.5"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                              <option value="both">Call &amp; WA</option>
+                              <option value="phone">Voice Call</option>
+                              <option value="whatsapp">WhatsApp</option>
+                            </select>
+                            <div className="sm:col-span-1 flex items-center justify-end">
+                              {isCoreLine ? (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase bg-[#e8f5e9] text-[#1b5e20]">
+                                  Core
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const remaining = getResolvedContactNumbers(editModal.data).filter(
+                                      (item) => item.id !== entry.id
+                                    );
+                                    setEditModal({
+                                      kind: 'contact',
+                                      data: { ...editModal.data, contactNumbers: remaining },
+                                    });
+                                  }}
+                                  className="p-1 text-[#ba1a1a] hover:bg-[#ffdad6]/40 rounded"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                      <label className="font-bold block mb-1">WhatsApp Order Number *</label>
+                      <label className="font-bold block mb-1">WhatsApp Order Digits (E.164) *</label>
                       <input
                         type="text"
                         required
@@ -2556,15 +2572,14 @@ export function OverviewContentManager({
                       />
                     </div>
                     <div>
-                      <label className="font-bold block mb-1">WhatsApp Display *</label>
+                      <label className="font-bold block mb-1">WhatsApp Button Label</label>
                       <input
                         type="text"
-                        required
-                        value={editModal.data.whatsappDisplay}
+                        value={editModal.data.whatsappButtonLabel}
                         onChange={(e) =>
                           setEditModal({
                             kind: 'contact',
-                            data: { ...editModal.data, whatsappDisplay: e.target.value },
+                            data: { ...editModal.data, whatsappButtonLabel: e.target.value },
                           })
                         }
                         className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"

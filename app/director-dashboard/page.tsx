@@ -30,6 +30,7 @@ function DirectorDashboardContent() {
     collections,
     activeOffers,
     contactSettings,
+    resolvedContactNumbers,
     websiteSettings,
     footerSettings,
   } = useCms();
@@ -241,12 +242,20 @@ function DirectorDashboardContent() {
                 <p className="text-[#4a554a]">Branch: {contactSettings.secondaryBank.branch}</p>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#e8f5e9]/60 border border-[#a5d6a7] space-y-1">
+              <div className="p-4 rounded-xl bg-[#e8f5e9]/60 border border-[#a5d6a7] space-y-2">
                 <div className="flex items-center gap-2 font-bold text-[#1b5e20]">
                   <Phone className="w-4 h-4" />
-                  <span>WhatsApp Orders: {contactSettings.whatsappDisplay}</span>
+                  <span>Official Contact Numbers</span>
                 </div>
-                <p className="text-[#4a554a]">{contactSettings.email}</p>
+                <div className="space-y-1">
+                  {resolvedContactNumbers.map((entry) => (
+                    <div key={entry.id} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-[#4a554a] font-semibold">{entry.label}</span>
+                      <span className="font-mono font-bold text-[#171c18]">{entry.number}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[#4a554a] pt-1 border-t border-[#a5d6a7]/50">{contactSettings.email}</p>
               </div>
             </div>
           </section>

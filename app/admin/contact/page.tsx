@@ -10,8 +10,8 @@ import {
   Phone,
   Plus,
   Save,
-  Star,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { AdminGuard } from '@/components/admin/AdminGuard';
@@ -38,7 +38,6 @@ function ContactBanksContent() {
   const [newLabel, setNewLabel] = useState('');
   const [newNumber, setNewNumber] = useState('');
   const [newType, setNewType] = useState<ContactNumberEntry['type']>('both');
-  const [newPrimary, setNewPrimary] = useState(false);
 
   const form = useMemo(
     () => localDraft ?? contactSettings,
@@ -48,8 +47,21 @@ function ContactBanksContent() {
     () => getResolvedContactNumbers(form),
     [form]
   );
-  const dirty = localDraft !== null;
 
+  const companyHotlineEntry =
+    contactNumbers.find((entry) => entry.id === 'company-hotline') || contactNumbers[0];
+  const koreanOwnerEntry =
+    contactNumbers.find((entry) => entry.id === 'korean-owner') || contactNumbers[1];
+  const whatsappEntry =
+    contactNumbers.find((entry) => entry.id === 'whatsapp-line') || contactNumbers[2];
+  const extraNumbers = contactNumbers.filter(
+    (entry) =>
+      entry.id !== 'company-hotline' &&
+      entry.id !== 'korean-owner' &&
+      entry.id !== 'whatsapp-line'
+  );
+
+  const dirty = localDraft !== null;
   const actor = user ? { uid: user.uid, email: user.email || 'owner' } : undefined;
 
   const updateForm = (patch: Partial<ContactSettings>) => {
@@ -73,38 +85,66 @@ function ContactBanksContent() {
     }
   };
 
-  const applyNumbersUpdate = (
+  const buildSyncedDraft = (
     nextNumbers: ContactNumberEntry[],
-    makePrimaryId?: string
+    overrides?: Partial<ContactSettings>
   ): ContactSettings => {
-    const finalized =
-      makePrimaryId
-        ? nextNumbers.map((entry) => ({
-            ...entry,
-            isPrimary: entry.id === makePrimaryId,
-          }))
-        : nextNumbers.some((n) => n.isPrimary)
-        ? nextNumbers
-        : nextNumbers.map((entry, idx) => ({ ...entry, isPrimary: idx === 0 }));
+    const hotline =
+      nextNumbers.find((n) => n.id === 'company-hotline')?.number ||
+      form.companyHotline ||
+      '+94 77 084 7071';
+    const koreanOwner =
+      nextNumbers.find((n) => n.id === 'korean-owner')?.number ||
+      form.koreanOwnerPhone ||
+      '+94 77 084 7071';
+    const whatsappDisp =
+      nextNumbers.find((n) => n.id === 'whatsapp-line')?.number ||
+      form.whatsappDisplay ||
+      '+94 77 084 7071';
 
-    const primaryEntry = finalized.find((n) => n.isPrimary) || finalized[0];
-    const whatsappEntry =
-      finalized.find((n) => n.isPrimary && (n.type === 'whatsapp' || n.type === 'both')) ||
-      finalized.find((n) => n.type === 'whatsapp' || n.type === 'both') ||
-      primaryEntry;
-
-    return {
+    const merged: ContactSettings = {
       ...form,
-      contactNumbers: finalized,
-      primaryPhone: primaryEntry?.number || form.primaryPhone || form.whatsappDisplay,
-      whatsappDisplay: whatsappEntry?.number || form.whatsappDisplay,
+      ...overrides,
+      companyHotline: overrides?.companyHotline ?? hotline,
+      koreanOwnerPhone: overrides?.koreanOwnerPhone ?? koreanOwner,
+      primaryPhone: overrides?.companyHotline ?? hotline,
+      secondaryPhone: overrides?.koreanOwnerPhone ?? koreanOwner,
+      whatsappDisplay: overrides?.whatsappDisplay ?? whatsappDisp,
       whatsappNumber:
-        normalizePhoneDigits(whatsappEntry?.number || '') || form.whatsappNumber,
-      secondaryPhone: finalized.find((n) => n.id !== primaryEntry?.id)?.number || '',
+        overrides?.whatsappNumber ??
+        (normalizePhoneDigits(overrides?.whatsappDisplay ?? whatsappDisp) ||
+          form.whatsappNumber ||
+          '94770847071'),
+      contactNumbers: nextNumbers,
     };
+    return merged;
   };
 
-  const handleAddNumber = async () => {
+  const handleCoreNumberChange = (
+    roleId: 'company-hotline' | 'korean-owner' | 'whatsapp-line',
+    patch: { number?: string; type?: ContactNumberEntry['type'] }
+  ) => {
+    const nextNumbers = contactNumbers.map((entry) =>
+      entry.id === roleId ? { ...entry, ...patch } : entry
+    );
+    const overrides: Partial<ContactSettings> = {};
+    if (patch.number !== undefined) {
+      if (roleId === 'company-hotline') {
+        overrides.companyHotline = patch.number;
+        overrides.primaryPhone = patch.number;
+      } else if (roleId === 'korean-owner') {
+        overrides.koreanOwnerPhone = patch.number;
+        overrides.secondaryPhone = patch.number;
+      } else if (roleId === 'whatsapp-line') {
+        overrides.whatsappDisplay = patch.number;
+        const digits = normalizePhoneDigits(patch.number);
+        if (digits) overrides.whatsappNumber = digits;
+      }
+    }
+    updateForm(buildSyncedDraft(nextNumbers, overrides));
+  };
+
+  const handleAddExtraNumber = async () => {
     const cleanedNum = newNumber.trim();
     if (cleanedNum.length < 5) {
       setError('Please enter a valid phone or WhatsApp number (at least 5 characters).');
@@ -116,66 +156,65 @@ function ContactBanksContent() {
       label: newLabel.trim() || 'Additional Hotline',
       number: cleanedNum,
       type: newType,
-      isPrimary: newPrimary || contactNumbers.length === 0,
+      isPrimary: false,
     };
-    const base = newPrimary
-      ? contactNumbers.map((item) => ({ ...item, isPrimary: false }))
-      : [...contactNumbers];
-    const nextDraft = applyNumbersUpdate([...base, entry], newPrimary ? id : undefined);
+    const nextDraft = buildSyncedDraft([...contactNumbers, entry]);
     setNewLabel('');
     setNewNumber('');
     setNewType('both');
-    setNewPrimary(false);
     await persistContact(
       nextDraft,
       `Added & synced "${entry.label}" (${entry.number}) live across the website.`
     );
   };
 
-  const handleUpdateNumber = (
+  const handleUpdateExtraNumber = (
     id: string,
     patch: Partial<ContactNumberEntry>
   ) => {
     const nextNumbers = contactNumbers.map((item) =>
       item.id === id ? { ...item, ...patch } : item
     );
-    updateForm(applyNumbersUpdate(nextNumbers));
+    updateForm(buildSyncedDraft(nextNumbers));
   };
 
-  const handleSetPrimary = async (id: string) => {
-    const nextDraft = applyNumbersUpdate(contactNumbers, id);
-    await persistContact(
-      nextDraft,
-      'Updated primary owner hotline and WhatsApp routing live.'
-    );
-  };
-
-  const handleDeleteNumber = async (id: string) => {
-    if (contactNumbers.length <= 1) {
-      setError('At least one official contact number must remain active for the storefront.');
-      return;
-    }
+  const handleDeleteExtraNumber = async (id: string) => {
     const remaining = contactNumbers.filter((item) => item.id !== id);
-    const nextDraft = applyNumbersUpdate(remaining);
-    await persistContact(nextDraft, 'Removed contact number and updated storefront live.');
+    const nextDraft = buildSyncedDraft(remaining);
+    await persistContact(nextDraft, 'Removed extra contact number and updated storefront live.');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const hotlineNum = (companyHotlineEntry?.number || '').trim();
+    const ownerNum = (koreanOwnerEntry?.number || '').trim();
+    const waNum = (whatsappEntry?.number || '').trim();
+
+    if (hotlineNum.length < 5 || ownerNum.length < 5 || waNum.length < 5) {
+      setError(
+        'Please provide valid numbers (at least 5 characters) for Company Hotline, Korean Owner, and WhatsApp.'
+      );
+      return;
+    }
+
     const cleanedNumbers = contactNumbers
       .map((item) => ({
         ...item,
-        label: item.label.trim() || 'Hotline',
+        label: item.label.trim() || 'Contact Line',
         number: item.number.trim(),
       }))
       .filter((item) => item.number.length >= 5);
 
-    if (cleanedNumbers.length === 0) {
-      setError('Please provide at least one active phone or WhatsApp contact number.');
-      return;
-    }
+    const synced = buildSyncedDraft(cleanedNumbers, {
+      companyHotline: hotlineNum,
+      koreanOwnerPhone: ownerNum,
+      whatsappDisplay: waNum,
+      whatsappNumber:
+        normalizePhoneDigits(form.whatsappNumber) ||
+        normalizePhoneDigits(waNum) ||
+        '94770847071',
+    });
 
-    const synced = applyNumbersUpdate(cleanedNumbers);
     await persistContact(
       {
         ...synced,
@@ -191,19 +230,20 @@ function ContactBanksContent() {
         whatsappButtonLabel: form.whatsappButtonLabel.trim() || 'Send Order via WhatsApp',
         contactButtonLabel: form.contactButtonLabel.trim() || 'Send Inquiry',
       },
-      'Contact numbers, Matara Headquarters details, and bank accounts synced live.'
+      'Company Hotline, Korean Owner, WhatsApp, Matara Headquarters details, and bank accounts synced live.'
     );
   };
 
   return (
     <AdminShell
       title="Contact Management"
-      subtitle="Manage owner phone & WhatsApp hotlines, real-time contact displays, Matara Headquarters details, and bank transfer accounts."
+      subtitle="Manage separate phone numbers for Company Hotline, Korean Owner, and WhatsApp — reflected live across the entire website."
       actions={
         <div className="flex items-center justify-between w-full gap-3">
           <span className="text-xs text-[#4a554a]">
-            Active WhatsApp Checkout: {form.whatsappDisplay} ({form.whatsappNumber})
-            {dirty ? ' (Unsaved edits)' : ''}
+            WhatsApp Orders: {whatsappEntry?.number || form.whatsappDisplay} (
+            {normalizePhoneDigits(whatsappEntry?.number || form.whatsappNumber)})
+            {dirty ? ' • Unsaved edits' : ''}
           </span>
           <button
             type="submit"
@@ -238,17 +278,17 @@ function ContactBanksContent() {
           </div>
         )}
 
-        {/* Owner & Storefront Contact Numbers Manager */}
+        {/* Three Dedicated Official Phone Numbers */}
         <section className="bg-white rounded-2xl border border-[#e6ebe6] p-6 shadow-xs space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#e6ebe6]">
             <div className="flex items-center gap-2">
               <Phone className="w-4 h-4 text-[#1b5e20]" />
               <div>
                 <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#171c18]">
-                  Owner &amp; Storefront Contact Numbers
+                  Official Storefront Phone &amp; WhatsApp Numbers (3 Primary Lines)
                 </h2>
                 <p className="text-[11px] text-[#4a554a]">
-                  Displayed in real time on Homepage Matara Headquarters, Contacts page, Footer, Top Bar, and Order Tracking.
+                  Displayed everywhere contact details appear: Contacts page, Footer, Homepage Matara Headquarters, Header, About, and Order Tracking.
                 </p>
               </div>
             </div>
@@ -257,167 +297,138 @@ function ContactBanksContent() {
             </span>
           </div>
 
-          <div className="space-y-3">
-            {contactNumbers.map((entry) => (
-              <div
-                key={entry.id}
-                className={`p-4 rounded-xl border grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs ${
-                  entry.isPrimary
-                    ? 'bg-[#f0f5ee] border-[#a5d6a7]'
-                    : 'bg-[#f5f7f5] border-[#e6ebe6]'
-                }`}
-              >
-                <div className="md:col-span-4">
-                  <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
-                    Department / Label
-                  </label>
-                  <input
-                    type="text"
-                    value={entry.label}
-                    onChange={(e) => handleUpdateNumber(entry.id, { label: e.target.value })}
-                    className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-semibold"
-                  />
-                </div>
-                <div className="md:col-span-3">
-                  <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
-                    Phone / WhatsApp Number
-                  </label>
-                  <input
-                    type="text"
-                    value={entry.number}
-                    onChange={(e) => handleUpdateNumber(entry.id, { number: e.target.value })}
-                    className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono font-bold"
-                  />
-                </div>
-                <div className="md:col-span-2">
-                  <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
-                    Channel Type
-                  </label>
-                  <select
-                    value={entry.type}
-                    onChange={(e) =>
-                      handleUpdateNumber(entry.id, {
-                        type: e.target.value as ContactNumberEntry['type'],
-                      })
-                    }
-                    className="w-full bg-white border border-[#e6ebe6] rounded-lg px-2.5 py-2 font-semibold"
-                  >
-                    <option value="both">Call &amp; WhatsApp</option>
-                    <option value="phone">Voice Call Only</option>
-                    <option value="whatsapp">WhatsApp Only</option>
-                  </select>
-                </div>
-                <div className="md:col-span-3 flex items-center justify-end gap-2 pt-4 md:pt-0">
-                  {entry.isPrimary ? (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#1b5e20] text-white text-[10px] font-extrabold uppercase tracking-wider">
-                      <Star className="w-3 h-3 fill-current" />
-                      <span>Primary</span>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => void handleSetPrimary(entry.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#e6ebe6] hover:border-[#1b5e20] text-[#171c18] text-[10px] font-bold uppercase tracking-wider"
-                    >
-                      <Star className="w-3 h-3 text-[#388e3c]" />
-                      <span>Set Primary</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={saving || contactNumbers.length <= 1}
-                    onClick={() => void handleDeleteNumber(entry.id)}
-                    title="Remove number"
-                    className="p-2 rounded-lg bg-white border border-[#e6ebe6] text-[#ba1a1a] hover:bg-[#ffdad6]/40 disabled:opacity-40"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            {/* 1. Company Hotline */}
+            <div className="p-4 rounded-xl bg-[#f0f5ee] border border-[#a5d6a7] space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[#1b5e20]">
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>1. Company Hotline</span>
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#1b5e20] text-white">
+                  HQ Line
+                </span>
               </div>
-            ))}
-          </div>
-
-          {/* Add New Contact Number */}
-          <div className="p-4 rounded-xl bg-[#fafcfb] border border-dashed border-[#a5d6a7] space-y-3">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
-              Add Owner / Support Contact Number
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs items-end">
-              <div className="md:col-span-4">
-                <label className="font-bold block mb-1">Label</label>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                  Phone Number *
+                </label>
                 <input
                   type="text"
-                  value={newLabel}
-                  onChange={(e) => setNewLabel(e.target.value)}
-                  placeholder="e.g. Owner Mobile / Dispatch Desk"
-                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2"
+                  required
+                  value={companyHotlineEntry?.number || ''}
+                  onChange={(e) =>
+                    handleCoreNumberChange('company-hotline', { number: e.target.value })
+                  }
+                  placeholder="+94 77 084 7071"
+                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono font-bold text-sm"
                 />
               </div>
-              <div className="md:col-span-3">
-                <label className="font-bold block mb-1">Number</label>
-                <input
-                  type="text"
-                  value={newNumber}
-                  onChange={(e) => setNewNumber(e.target.value)}
-                  placeholder="+94 7X XXX XXXX"
-                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="font-bold block mb-1">Channel Type</label>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                  Call / Channel Action
+                </label>
                 <select
-                  value={newType}
-                  onChange={(e) => setNewType(e.target.value as ContactNumberEntry['type'])}
-                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-2.5 py-2"
+                  value={companyHotlineEntry?.type || 'phone'}
+                  onChange={(e) =>
+                    handleCoreNumberChange('company-hotline', {
+                      type: e.target.value as ContactNumberEntry['type'],
+                    })
+                  }
+                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-2.5 py-2 font-semibold"
                 >
-                  <option value="both">Call &amp; WhatsApp</option>
-                  <option value="phone">Voice Call Only</option>
-                  <option value="whatsapp">WhatsApp Only</option>
+                  <option value="phone">Voice Call</option>
+                  <option value="both">Voice Call &amp; WhatsApp</option>
                 </select>
               </div>
-              <div className="md:col-span-3 flex items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#171c18] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newPrimary}
-                    onChange={(e) => setNewPrimary(e.target.checked)}
-                    className="w-4 h-4 accent-[#1b5e20]"
-                  />
-                  <span>Primary</span>
+            </div>
+
+            {/* 2. Korean Owner */}
+            <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[#171c18]">
+                  <UserCheck className="w-3.5 h-3.5 text-[#1b5e20]" />
+                  <span>2. Korean Owner</span>
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-[#e6ebe6] text-[#1b5e20]">
+                  Executive Line
+                </span>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                  Korean Owner Number *
                 </label>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleAddNumber()}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60"
+                <input
+                  type="text"
+                  required
+                  value={koreanOwnerEntry?.number || ''}
+                  onChange={(e) =>
+                    handleCoreNumberChange('korean-owner', { number: e.target.value })
+                  }
+                  placeholder="+82 10 ... or +94 7X ..."
+                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono font-bold text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                  Call / Channel Action
+                </label>
+                <select
+                  value={koreanOwnerEntry?.type || 'phone'}
+                  onChange={(e) =>
+                    handleCoreNumberChange('korean-owner', {
+                      type: e.target.value as ContactNumberEntry['type'],
+                    })
+                  }
+                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-2.5 py-2 font-semibold"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Add &amp; Sync</span>
-                </button>
+                  <option value="phone">Voice Call</option>
+                  <option value="both">Voice Call &amp; WhatsApp</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 3. WhatsApp */}
+            <div className="p-4 rounded-xl bg-[#e8f5e9]/70 border border-[#81c784] space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[#1b5e20]">
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>3. WhatsApp</span>
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#4caf50] text-[#002204]">
+                  Orders &amp; Chat
+                </span>
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                  WhatsApp Display Number *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={whatsappEntry?.number || ''}
+                  onChange={(e) =>
+                    handleCoreNumberChange('whatsapp-line', { number: e.target.value })
+                  }
+                  placeholder="+94 77 084 7071"
+                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono font-bold text-sm"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                  WhatsApp Checkout Link Digits (E.164)
+                </label>
+                <input
+                  type="text"
+                  value={form.whatsappNumber}
+                  onChange={(e) => updateForm({ whatsappNumber: e.target.value })}
+                  className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono font-semibold"
+                />
               </div>
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[#e6ebe6] grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <div>
-              <label className="font-bold block mb-1">Active WhatsApp Routing (E.164)</label>
-              <input
-                type="text"
-                value={form.whatsappNumber}
-                onChange={(e) => updateForm({ whatsappNumber: e.target.value })}
-                className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono"
-              />
-            </div>
-            <div>
-              <label className="font-bold block mb-1">Formatted WhatsApp Display</label>
-              <input
-                type="text"
-                value={form.whatsappDisplay}
-                onChange={(e) => updateForm({ whatsappDisplay: e.target.value })}
-                className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"
-              />
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs pt-2 border-t border-[#e6ebe6]">
             <div>
               <label className="font-bold block mb-1">Checkout WhatsApp Button Label</label>
               <input
@@ -426,6 +437,145 @@ function ContactBanksContent() {
                 onChange={(e) => updateForm({ whatsappButtonLabel: e.target.value })}
                 className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"
               />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">Contact Form CTA Label</label>
+              <input
+                type="text"
+                value={form.contactButtonLabel}
+                onChange={(e) => updateForm({ contactButtonLabel: e.target.value })}
+                className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"
+              />
+            </div>
+          </div>
+
+          {/* Optional Extra Contact Numbers */}
+          <div className="pt-4 border-t border-[#e6ebe6] space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#171c18]">
+                Additional Department Numbers (Optional)
+              </h3>
+              <span className="text-[11px] text-[#4a554a]">
+                {extraNumbers.length} extra line{extraNumbers.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            {extraNumbers.length > 0 && (
+              <div className="space-y-2.5">
+                {extraNumbers.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="p-3.5 rounded-xl border bg-[#f5f7f5] border-[#e6ebe6] grid grid-cols-1 md:grid-cols-12 gap-3 items-center text-xs"
+                  >
+                    <div className="md:col-span-4">
+                      <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                        Label
+                      </label>
+                      <input
+                        type="text"
+                        value={entry.label}
+                        onChange={(e) =>
+                          handleUpdateExtraNumber(entry.id, { label: e.target.value })
+                        }
+                        className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-semibold"
+                      />
+                    </div>
+                    <div className="md:col-span-4">
+                      <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                        Number
+                      </label>
+                      <input
+                        type="text"
+                        value={entry.number}
+                        onChange={(e) =>
+                          handleUpdateExtraNumber(entry.id, { number: e.target.value })
+                        }
+                        className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono font-bold"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">
+                        Channel
+                      </label>
+                      <select
+                        value={entry.type}
+                        onChange={(e) =>
+                          handleUpdateExtraNumber(entry.id, {
+                            type: e.target.value as ContactNumberEntry['type'],
+                          })
+                        }
+                        className="w-full bg-white border border-[#e6ebe6] rounded-lg px-2.5 py-2 font-semibold"
+                      >
+                        <option value="both">Call &amp; WhatsApp</option>
+                        <option value="phone">Voice Call Only</option>
+                        <option value="whatsapp">WhatsApp Only</option>
+                      </select>
+                    </div>
+                    <div className="md:col-span-1 flex justify-end pt-4 md:pt-0">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleDeleteExtraNumber(entry.id)}
+                        title="Remove extra number"
+                        className="p-2 rounded-lg bg-white border border-[#e6ebe6] text-[#ba1a1a] hover:bg-[#ffdad6]/40 disabled:opacity-40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="p-4 rounded-xl bg-[#fafcfb] border border-dashed border-[#a5d6a7] space-y-3">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
+                Add Extra Contact Number
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 text-xs items-end">
+                <div className="md:col-span-4">
+                  <label className="font-bold block mb-1">Label</label>
+                  <input
+                    type="text"
+                    value={newLabel}
+                    onChange={(e) => setNewLabel(e.target.value)}
+                    placeholder="e.g. Wholesale / Courier Desk"
+                    className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="font-bold block mb-1">Number</label>
+                  <input
+                    type="text"
+                    value={newNumber}
+                    onChange={(e) => setNewNumber(e.target.value)}
+                    placeholder="+94 7X XXX XXXX"
+                    className="w-full bg-white border border-[#e6ebe6] rounded-lg px-3 py-2 font-mono"
+                  />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="font-bold block mb-1">Channel Type</label>
+                  <select
+                    value={newType}
+                    onChange={(e) => setNewType(e.target.value as ContactNumberEntry['type'])}
+                    className="w-full bg-white border border-[#e6ebe6] rounded-lg px-2.5 py-2"
+                  >
+                    <option value="both">Call &amp; WhatsApp</option>
+                    <option value="phone">Voice Call Only</option>
+                    <option value="whatsapp">WhatsApp Only</option>
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleAddExtraNumber()}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -466,15 +616,6 @@ function ContactBanksContent() {
                   type="email"
                   value={form.privacyEmail}
                   onChange={(e) => updateForm({ privacyEmail: e.target.value })}
-                  className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Contact Form CTA Label</label>
-                <input
-                  type="text"
-                  value={form.contactButtonLabel}
-                  onChange={(e) => updateForm({ contactButtonLabel: e.target.value })}
                   className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"
                 />
               </div>
@@ -544,7 +685,7 @@ function ContactBanksContent() {
               <div className="p-3 rounded-lg bg-[#f0f5ee] text-[11px] text-[#1b5e20] flex items-center gap-2">
                 <MessageCircle className="w-4 h-4 shrink-0" />
                 <span>
-                  All edits immediately sync to Matara Headquarters cards, Footer, Header, and Contact page.
+                  All edits immediately sync to Matara Headquarters cards, Footer, Header, About, Track Order, and Contacts page.
                 </span>
               </div>
             </div>

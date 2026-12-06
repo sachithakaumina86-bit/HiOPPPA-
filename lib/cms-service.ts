@@ -527,109 +527,161 @@ export function toWhatsAppHref(phone: string, message?: string): string {
 
 export function getResolvedContactNumbers(contact: ContactSettings): ContactNumberEntry[] {
   const rawList = Array.isArray(contact.contactNumbers) ? contact.contactNumbers : [];
-  const validList: ContactNumberEntry[] = [];
-  const seenIds = new Set<string>();
+  const byId = new Map<string, ContactNumberEntry>();
 
-  for (let i = 0; i < rawList.length && validList.length < 20; i++) {
+  for (const item of rawList) {
+    if (item && typeof item.id === 'string') {
+      byId.set(item.id, item);
+    }
+  }
+
+  const hotlineEntry =
+    byId.get('company-hotline') ||
+    rawList.find((item) => item?.label?.trim().toLowerCase() === 'company hotline');
+  const ownerEntry =
+    byId.get('korean-owner') ||
+    rawList.find((item) => item?.label?.trim().toLowerCase() === 'korean owner');
+  const whatsappEntry =
+    byId.get('whatsapp-line') ||
+    rawList.find((item) => item?.label?.trim().toLowerCase() === 'whatsapp');
+
+  const companyHotline = (
+    contact.companyHotline?.trim() ||
+    hotlineEntry?.number?.trim() ||
+    contact.primaryPhone?.trim() ||
+    contact.whatsappDisplay?.trim() ||
+    '+94 77 084 7071'
+  ).slice(0, 40);
+
+  const koreanOwnerPhone = (
+    contact.koreanOwnerPhone?.trim() ||
+    ownerEntry?.number?.trim() ||
+    contact.secondaryPhone?.trim() ||
+    '+94 77 084 7071'
+  ).slice(0, 40);
+
+  const whatsappDisplay = (
+    contact.whatsappDisplay?.trim() ||
+    whatsappEntry?.number?.trim() ||
+    '+94 77 084 7071'
+  ).slice(0, 40);
+
+  const coreIds = new Set([
+    'company-hotline',
+    'korean-owner',
+    'whatsapp-line',
+    hotlineEntry?.id || '',
+    ownerEntry?.id || '',
+    whatsappEntry?.id || '',
+  ]);
+
+  const hotlineType: ContactNumberEntry['type'] =
+    hotlineEntry?.type === 'phone' || hotlineEntry?.type === 'whatsapp' || hotlineEntry?.type === 'both'
+      ? hotlineEntry.type
+      : 'phone';
+  const ownerType: ContactNumberEntry['type'] =
+    ownerEntry?.type === 'phone' || ownerEntry?.type === 'whatsapp' || ownerEntry?.type === 'both'
+      ? ownerEntry.type
+      : 'phone';
+
+  const result: ContactNumberEntry[] = [
+    {
+      id: 'company-hotline',
+      label: hotlineEntry?.label?.trim().slice(0, 80) || 'Company Hotline',
+      number: companyHotline,
+      type: hotlineType,
+      isPrimary: true,
+    },
+    {
+      id: 'korean-owner',
+      label: ownerEntry?.label?.trim().slice(0, 80) || 'Korean Owner',
+      number: koreanOwnerPhone,
+      type: ownerType,
+      isPrimary: false,
+    },
+    {
+      id: 'whatsapp-line',
+      label: whatsappEntry?.label?.trim().slice(0, 80) || 'WhatsApp',
+      number: whatsappDisplay,
+      type: 'whatsapp',
+      isPrimary: false,
+    },
+  ];
+
+  const seenIds = new Set(result.map((entry) => entry.id));
+
+  for (let i = 0; i < rawList.length && result.length < 20; i++) {
     const item = rawList[i];
-    const num = typeof item?.number === 'string' ? item.number.trim().slice(0, 40) : '';
+    if (!item) continue;
+    const itemId = toSafeId(item.id || `num-${i + 1}`, 'contact');
+    const itemLabel = typeof item.label === 'string' ? item.label.trim().slice(0, 80) : '';
+    const isLegacySeeded =
+      itemId === 'owner-primary' &&
+      (!itemLabel || itemLabel.toLowerCase() === 'owner hotline & whatsapp');
+    if (isLegacySeeded || coreIds.has(item.id) || seenIds.has(itemId)) continue;
+
+    const num = typeof item.number === 'string' ? item.number.trim().slice(0, 40) : '';
     if (num.length < 5) continue;
-    const baseId = toSafeId(item?.id || `num-${i + 1}`, 'contact');
-    const id = seenIds.has(baseId) ? `${baseId}_${i + 1}` : baseId;
-    seenIds.add(id);
+
+    seenIds.add(itemId);
     const type: ContactNumberEntry['type'] =
-      item?.type === 'phone' || item?.type === 'whatsapp' || item?.type === 'both'
+      item.type === 'phone' || item.type === 'whatsapp' || item.type === 'both'
         ? item.type
         : 'both';
-    validList.push({
-      id,
-      label:
-        (typeof item?.label === 'string' && item.label.trim().slice(0, 80)) ||
-        (i === 0 ? 'Owner Hotline' : `Contact Line ${i + 1}`),
+    result.push({
+      id: itemId,
+      label: itemLabel || `Additional Line ${result.length - 2}`,
       number: num,
       type,
-      isPrimary: Boolean(item?.isPrimary),
-    });
-  }
-
-  if (validList.length > 0) {
-    const hasPrimary = validList.some((n) => n.isPrimary);
-    return hasPrimary
-      ? validList
-      : validList.map((n, idx) => (idx === 0 ? { ...n, isPrimary: true } : n));
-  }
-
-  const fallback: ContactNumberEntry[] = [];
-  const primary = (contact.primaryPhone || contact.whatsappDisplay || '+94 77 084 7071').trim();
-  if (primary) {
-    fallback.push({
-      id: 'owner-primary',
-      label: 'Owner Hotline & WhatsApp',
-      number: primary,
-      type: 'both',
-      isPrimary: true,
-    });
-  }
-  const secondary = (contact.secondaryPhone || '').trim();
-  if (
-    secondary &&
-    normalizePhoneDigits(secondary) !== normalizePhoneDigits(primary)
-  ) {
-    fallback.push({
-      id: 'secondary-line',
-      label: 'Support & Order Hotline',
-      number: secondary,
-      type: 'phone',
       isPrimary: false,
     });
   }
-  return fallback;
+
+  return result;
 }
 
 export function normalizeContactSettings(contact: ContactSettings): ContactSettings {
   const numbers = getResolvedContactNumbers(contact);
-  const primaryEntry = numbers.find((n) => n.isPrimary) || numbers[0];
-  const whatsappEntry =
-    numbers.find((n) => n.isPrimary && (n.type === 'whatsapp' || n.type === 'both')) ||
-    numbers.find((n) => n.type === 'whatsapp' || n.type === 'both') ||
-    primaryEntry;
-  const secondaryEntry = numbers.find((n) => n.id !== primaryEntry?.id);
+  const hotlineEntry = numbers.find((n) => n.id === 'company-hotline') || numbers[0];
+  const ownerEntry = numbers.find((n) => n.id === 'korean-owner') || numbers[1];
+  const whatsappEntry = numbers.find((n) => n.id === 'whatsapp-line') || numbers[2] || hotlineEntry;
 
   const rawAddress = (contact.officeAddress || '').trim();
   const isLegacyDefaultAddress =
     rawAddress === '' || rawAddress.toLowerCase() === 'colombo trade & fulfillment desk';
 
-  const whatsappDisplay = (
-    whatsappEntry?.number ||
-    contact.whatsappDisplay ||
-    contact.primaryPhone ||
+  const companyHotline = (
+    contact.companyHotline?.trim() ||
+    hotlineEntry?.number ||
     '+94 77 084 7071'
-  ).trim().slice(0, 40);
+  ).slice(0, 40);
+
+  const koreanOwnerPhone = (
+    contact.koreanOwnerPhone?.trim() ||
+    ownerEntry?.number ||
+    '+94 77 084 7071'
+  ).slice(0, 40);
+
+  const whatsappDisplay = (
+    contact.whatsappDisplay?.trim() ||
+    whatsappEntry?.number ||
+    '+94 77 084 7071'
+  ).slice(0, 40);
 
   const whatsappNumber =
     normalizePhoneDigits(whatsappDisplay) ||
     normalizePhoneDigits(contact.whatsappNumber || '94770847071') ||
     '94770847071';
 
-  const primaryPhone = (
-    primaryEntry?.number ||
-    contact.primaryPhone ||
-    whatsappDisplay
-  ).trim().slice(0, 40);
-
-  const secondaryPhone = (
-    secondaryEntry?.number ||
-    contact.secondaryPhone ||
-    ''
-  ).trim().slice(0, 40);
-
   return {
     ...contact,
     id: 'main',
     whatsappNumber: whatsappNumber.slice(0, 30),
     whatsappDisplay,
-    primaryPhone,
-    secondaryPhone,
+    companyHotline,
+    koreanOwnerPhone,
+    primaryPhone: companyHotline,
+    secondaryPhone: koreanOwnerPhone,
     contactNumbers: numbers,
     email: (contact.email || 'hioppa.lk@gmail.com').trim().slice(0, 120),
     supportEmail: (contact.supportEmail || contact.email || 'hioppa.lk@gmail.com').trim().slice(0, 120),

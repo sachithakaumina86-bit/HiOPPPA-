@@ -290,6 +290,8 @@
         "id": { "type": "string" },
         "whatsappNumber": { "type": "string", "maxLength": 30 },
         "whatsappDisplay": { "type": "string", "maxLength": 40 },
+        "companyHotline": { "type": "string", "maxLength": 40 },
+        "koreanOwnerPhone": { "type": "string", "maxLength": 40 },
         "primaryPhone": { "type": "string", "maxLength": 40 },
         "secondaryPhone": { "type": "string", "maxLength": 40 },
         "contactNumbers": {

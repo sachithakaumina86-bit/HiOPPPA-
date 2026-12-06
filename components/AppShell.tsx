@@ -110,7 +110,9 @@ function ShellBody({ children }: { children: React.ReactNode }) {
 
   if (isMaintenanceBlocked) {
     const waHref = `https://wa.me/${(contactSettings.whatsappNumber || '94770847071').replace(/[^\d]/g, '')}`;
-    const primaryLine = resolvedContactNumbers[0]?.number || contactSettings.primaryPhone || contactSettings.whatsappDisplay;
+    const phoneLines = resolvedContactNumbers.filter(
+      (entry) => entry.type === 'phone' || entry.type === 'both'
+    );
     return (
       <div className="min-h-screen bg-[#f5f7f5] flex items-center justify-center p-6">
         <div className="max-w-lg w-full bg-white rounded-3xl border border-[#e2e8e2] p-8 text-center shadow-sm space-y-5">
@@ -125,13 +127,18 @@ function ShellBody({ children }: { children: React.ReactNode }) {
               'Our storefront is currently undergoing scheduled catalog updates. Please check back shortly.'}
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <a
-              href={toTelHref(primaryLine)}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white border border-[#e2e8e2] hover:border-[#1b5e20] text-[#171c18] text-xs font-bold uppercase tracking-wider transition-colors"
-            >
-              <Phone className="w-4 h-4 text-[#1b5e20]" />
-              <span>Call {primaryLine}</span>
-            </a>
+            {phoneLines.map((entry) => (
+              <a
+                key={entry.id}
+                href={toTelHref(entry.number)}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-white border border-[#e2e8e2] hover:border-[#1b5e20] text-[#171c18] text-xs font-bold uppercase tracking-wider transition-colors"
+              >
+                <Phone className="w-4 h-4 text-[#1b5e20]" />
+                <span>
+                  {entry.label}: {entry.number}
+                </span>
+              </a>
+            ))}
             <a
               href={waHref}
               target="_blank"
@@ -139,7 +146,7 @@ function ShellBody({ children }: { children: React.ReactNode }) {
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors"
             >
               <MessageCircle className="w-4 h-4" />
-              <span>WhatsApp Desk ({contactSettings.whatsappDisplay})</span>
+              <span>WhatsApp: {contactSettings.whatsappDisplay}</span>
             </a>
             <Link
               href="/dashboard-selection"

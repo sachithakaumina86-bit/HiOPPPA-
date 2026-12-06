@@ -99,8 +99,8 @@ export function Header() {
                 {websiteSettings.announcementText || '100% Genuine Korean Imports'}
               </span>
             </div>
-            <div className="hidden sm:flex items-center gap-5 text-[11px] text-white/90">
-              <span className="flex items-center gap-1">
+            <div className="hidden sm:flex flex-wrap items-center justify-end gap-4 text-[11px] text-white/90">
+              <span className="hidden xl:flex items-center gap-1">
                 <BadgeCheck className="w-3.5 h-3.5 text-[#81c784]" />
                 Certified Hanguk Eco Trade
               </span>
@@ -113,15 +113,19 @@ export function Header() {
               </Link>
               <Link
                 href="/contact"
-                className="hover:text-[#81c784] transition-colors flex items-center gap-1 font-semibold text-[#94f990]"
+                className="hover:text-[#81c784] transition-colors flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-[#94f990]"
               >
-                <Phone className="w-3.5 h-3.5" />
+                <Phone className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  Matara HQ (
-                  {resolvedContactNumbers.find((n) => n.isPrimary)?.number ||
-                    contactSettings.primaryPhone ||
-                    contactSettings.whatsappDisplay}
-                  )
+                  Hotline: {contactSettings.companyHotline || contactSettings.primaryPhone || contactSettings.whatsappDisplay}
+                </span>
+                <span className="text-white/40 hidden lg:inline">|</span>
+                <span className="hidden lg:inline">
+                  Korean Owner: {contactSettings.koreanOwnerPhone || contactSettings.secondaryPhone || contactSettings.whatsappDisplay}
+                </span>
+                <span className="text-white/40 hidden md:inline">|</span>
+                <span className="hidden md:inline">
+                  WA: {contactSettings.whatsappDisplay}
                 </span>
               </Link>
             </div>
@@ -440,32 +444,49 @@ export function Header() {
             </nav>
 
             <div className="mt-auto p-4 border-t border-[#e2e8e2] bg-[#f5f7f5] space-y-3 text-xs">
-              <div className="bg-white rounded-xl border border-[#e2e8e2] p-3 space-y-1.5">
+              <div className="bg-white rounded-xl border border-[#e2e8e2] p-3 space-y-2">
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#1b5e20]">
                   Matara Headquarters &bull; Direct Contact
                 </div>
-                {resolvedContactNumbers.map((entry) => (
-                  <div key={entry.id} className="flex items-center justify-between gap-2 text-[11px]">
-                    <a
-                      href={toTelHref(entry.number)}
-                      className="font-bold text-[#171c18] hover:text-[#1b5e20] inline-flex items-center gap-1"
+                {resolvedContactNumbers.map((entry) => {
+                  const isWhatsAppOnly = entry.type === 'whatsapp';
+                  return (
+                    <div
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 text-[11px]"
                     >
-                      <Phone className="w-3 h-3 text-[#388e3c]" />
-                      <span>{entry.number}</span>
-                    </a>
-                    {(entry.type === 'whatsapp' || entry.type === 'both') && (
-                      <a
-                        href={toWhatsAppHref(entry.number)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[10px] font-bold text-[#1b5e20] hover:underline"
-                      >
-                        <MessageCircle className="w-3 h-3" />
-                        <span>WA</span>
-                      </a>
-                    )}
-                  </div>
-                ))}
+                      <div className="min-w-0">
+                        <div className="text-[10px] text-[#4a554a] font-semibold">
+                          {entry.label}
+                        </div>
+                        <a
+                          href={isWhatsAppOnly ? toWhatsAppHref(entry.number) : toTelHref(entry.number)}
+                          target={isWhatsAppOnly ? '_blank' : undefined}
+                          rel={isWhatsAppOnly ? 'noopener noreferrer' : undefined}
+                          className="font-bold text-[#171c18] hover:text-[#1b5e20] inline-flex items-center gap-1"
+                        >
+                          {isWhatsAppOnly ? (
+                            <MessageCircle className="w-3 h-3 text-[#388e3c] shrink-0" />
+                          ) : (
+                            <Phone className="w-3 h-3 text-[#388e3c] shrink-0" />
+                          )}
+                          <span>{entry.number}</span>
+                        </a>
+                      </div>
+                      {(entry.type === 'whatsapp' || entry.type === 'both') && (
+                        <a
+                          href={toWhatsAppHref(entry.number)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-[#1b5e20] hover:underline shrink-0"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          <span>WA</span>
+                        </a>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               <Link
                 href="/shop"

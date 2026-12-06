@@ -90,30 +90,49 @@ export function Footer() {
                   {contactSettings.country})
                 </div>
                 <div className="pt-2 space-y-1.5">
-                  {resolvedContactNumbers.map((entry) => (
-                    <div key={entry.id} className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={toTelHref(entry.number)}
-                        className="text-white hover:text-[#94f990] hover:underline inline-flex items-center gap-1.5 font-semibold"
-                      >
-                        <Phone className="w-3.5 h-3.5 shrink-0 text-[#94f990]" />
-                        <span>
-                          {entry.label}: {entry.number}
-                        </span>
-                      </a>
-                      {(entry.type === 'whatsapp' || entry.type === 'both') && (
-                        <a
-                          href={toWhatsAppHref(entry.number)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[10px] font-bold text-[#94f990] hover:underline inline-flex items-center gap-1"
-                        >
-                          <MessageCircle className="w-3 h-3 shrink-0" />
-                          <span>WhatsApp</span>
-                        </a>
-                      )}
-                    </div>
-                  ))}
+                  {resolvedContactNumbers.map((entry) => {
+                    const isWhatsAppOnly = entry.type === 'whatsapp';
+                    return (
+                      <div key={entry.id} className="flex flex-wrap items-center gap-2">
+                        {isWhatsAppOnly ? (
+                          <a
+                            href={toWhatsAppHref(entry.number)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#94f990] hover:underline inline-flex items-center gap-1.5 font-semibold"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {entry.label}: {entry.number}
+                            </span>
+                          </a>
+                        ) : (
+                          <>
+                            <a
+                              href={toTelHref(entry.number)}
+                              className="text-white hover:text-[#94f990] hover:underline inline-flex items-center gap-1.5 font-semibold"
+                            >
+                              <Phone className="w-3.5 h-3.5 shrink-0 text-[#94f990]" />
+                              <span>
+                                {entry.label}: {entry.number}
+                              </span>
+                            </a>
+                            {entry.type === 'both' && (
+                              <a
+                                href={toWhatsAppHref(entry.number)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[10px] font-bold text-[#94f990] hover:underline inline-flex items-center gap-1"
+                              >
+                                <MessageCircle className="w-3 h-3 shrink-0" />
+                                <span>WhatsApp</span>
+                              </a>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                   {resolvedContactNumbers.length === 0 && (
                     <a
                       href={whatsappHref}

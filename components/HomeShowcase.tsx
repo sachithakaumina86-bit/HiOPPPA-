@@ -968,32 +968,53 @@ export function HomeShowcase() {
                             : card.description}
                         </p>
                         {isHeadquartersCard && (
-                          <div className="mt-2.5 space-y-1 text-[11px]">
-                            {resolvedContactNumbers.map((entry) => (
-                              <div
-                                key={entry.id}
-                                className="flex flex-wrap items-center gap-1.5 font-semibold text-[#1b5e20]"
-                              >
-                                <a
-                                  href={toTelHref(entry.number)}
-                                  className="inline-flex items-center gap-1 hover:underline"
+                          <div className="mt-2.5 space-y-1.5 text-[11px]">
+                            {resolvedContactNumbers.map((entry) => {
+                              const isWhatsAppOnly = entry.type === 'whatsapp';
+                              return (
+                                <div
+                                  key={entry.id}
+                                  className="flex flex-wrap items-center gap-1.5 font-semibold text-[#1b5e20]"
                                 >
-                                  <Phone className="w-3 h-3 shrink-0" />
-                                  <span>{entry.number}</span>
-                                </a>
-                                {(entry.type === 'whatsapp' || entry.type === 'both') && (
-                                  <a
-                                    href={toWhatsAppHref(entry.number)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-[#e8f5e9] px-1.5 py-0.5 rounded text-[#1b5e20] hover:bg-[#d7eed9]"
-                                  >
-                                    <MessageCircle className="w-2.5 h-2.5" />
-                                    <span>WA</span>
-                                  </a>
-                                )}
-                              </div>
-                            ))}
+                                  {isWhatsAppOnly ? (
+                                    <a
+                                      href={toWhatsAppHref(entry.number)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 hover:underline"
+                                    >
+                                      <MessageCircle className="w-3 h-3 shrink-0" />
+                                      <span>
+                                        {entry.label}: {entry.number}
+                                      </span>
+                                    </a>
+                                  ) : (
+                                    <>
+                                      <a
+                                        href={toTelHref(entry.number)}
+                                        className="inline-flex items-center gap-1 hover:underline"
+                                      >
+                                        <Phone className="w-3 h-3 shrink-0" />
+                                        <span>
+                                          {entry.label}: {entry.number}
+                                        </span>
+                                      </a>
+                                      {entry.type === 'both' && (
+                                        <a
+                                          href={toWhatsAppHref(entry.number)}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="inline-flex items-center gap-0.5 text-[10px] font-bold bg-[#e8f5e9] px-1.5 py-0.5 rounded text-[#1b5e20] hover:bg-[#d7eed9]"
+                                        >
+                                          <MessageCircle className="w-2.5 h-2.5" />
+                                          <span>WA</span>
+                                        </a>
+                                      )}
+                                    </>
+                                  )}
+                                </div>
+                              );
+                            })}
                             <a
                               href={`mailto:${contactSettings.email}`}
                               className="block text-[11px] font-medium text-[#4a554a] hover:text-[#1b5e20] truncate"

@@ -35,6 +35,7 @@ function OwnerDashboardContent() {
     collections,
     activeOffers,
     contactSettings,
+    resolvedContactNumbers,
     websiteSettings,
     footerSettings,
   } = useCms();
@@ -232,12 +233,22 @@ function OwnerDashboardContent() {
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#e8f5e9]/60 border border-[#a5d6a7] flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2 font-bold text-[#1b5e20]">
-                <Phone className="w-4 h-4" />
-                <span>WhatsApp Orders: {contactSettings.whatsappDisplay}</span>
+            <div className="p-4 rounded-xl bg-[#e8f5e9]/60 border border-[#a5d6a7] space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-[#1b5e20]">
+                  <Phone className="w-4 h-4" />
+                  <span>Official Contact Numbers</span>
+                </div>
+                <span className="text-[#4a554a] font-semibold">{contactSettings.email}</span>
               </div>
-              <span className="text-[#4a554a] font-semibold">{contactSettings.email}</span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {resolvedContactNumbers.map((entry) => (
+                  <div key={entry.id} className="bg-white/80 rounded-lg px-2.5 py-1.5 border border-[#a5d6a7]/50">
+                    <div className="text-[10px] font-bold text-[#4a554a]">{entry.label}</div>
+                    <div className="font-mono font-bold text-[#171c18]">{entry.number}</div>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
 

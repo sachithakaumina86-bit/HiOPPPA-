@@ -21,6 +21,8 @@ export const COMPANY_INFO = {
   registrationNo: 'PV 00294812',
   secondaryRegRef: 'PV 00284910',
   headquarters: 'Matara, Southern Province, Sri Lanka',
+  companyHotline: '+94 77 084 7071',
+  koreanOwnerPhone: '+94 77 084 7071',
   whatsappNumber: '94770847071',
   whatsappDisplay: '+94 77 084 7071',
   whatsappHref: 'https://wa.me/94770847071',

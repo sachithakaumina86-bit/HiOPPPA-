@@ -16,7 +16,27 @@ export default function HomePage() {
     legalName: COMPANY_INFO.legalEntity,
     description:
       'Sri Lankan e-commerce destination for authentic Korean imported K-Beauty, K-Food, K-Lifestyle, and K-Goods.',
-    telephone: COMPANY_INFO.whatsappDisplay,
+    telephone: COMPANY_INFO.companyHotline,
+    contactPoint: [
+      {
+        '@type': 'ContactPoint',
+        contactType: 'Company Hotline',
+        telephone: COMPANY_INFO.companyHotline,
+        areaServed: 'LK',
+      },
+      {
+        '@type': 'ContactPoint',
+        contactType: 'Korean Owner',
+        telephone: COMPANY_INFO.koreanOwnerPhone,
+        areaServed: 'LK',
+      },
+      {
+        '@type': 'ContactPoint',
+        contactType: 'WhatsApp',
+        telephone: COMPANY_INFO.whatsappDisplay,
+        areaServed: 'LK',
+      },
+    ],
     address: {
       '@type': 'PostalAddress',
       addressLocality: 'Matara',

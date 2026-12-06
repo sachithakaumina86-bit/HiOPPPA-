@@ -407,40 +407,52 @@ export default function AboutPage() {
                   </span>
                   <h3 className="text-xl font-extrabold mb-4">Get in Touch with Our Team</h3>
                   <div className="space-y-3">
-                    {resolvedContactNumbers.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-[#f0f5ee]"
-                      >
-                        <a
-                          href={toTelHref(entry.number)}
-                          className="flex items-center gap-3 min-w-0 hover:text-[#00450d]"
+                    {resolvedContactNumbers.map((entry) => {
+                      const isWhatsAppOnly = entry.type === 'whatsapp';
+                      const primaryHref = isWhatsAppOnly
+                        ? toWhatsAppHref(entry.number)
+                        : toTelHref(entry.number);
+                      return (
+                        <div
+                          key={entry.id}
+                          className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-[#f0f5ee]"
                         >
-                          <div className="w-10 h-10 rounded-full bg-[#006e1c] text-white flex items-center justify-center shrink-0">
-                            <Phone className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <span className="text-[10px] text-[#41493e] block">
-                              {entry.label}
-                            </span>
-                            <span className="text-xs font-bold text-[#181d19]">
-                              {entry.number}
-                            </span>
-                          </div>
-                        </a>
-                        {(entry.type === 'whatsapp' || entry.type === 'both') && (
                           <a
-                            href={toWhatsAppHref(entry.number)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#00450d] text-white text-[10px] font-bold uppercase tracking-wider"
+                            href={primaryHref}
+                            target={isWhatsAppOnly ? '_blank' : undefined}
+                            rel={isWhatsAppOnly ? 'noopener noreferrer' : undefined}
+                            className="flex items-center gap-3 min-w-0 hover:text-[#00450d]"
                           >
-                            <MessageCircle className="w-3 h-3" />
-                            <span>WhatsApp</span>
+                            <div className="w-10 h-10 rounded-full bg-[#006e1c] text-white flex items-center justify-center shrink-0">
+                              {isWhatsAppOnly ? (
+                                <MessageCircle className="w-4 h-4" />
+                              ) : (
+                                <Phone className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-[#41493e] block">
+                                {entry.label}
+                              </span>
+                              <span className="text-xs font-bold text-[#181d19]">
+                                {entry.number}
+                              </span>
+                            </div>
                           </a>
-                        )}
-                      </div>
-                    ))}
+                          {(entry.type === 'whatsapp' || entry.type === 'both') && (
+                            <a
+                              href={toWhatsAppHref(entry.number)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#00450d] text-white text-[10px] font-bold uppercase tracking-wider"
+                            >
+                              <MessageCircle className="w-3 h-3" />
+                              <span>WhatsApp</span>
+                            </a>
+                          )}
+                        </div>
+                      );
+                    })}
                     {resolvedContactNumbers.length === 0 && (
                       <a
                         href={whatsappHref}

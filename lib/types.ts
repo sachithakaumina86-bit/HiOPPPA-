@@ -312,6 +312,8 @@ export interface ContactSettings {
   id: string;
   whatsappNumber: string;
   whatsappDisplay: string;
+  companyHotline?: string;
+  koreanOwnerPhone?: string;
   primaryPhone?: string;
   secondaryPhone?: string;
   contactNumbers?: ContactNumberEntry[];

@@ -171,22 +171,20 @@ export default function TrackOrderPage() {
                   <span>Colombo &amp; Suburbs: 1–2 days • Islandwide: 2–4 days</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={toTelHref(
-                      resolvedContactNumbers.find((n) => n.isPrimary)?.number ||
-                        contactSettings.primaryPhone ||
-                        contactSettings.whatsappDisplay
-                    )}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#1b5e20] text-[#1b5e20] hover:bg-[#e8f5e9] text-xs font-bold uppercase tracking-wider transition-colors"
-                  >
-                    <Phone className="w-4 h-4" />
-                    <span>
-                      Call{' '}
-                      {resolvedContactNumbers.find((n) => n.isPrimary)?.number ||
-                        contactSettings.primaryPhone ||
-                        contactSettings.whatsappDisplay}
-                    </span>
-                  </a>
+                  {resolvedContactNumbers
+                    .filter((entry) => entry.type === 'phone' || entry.type === 'both')
+                    .map((entry) => (
+                      <a
+                        key={entry.id}
+                        href={toTelHref(entry.number)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#1b5e20] text-[#1b5e20] hover:bg-[#e8f5e9] text-xs font-bold uppercase tracking-wider transition-colors"
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>
+                          {entry.label}: {entry.number}
+                        </span>
+                      </a>
+                    ))}
                   <a
                     href={whatsAppTrackHref}
                     target="_blank"
@@ -194,7 +192,7 @@ export default function TrackOrderPage() {
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span>Message Dispatch ({contactSettings.whatsappDisplay})</span>
+                    <span>WhatsApp ({contactSettings.whatsappDisplay})</span>
                   </a>
                 </div>
               </div>
