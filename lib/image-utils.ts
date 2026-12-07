@@ -40,11 +40,11 @@ export function normalizeExternalImageUrl(rawUrl: string): string {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) return '';
 
-  if (
-    trimmed.startsWith('data:image/') ||
-    trimmed.startsWith('blob:') ||
-    trimmed.startsWith('/api/')
-  ) {
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+
+  if (trimmed.startsWith('blob:') || trimmed.startsWith('/api/')) {
     return trimmed;
   }
 
@@ -56,6 +56,10 @@ export function normalizeExternalImageUrl(rawUrl: string): string {
     return trimmed;
   }
 
+  if (/^(javascript|vbscript|data|file):/i.test(trimmed)) {
+    return '';
+  }
+
   let candidate = trimmed;
   if (!/^https?:\/\//i.test(candidate) && /^[a-z0-9.-]+\.[a-z]{2,}\//i.test(candidate)) {
     candidate = `https://${candidate}`;
@@ -63,6 +67,9 @@ export function normalizeExternalImageUrl(rawUrl: string): string {
 
   try {
     const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
     const host = parsed.hostname.toLowerCase();
 
     // Unwrap Google Images search result URLs (?imgurl=...)
@@ -93,7 +100,7 @@ export function normalizeExternalImageUrl(rawUrl: string): string {
 
     return parsed.toString();
   } catch {
-    return trimmed;
+    return '';
   }
 }
 

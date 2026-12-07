@@ -17,6 +17,7 @@ import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { saveSeoSettings } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { SeoSettings } from '@/lib/types';
 
 const PAGE_KEYS = [
@@ -87,7 +88,7 @@ function SeoSettingsContent() {
       setLocalDraft(null);
       setNotice('SEO metadata and social share configuration saved.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save SEO settings.');
+      setError(toSafeUserMessage(err, 'Unable to save SEO settings.'));
     } finally {
       setSaving(false);
     }

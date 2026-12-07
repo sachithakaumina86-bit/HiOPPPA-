@@ -25,6 +25,7 @@ import {
   saveContactSettings,
   toSafeId,
 } from '@/lib/cms-service';
+import { isValidPhone, sanitizePhone, toSafeUserMessage } from '@/lib/security';
 import { ContactNumberEntry, ContactSettings } from '@/lib/types';
 
 function ContactBanksContent() {
@@ -79,7 +80,7 @@ function ContactBanksContent() {
       setLocalDraft(null);
       setNotice(successMessage);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save contact settings.');
+      setError(toSafeUserMessage(err, 'Unable to save contact settings.'));
     } finally {
       setSaving(false);
     }
@@ -145,15 +146,15 @@ function ContactBanksContent() {
   };
 
   const handleAddExtraNumber = async () => {
-    const cleanedNum = newNumber.trim();
-    if (cleanedNum.length < 5) {
-      setError('Please enter a valid phone or WhatsApp number (at least 5 characters).');
+    const cleanedNum = sanitizePhone(newNumber);
+    if (!isValidPhone(cleanedNum)) {
+      setError('Please enter a valid phone or WhatsApp number (7 to 15 digits).');
       return;
     }
     const id = `${toSafeId(newLabel || 'contact-line', 'contact')}_${Date.now().toString(36).slice(-4)}`;
     const entry: ContactNumberEntry = {
       id,
-      label: newLabel.trim() || 'Additional Hotline',
+      label: newLabel.trim().replace(/[<>]/g, '') || 'Additional Hotline',
       number: cleanedNum,
       type: newType,
       isPrimary: false,

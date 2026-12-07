@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   calculateShippingLkr,
@@ -6,7 +7,15 @@ import {
 } from '@/lib/catalog';
 import { applyActiveOffersToProduct } from '@/lib/cms-service';
 import {
+  isValidEmail,
+  isValidPhone,
+  sanitizePhone,
+  sanitizePlainText,
+  sanitizeSingleLine,
+} from '@/lib/security';
+import {
   CmsOffer,
+  CouponRecord,
   PaymentMethod,
   PaymentStatus,
   Product,
@@ -30,6 +39,7 @@ interface OrderValidateBody {
   addressLine: string;
   postalCode?: string;
   deliveryNotes?: string;
+  couponCode?: string;
   paymentMethod: PaymentMethod;
   items: CheckoutItemInput[];
 }
@@ -82,19 +92,35 @@ function decodeDocFields(fields?: Record<string, FirestoreValue>): Record<string
   return decoded;
 }
 
-async function fetchPublishedProductFromFirestore(productId: string): Promise<Product | undefined> {
+type ProductFetchOutcome =
+  | { status: 'found'; product: Product }
+  | { status: 'not_found' }
+  | { status: 'unavailable' };
+
+async function fetchPublishedProductFromFirestore(
+  productId: string
+): Promise<ProductFetchOutcome> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) {
+    return { status: 'unavailable' };
+  }
+
   try {
     const safeId = encodeURIComponent(productId);
     const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/products/${safeId}`;
     const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok) return undefined;
+    if (res.status === 404) {
+      return { status: 'not_found' };
+    }
+    if (!res.ok) {
+      return { status: 'unavailable' };
+    }
     const docJson = (await res.json()) as { fields?: Record<string, FirestoreValue> };
-    if (!docJson.fields) return undefined;
+    if (!docJson.fields) return { status: 'not_found' };
     const decoded = decodeDocFields(docJson.fields);
-    if (decoded.status !== 'published') return undefined;
-    return decoded as unknown as Product;
+    if (decoded.status !== 'published') return { status: 'unavailable' };
+    return { status: 'found', product: decoded as unknown as Product };
   } catch {
-    return undefined;
+    return { status: 'unavailable' };
   }
 }
 
@@ -127,23 +153,47 @@ async function fetchWebsiteSettingsFromFirestore(): Promise<WebsiteSettings | nu
   }
 }
 
+async function fetchCouponFromFirestore(code: string): Promise<CouponRecord | null> {
+  const normalized = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (!normalized) return null;
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/coupons/${encodeURIComponent(normalized)}`;
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const docJson = (await res.json()) as { fields?: Record<string, FirestoreValue> };
+    if (!docJson.fields) return null;
+    const coupon = decodeDocFields(docJson.fields) as unknown as CouponRecord;
+    if (!coupon.active) return null;
+    return coupon;
+  } catch {
+    return null;
+  }
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as OrderValidateBody;
     pruneIdempotencyCache();
 
-    if (body.idempotencyKey && recentIdempotencyCache.has(body.idempotencyKey)) {
-      return NextResponse.json(recentIdempotencyCache.get(body.idempotencyKey)!.payload);
+    const idempotencyKey =
+      typeof body.idempotencyKey === 'string' &&
+      /^[a-zA-Z0-9_-]{4,80}$/.test(body.idempotencyKey.trim())
+        ? body.idempotencyKey.trim()
+        : '';
+
+    if (idempotencyKey && recentIdempotencyCache.has(idempotencyKey)) {
+      return NextResponse.json(recentIdempotencyCache.get(idempotencyKey)!.payload);
     }
 
-    const name = (body.customerName || '').trim();
-    const email = (body.customerEmail || '').trim();
-    const phone = (body.customerPhone || '').trim();
-    const district = (body.district || '').trim();
-    const city = (body.city || '').trim();
-    const addressLine = (body.addressLine || '').trim();
-    const postalCode = (body.postalCode || '').trim().slice(0, 20);
-    const deliveryNotes = (body.deliveryNotes || '').trim().slice(0, 500);
+    const name = sanitizeSingleLine(body.customerName, 120);
+    const email = sanitizeSingleLine(body.customerEmail, 254).toLowerCase();
+    const phone = sanitizePhone(body.customerPhone);
+    const district = sanitizeSingleLine(body.district, 60);
+    const city = sanitizeSingleLine(body.city, 80);
+    const addressLine = sanitizeSingleLine(body.addressLine, 300);
+    const postalCode = sanitizeSingleLine(body.postalCode || '', 20);
+    const deliveryNotes = sanitizePlainText(body.deliveryNotes || '', 500);
+    const couponCode = sanitizeSingleLine(body.couponCode || '', 32).toUpperCase();
 
     if (name.length < 2 || name.length > 120) {
       return NextResponse.json(
@@ -151,13 +201,13 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    if (!isValidEmail(email)) {
       return NextResponse.json(
         { error: 'Please provide a valid email address.' },
         { status: 400 }
       );
     }
-    if (!/^[+\d\s()-]{7,30}$/.test(phone)) {
+    if (!isValidPhone(phone)) {
       return NextResponse.json(
         { error: 'Please provide a valid Sri Lankan contact phone number.' },
         { status: 400 }
@@ -169,7 +219,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (city.length < 2 || city.length > 80 || addressLine.length < 5 || addressLine.length > 300) {
+    if (city.length < 2 || addressLine.length < 5) {
       return NextResponse.json(
         { error: 'Please enter complete city and street delivery address details.' },
         { status: 400 }
@@ -181,8 +231,11 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (!Array.isArray(body.items) || body.items.length === 0) {
-      return NextResponse.json({ error: 'Your cart is empty.' }, { status: 400 });
+    if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
+      return NextResponse.json(
+        { error: 'Your cart must contain between 1 and 50 items.' },
+        { status: 400 }
+      );
     }
 
     const [activeOffers, websiteSettings] = await Promise.all([
@@ -190,19 +243,40 @@ export async function POST(req: NextRequest) {
       fetchWebsiteSettingsFromFirestore(),
     ]);
 
+    const catalogInitialized = Boolean(websiteSettings?.catalogInitialized);
+    const aggregateCounts = new Map<string, number>();
+
     let subtotal = 0;
     let itemCount = 0;
     const validatedItems = [];
 
     for (let index = 0; index < body.items.length; index++) {
       const rawItem = body.items[index];
-      const rawProduct =
-        (await fetchPublishedProductFromFirestore(rawItem.productId)) ||
-        getProductById(rawItem.productId);
+      const safeProductId =
+        typeof rawItem?.productId === 'string' ? rawItem.productId.trim() : '';
+      const safeVariantId =
+        typeof rawItem?.variantId === 'string' ? rawItem.variantId.trim() : '';
+
+      const fetchOutcome = await fetchPublishedProductFromFirestore(safeProductId);
+      let rawProduct: Product | undefined;
+
+      if (fetchOutcome.status === 'found') {
+        rawProduct = fetchOutcome.product;
+      } else if (fetchOutcome.status === 'not_found' && !catalogInitialized) {
+        // Static fallback allowed only before catalog migration to Firestore
+        rawProduct = getProductById(safeProductId);
+      }
 
       if (!rawProduct) {
         return NextResponse.json(
-          { error: `Product "${rawItem.productId}" is no longer available.` },
+          { error: 'One or more products in your cart are no longer available.' },
+          { status: 400 }
+        );
+      }
+
+      if (rawProduct.availabilityStatus === 'out_of_stock') {
+        return NextResponse.json(
+          { error: `"${rawProduct.name}" is currently out of stock.` },
           { status: 400 }
         );
       }
@@ -213,18 +287,47 @@ export async function POST(req: NextRequest) {
           : rawProduct;
 
       const variant =
-        product.variants?.find((v) => v.id === rawItem.variantId) || product.variants?.[0];
+        product.variants?.find((v) => v.id === safeVariantId) || product.variants?.[0];
       const isDefaultVariant = !variant || variant.id === product.variants?.[0]?.id;
-      const unitPrice = isDefaultVariant
-        ? product.priceLkr
-        : variant?.priceLkr ?? product.priceLkr;
-      const qty = Math.round(Number(rawItem.quantity));
-      if (!Number.isFinite(qty) || qty < 1 || qty > 50) {
+      const unitPrice = Number(
+        isDefaultVariant ? product.priceLkr : variant?.priceLkr ?? product.priceLkr
+      );
+
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
         return NextResponse.json(
-          { error: `Invalid quantity for ${product.name}.` },
+          { error: `Invalid pricing configuration for "${product.name}".` },
           { status: 400 }
         );
       }
+
+      const qty = Math.round(Number(rawItem.quantity));
+      if (!Number.isFinite(qty) || qty < 1 || qty > 50) {
+        return NextResponse.json(
+          { error: `Invalid quantity for "${product.name}".` },
+          { status: 400 }
+        );
+      }
+
+      const skuKey = `${product.id}::${variant?.id || 'default'}`;
+      const totalRequestedForSku = (aggregateCounts.get(skuKey) || 0) + qty;
+      if (totalRequestedForSku > 50) {
+        return NextResponse.json(
+          { error: `Maximum order quantity exceeded for "${product.name}".` },
+          { status: 400 }
+        );
+      }
+      if (
+        rawProduct.availabilityStatus !== 'preorder' &&
+        typeof rawProduct.stockQuantity === 'number' &&
+        rawProduct.stockQuantity > 0 &&
+        totalRequestedForSku > rawProduct.stockQuantity
+      ) {
+        return NextResponse.json(
+          { error: `Only ${rawProduct.stockQuantity} units available for "${product.name}".` },
+          { status: 400 }
+        );
+      }
+      aggregateCounts.set(skuKey, totalRequestedForSku);
 
       const lineTotal = unitPrice * qty;
       subtotal += lineTotal;
@@ -252,14 +355,36 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const discount = 0;
-    const total = subtotal + shippingFee - discount;
+    let discount = 0;
+    let appliedCouponCode = '';
+    if (couponCode) {
+      const coupon = await fetchCouponFromFirestore(couponCode);
+      if (coupon) {
+        const now = new Date();
+        const validFrom = coupon.validFrom ? new Date(`${coupon.validFrom}T00:00:00`) : null;
+        const validUntil = coupon.validUntil ? new Date(`${coupon.validUntil}T23:59:59`) : null;
+        const withinDates =
+          (!validFrom || Number.isNaN(validFrom.getTime()) || now >= validFrom) &&
+          (!validUntil || Number.isNaN(validUntil.getTime()) || now <= validUntil);
+        const withinUsage =
+          !coupon.usageLimit || (coupon.usedCount || 0) < coupon.usageLimit;
+        if (withinDates && withinUsage && subtotal >= (coupon.minOrderLkr || 0)) {
+          discount =
+            coupon.discountType === 'percentage'
+              ? Math.min(subtotal, Math.round((subtotal * coupon.discountValue) / 100))
+              : Math.min(subtotal, Math.round(coupon.discountValue));
+          appliedCouponCode = coupon.code;
+        }
+      }
+    }
+
+    const total = Math.max(0, subtotal + shippingFee - discount);
 
     const now = new Date();
     const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
       now.getDate()
     ).padStart(2, '0')}`;
-    const randomPart = Math.random().toString(36).slice(2, 6).toUpperCase();
+    const randomPart = crypto.randomBytes(3).toString('hex').toUpperCase();
     const orderId = `HI-OPPA-${dateStamp}-${randomPart}`;
 
     const paymentStatus: PaymentStatus =
@@ -276,6 +401,7 @@ export async function POST(req: NextRequest) {
       addressLine,
       postalCode,
       deliveryNotes,
+      couponCode: appliedCouponCode || undefined,
       subtotal,
       shippingFee,
       discount,
@@ -286,8 +412,8 @@ export async function POST(req: NextRequest) {
       items: validatedItems,
     };
 
-    if (body.idempotencyKey) {
-      recentIdempotencyCache.set(body.idempotencyKey, {
+    if (idempotencyKey) {
+      recentIdempotencyCache.set(idempotencyKey, {
         timestamp: Date.now(),
         payload: responsePayload,
       });

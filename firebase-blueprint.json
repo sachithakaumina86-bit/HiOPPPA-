@@ -598,6 +598,347 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "role", "email", "displayName", "active", "updatedAt"]
+    },
+    "DirectorProfile": {
+      "title": "DirectorProfile",
+      "description": "Owner-managed Director workspace account profile and granular RBAC permissions",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["director"] },
+        "active": { "type": "boolean" },
+        "phone": { "type": "string" },
+        "department": { "type": "string" },
+        "notes": { "type": "string" },
+        "permissions": { "type": "object" },
+        "createdByUid": { "type": "string" },
+        "createdByEmail": { "type": "string" },
+        "lastLoginAt": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "permissions", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Customer storefront checkout or manual/WhatsApp desk order",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "district": { "type": "string" },
+        "city": { "type": "string" },
+        "addressLine": { "type": "string" },
+        "postalCode": { "type": "string" },
+        "deliveryNotes": { "type": "string" },
+        "subtotal": { "type": "number" },
+        "shippingFee": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cod", "bank_transfer"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "cash_on_delivery", "awaiting_transfer"] },
+        "orderStatus": { "type": "string", "enum": ["pending", "confirmed", "processing", "ready_for_dispatch", "shipped", "delivered", "cancelled"] },
+        "itemCount": { "type": "number" },
+        "couponCode": { "type": "string" },
+        "source": { "type": "string", "enum": ["website", "manual", "whatsapp"] },
+        "internalNotes": { "type": "string" },
+        "assignedToUid": { "type": "string" },
+        "assignedToName": { "type": "string" },
+        "items": { "type": "array", "items": { "type": "object" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "customerId", "customerName", "customerEmail", "customerPhone", "district", "city", "addressLine", "subtotal", "shippingFee", "discount", "total", "paymentMethod", "paymentStatus", "orderStatus", "itemCount", "items", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Warehouse stock & batch tracking record linked to shared product ID",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "productId": { "type": "string" },
+        "sku": { "type": "string" },
+        "productName": { "type": "string" },
+        "brand": { "type": "string" },
+        "category": { "type": "string" },
+        "currentStock": { "type": "number" },
+        "reservedStock": { "type": "number" },
+        "reorderLevel": { "type": "number" },
+        "unitCostLkr": { "type": "number" },
+        "sellingPriceLkr": { "type": "number" },
+        "warehouseLocation": { "type": "string" },
+        "batchCode": { "type": "string" },
+        "expiryDate": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "status": { "type": "string", "enum": ["healthy", "low_stock", "out_of_stock"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productId", "sku", "productName", "currentStock", "reorderLevel", "warehouseLocation", "status", "createdAt", "updatedAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Append-only stock ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "sku": { "type": "string" },
+        "movementType": { "type": "string", "enum": ["stock_in", "stock_out", "adjustment", "order_deduction", "return_restock"] },
+        "quantityDelta": { "type": "number" },
+        "previousStock": { "type": "number" },
+        "newStock": { "type": "number" },
+        "reason": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productId", "productName", "sku", "movementType", "quantityDelta", "previousStock", "newStock", "reason", "actorUid", "actorEmail", "createdAt"]
+    },
+    "SupplierRecord": {
+      "title": "SupplierRecord",
+      "description": "Korean or domestic wholesale import supplier",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "companyName": { "type": "string" },
+        "contactPerson": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "country": { "type": "string" },
+        "categorySpecialty": { "type": "string" },
+        "leadTimeDays": { "type": "number" },
+        "paymentTerms": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyName", "country", "status", "createdAt", "updatedAt"]
+    },
+    "PurchaseOrder": {
+      "title": "PurchaseOrder",
+      "description": "Inbound wholesale purchase shipment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "poNumber": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "ordered", "partially_received", "received", "cancelled"] },
+        "expectedArrivalDate": { "type": "string" },
+        "freightMethod": { "type": "string", "enum": ["air_freight", "sea_freight", "local"] },
+        "subtotalLkr": { "type": "number" },
+        "shippingCostLkr": { "type": "number" },
+        "totalLkr": { "type": "number" },
+        "notes": { "type": "string" },
+        "items": { "type": "array", "items": { "type": "object" } },
+        "createdByUid": { "type": "string" },
+        "createdByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "poNumber", "supplierId", "supplierName", "status", "freightMethod", "subtotalLkr", "shippingCostLkr", "totalLkr", "items", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "CustomerRecord": {
+      "title": "CustomerRecord",
+      "description": "Customer CRM directory profile",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "district": { "type": "string" },
+        "city": { "type": "string" },
+        "addressLine": { "type": "string" },
+        "totalOrders": { "type": "number" },
+        "totalSpentLkr": { "type": "number" },
+        "loyaltyTier": { "type": "string", "enum": ["standard", "silver", "vip"] },
+        "notes": { "type": "string" },
+        "lastOrderAt": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "phone", "district", "city", "totalOrders", "totalSpentLkr", "loyaltyTier", "createdAt", "updatedAt"]
+    },
+    "SalesTransaction": {
+      "title": "SalesTransaction",
+      "description": "Owner-only sales settlement ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "amountLkr": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["paid", "pending", "refunded"] },
+        "transactionDate": { "type": "string" },
+        "recordedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderId", "customerName", "amountLkr", "paymentMethod", "paymentStatus", "transactionDate", "createdAt"]
+    },
+    "ExpenseRecord": {
+      "title": "ExpenseRecord",
+      "description": "Owner-only business operating expense ledger",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["freight", "customs_duty", "packaging", "marketing", "payroll", "utilities", "rent", "other"] },
+        "amountLkr": { "type": "number" },
+        "vendor": { "type": "string" },
+        "expenseDate": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["bank_transfer", "cash", "card"] },
+        "notes": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "recordedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "amountLkr", "expenseDate", "paymentMethod", "recordedByUid", "recordedByEmail", "createdAt", "updatedAt"]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Owner-only verified bank slip & payment ledger",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "direction": { "type": "string", "enum": ["inbound", "outbound"] },
+        "method": { "type": "string" },
+        "amountLkr": { "type": "number" },
+        "status": { "type": "string", "enum": ["verified", "pending", "failed", "refunded"] },
+        "referenceNumber": { "type": "string" },
+        "notes": { "type": "string" },
+        "verifiedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "direction", "method", "amountLkr", "status", "referenceNumber", "createdAt", "updatedAt"]
+    },
+    "ReturnRecord": {
+      "title": "ReturnRecord",
+      "description": "Customer return & refund workflow record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "quantity": { "type": "number" },
+        "refundAmountLkr": { "type": "number" },
+        "reason": { "type": "string" },
+        "restockInventory": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["requested", "approved", "rejected", "refunded"] },
+        "resolutionNotes": { "type": "string" },
+        "handledByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderId", "customerName", "productId", "productName", "quantity", "refundAmountLkr", "reason", "restockInventory", "status", "createdAt", "updatedAt"]
+    },
+    "CouponRecord": {
+      "title": "CouponRecord",
+      "description": "Promotional discount coupon code validated during checkout",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "code": { "type": "string" },
+        "description": { "type": "string" },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed"] },
+        "discountValue": { "type": "number" },
+        "minOrderLkr": { "type": "number" },
+        "usageLimit": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "validFrom": { "type": "string" },
+        "validUntil": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "discountType", "discountValue", "active", "createdAt", "updatedAt"]
+    },
+    "NotificationRecord": {
+      "title": "NotificationRecord",
+      "description": "Real-time operational notification alert",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string", "enum": ["order", "stock", "return", "purchase", "payment", "security", "system"] },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "targetRole": { "type": "string", "enum": ["all", "owner", "director"] },
+        "read": { "type": "boolean" },
+        "linkHref": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "category", "severity", "targetRole", "read", "createdAt"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Owner-readable immutable cross-workspace audit event",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["owner", "director"] },
+        "module": { "type": "string" },
+        "action": { "type": "string" },
+        "entityType": { "type": "string" },
+        "entityId": { "type": "string" },
+        "summary": { "type": "string" },
+        "previousValues": { "type": "string" },
+        "updatedValues": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorEmail", "actorRole", "module", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "BusinessSettings": {
+      "title": "BusinessSettings",
+      "description": "Owner-only corporate registration, thresholds, and shipping defaults",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "companyName": { "type": "string" },
+        "registrationNumber": { "type": "string" },
+        "taxId": { "type": "string" },
+        "headquartersAddress": { "type": "string" },
+        "warehouseAddress": { "type": "string" },
+        "defaultCurrency": { "type": "string" },
+        "lowStockThreshold": { "type": "number" },
+        "autoDeductStockOnOrder": { "type": "boolean" },
+        "requireReturnApproval": { "type": "boolean" },
+        "enableLowStockAlerts": { "type": "boolean" },
+        "autoConfirmManualOrders": { "type": "boolean" },
+        "defaultOrderDispatchSlaHours": { "type": "number" },
+        "notifyOnNewOrder": { "type": "boolean" },
+        "notifyOnLowStock": { "type": "boolean" },
+        "notifyOnPendingPurchase": { "type": "boolean" },
+        "notifyOnPendingPayment": { "type": "boolean" },
+        "defaultDateRangePreset": { "type": "string" },
+        "defaultChartGranularity": { "type": "string" },
+        "fiscalYearStartMonth": { "type": "number" },
+        "standardShippingLkr": { "type": "number" },
+        "outstationShippingLkr": { "type": "number" },
+        "updatedByEmail": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "companyName", "registrationNumber", "headquartersAddress", "warehouseAddress", "defaultCurrency", "lowStockThreshold", "updatedAt"]
     }
   },
   "auth": {
@@ -670,7 +1011,67 @@
     },
     "/workspaceAccess/{docId}": {
       "schema": "WorkspaceAccess",
-      "description": "Owner-configured Director access record"
+      "description": "Legacy single-director access reference"
+    },
+    "/directorProfiles/{uid}": {
+      "schema": "DirectorProfile",
+      "description": "Owner-controlled Director profiles and granular RBAC permissions"
+    },
+    "/orders/{orderId}": {
+      "schema": "OrderRecord",
+      "description": "Storefront checkout and manual/WhatsApp desk orders"
+    },
+    "/inventory/{inventoryId}": {
+      "schema": "InventoryItem",
+      "description": "Warehouse inventory tracking items"
+    },
+    "/stockMovements/{movementId}": {
+      "schema": "StockMovement",
+      "description": "Append-only stock movement audit log"
+    },
+    "/suppliers/{supplierId}": {
+      "schema": "SupplierRecord",
+      "description": "Authorized wholesale and Korean export suppliers"
+    },
+    "/purchaseOrders/{poId}": {
+      "schema": "PurchaseOrder",
+      "description": "Inbound stock purchase orders"
+    },
+    "/customers/{customerId}": {
+      "schema": "CustomerRecord",
+      "description": "Customer CRM profiles"
+    },
+    "/salesTransactions/{txId}": {
+      "schema": "SalesTransaction",
+      "description": "Owner-only sales financial ledger"
+    },
+    "/expenses/{expenseId}": {
+      "schema": "ExpenseRecord",
+      "description": "Owner-only operating expenses"
+    },
+    "/payments/{paymentId}": {
+      "schema": "PaymentRecord",
+      "description": "Owner-only verified payments and bank deposits"
+    },
+    "/returns/{returnId}": {
+      "schema": "ReturnRecord",
+      "description": "Customer returns and refund requests"
+    },
+    "/coupons/{couponId}": {
+      "schema": "CouponRecord",
+      "description": "Checkout discount coupons"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "NotificationRecord",
+      "description": "Real-time workspace operational alerts"
+    },
+    "/auditLogs/{logId}": {
+      "schema": "AuditLogRecord",
+      "description": "Cross-workspace immutable audit log"
+    },
+    "/businessSettings/{docId}": {
+      "schema": "BusinessSettings",
+      "description": "Owner-only corporate business settings"
     },
     "/activityLogs/{logId}": {
       "schema": "ActivityLog",

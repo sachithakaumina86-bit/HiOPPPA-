@@ -20,6 +20,7 @@ import {
   toSafeId,
   toSlug,
 } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { CmsStatus, WebsitePolicy } from '@/lib/types';
 
 function emptyPolicy(order: number): WebsitePolicy {
@@ -95,7 +96,7 @@ function PoliciesContent() {
       setNotice(`Saved policy "${payload.title}".`);
       setEditing(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save policy.');
+      setError(toSafeUserMessage(err, 'Unable to save policy.'));
     } finally {
       setSaving(false);
     }

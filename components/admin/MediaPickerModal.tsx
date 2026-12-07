@@ -12,11 +12,8 @@ import {
 } from 'lucide-react';
 import { StoreImage } from '@/components/StoreImage';
 import { useAdminAuth } from '@/lib/admin-auth';
-import {
-  registerMediaUrl,
-  subscribeAdminCollection,
-  uploadMediaFile,
-} from '@/lib/cms-service';
+import { registerMediaUrl, subscribeAdminCollection, uploadMediaFile } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { normalizeExternalImageUrl } from '@/lib/image-utils';
 import { MediaItem } from '@/lib/types';
 
@@ -95,7 +92,7 @@ export function MediaPickerModal({
       onSelect(uploaded.url, uploaded);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to upload file.');
+      setError(toSafeUserMessage(err, 'Unable to upload file.'));
     } finally {
       setUploading(false);
       setProgress(0);
@@ -119,7 +116,7 @@ export function MediaPickerModal({
       setExternalName('');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save media URL.');
+      setError(toSafeUserMessage(err, 'Unable to save media URL.'));
     } finally {
       setUrlBusy(false);
     }

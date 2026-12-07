@@ -1,4 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  isValidEmail,
+  isValidPhone,
+  sanitizePhone,
+  sanitizePlainText,
+  sanitizeSingleLine,
+} from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,20 +17,23 @@ export async function POST(req: NextRequest) {
       message?: string;
     };
 
-    const name = (body.name || '').trim();
-    const email = (body.email || '').trim();
-    const phone = (body.phone || '').trim();
-    const subject = (body.subject || '').trim();
-    const message = (body.message || '').trim();
+    const name = sanitizeSingleLine(body.name, 120);
+    const email = sanitizeSingleLine(body.email, 254).toLowerCase();
+    const phone = sanitizePhone(body.phone || '');
+    const subject = sanitizeSingleLine(body.subject, 160);
+    const message = sanitizePlainText(body.message, 2000);
 
     if (name.length < 2 || name.length > 120) {
       return NextResponse.json({ error: 'Name must be between 2 and 120 characters.' }, { status: 400 });
     }
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254) {
+    if (!isValidEmail(email)) {
       return NextResponse.json({ error: 'Please provide a valid email address.' }, { status: 400 });
     }
+    if (body.phone && body.phone.trim() && !isValidPhone(phone)) {
+      return NextResponse.json({ error: 'Please provide a valid contact phone number.' }, { status: 400 });
+    }
     if (subject.length < 2 || subject.length > 160) {
-      return NextResponse.json({ error: 'Please enter a short subject.' }, { status: 400 });
+      return NextResponse.json({ error: 'Please enter a valid subject.' }, { status: 400 });
     }
     if (message.length < 10 || message.length > 2000) {
       return NextResponse.json(
@@ -37,7 +47,7 @@ export async function POST(req: NextRequest) {
       sanitized: {
         name,
         email,
-        phone: phone.slice(0, 30),
+        phone,
         subject,
         message,
       },

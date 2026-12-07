@@ -1,0 +1,886 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Download,
+  Eye,
+  Plus,
+  Printer,
+  Search,
+  ShoppingBag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useCms } from '@/components/CmsContext';
+import { useAdminAuth } from '@/lib/admin-auth';
+import {
+  DateFilterPreset,
+  DateRangeValue,
+  formatIsoDate,
+  isDateInRange,
+  resolveDateBounds,
+} from '@/lib/analytics-utils';
+import {
+  createManualOrder,
+  exportToSafeCsv,
+  ManagementActor,
+  updateOrderStatusAndNotes,
+} from '@/lib/management-service';
+import { toSafeUserMessage } from '@/lib/security';
+import {
+  AuditLogRecord,
+  OrderRecord,
+  OrderStatus,
+  PaymentMethod,
+  PaymentStatus,
+} from '@/lib/types';
+
+const STATUS_OPTIONS: OrderStatus[] = [
+  'pending',
+  'confirmed',
+  'processing',
+  'ready_for_dispatch',
+  'shipped',
+  'delivered',
+  'cancelled',
+];
+
+const PAYMENT_STATUS_OPTIONS: PaymentStatus[] = [
+  'pending',
+  'cash_on_delivery',
+  'awaiting_transfer',
+];
+
+const DATE_PRESETS: { key: DateFilterPreset; label: string }[] = [
+  { key: 'all', label: 'All Time' },
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'last_7_days', label: 'Last 7 Days' },
+  { key: 'last_30_days', label: 'Last 30 Days' },
+  { key: 'this_month', label: 'This Month' },
+  { key: 'custom', label: 'Custom Range' },
+];
+
+export function OrdersModule({
+  orders,
+  auditLogs = [],
+}: {
+  orders: OrderRecord[];
+  auditLogs?: AuditLogRecord[];
+}) {
+  const { user, role, hasPermission } = useAdminAuth();
+  const { products, websiteSettings } = useCms();
+  const currency = websiteSettings.currencySymbol || 'Rs.';
+
+  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
+  const [dateRange, setDateRange] = useState<DateRangeValue>(() => {
+    const today = formatIsoDate(new Date());
+    return { preset: 'all', startDate: today, endDate: today };
+  });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
+  const [editStatus, setEditStatus] = useState<OrderStatus>('pending');
+  const [editPaymentStatus, setEditPaymentStatus] = useState<PaymentStatus>('pending');
+  const [editNotes, setEditNotes] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newCustomerName, setNewCustomerName] = useState('');
+  const [newCustomerPhone, setNewCustomerPhone] = useState('');
+  const [newCustomerEmail, setNewCustomerEmail] = useState('');
+  const [newDistrict, setNewDistrict] = useState('Colombo');
+  const [newCity, setNewCity] = useState('Colombo');
+  const [newAddress, setNewAddress] = useState('');
+  const [newPaymentMethod, setNewPaymentMethod] = useState<PaymentMethod>('cod');
+  const [newSource, setNewSource] = useState<'manual' | 'whatsapp'>('whatsapp');
+  const [newNotes, setNewNotes] = useState('');
+  const [newDiscount, setNewDiscount] = useState(0);
+  const [draftLines, setDraftLines] = useState<{ productId: string; quantity: number }[]>([]);
+  const [creating, setCreating] = useState(false);
+
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const canCreate = hasPermission('orders', 'create');
+  const canEdit = hasPermission('orders', 'edit');
+  const canExport = hasPermission('orders', 'export');
+
+  const actor: ManagementActor | null = user && role
+    ? { uid: user.uid, email: user.email || 'staff', role }
+    : null;
+
+  const dateBounds = useMemo(() => resolveDateBounds(dateRange), [dateRange]);
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (statusFilter !== 'all' && o.orderStatus !== statusFilter) return false;
+      if (!isDateInRange(o.createdAt, dateBounds)) return false;
+      if (!q) return true;
+      return (
+        o.orderId.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.customerPhone.toLowerCase().includes(q) ||
+        o.district.toLowerCase().includes(q)
+      );
+    });
+  }, [dateBounds, orders, searchQuery, statusFilter]);
+
+  const selectedOrderTimeline = useMemo(() => {
+    if (!selectedOrder) return [];
+    return auditLogs
+      .filter((a) => a.entityType === 'orders' && a.entityId === selectedOrder.orderId)
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  }, [auditLogs, selectedOrder]);
+
+  const openOrderModal = (order: OrderRecord) => {
+    setSelectedOrder(order);
+    setEditStatus(order.orderStatus);
+    setEditPaymentStatus(order.paymentStatus);
+    setEditNotes(order.internalNotes || '');
+    setError(null);
+  };
+
+  const handleSaveOrderUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || !actor || !canEdit || savingEdit) return;
+    setSavingEdit(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await updateOrderStatusAndNotes(
+        {
+          order: selectedOrder,
+          orderStatus: editStatus,
+          paymentStatus: editPaymentStatus,
+          internalNotes: editNotes,
+        },
+        actor
+      );
+      setNotice(`Updated order ${selectedOrder.orderId} (${editStatus.replace(/_/g, ' ')}).`);
+      setSelectedOrder(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to update order.'));
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleAddDraftLine = () => {
+    const firstProd = products[0];
+    if (!firstProd) return;
+    setDraftLines((prev) => [...prev, { productId: firstProd.id, quantity: 1 }]);
+  };
+
+  const handleCreateOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actor || !canCreate || creating) return;
+    setCreating(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const resolvedItems = draftLines
+        .map((line) => {
+          const prod = products.find((p) => p.id === line.productId);
+          return prod ? { product: prod, quantity: line.quantity } : null;
+        })
+        .filter((x): x is { product: (typeof products)[number]; quantity: number } => Boolean(x));
+
+      const created = await createManualOrder(
+        {
+          customerName: newCustomerName,
+          customerPhone: newCustomerPhone,
+          customerEmail: newCustomerEmail,
+          district: newDistrict,
+          city: newCity,
+          addressLine: newAddress,
+          paymentMethod: newPaymentMethod,
+          source: newSource,
+          deliveryNotes: newNotes,
+          discountLkr: newDiscount,
+          items: resolvedItems,
+          autoDeductStock: true,
+        },
+        actor
+      );
+
+      setNotice(`Order ${created.orderId} created (Rs. ${created.total.toLocaleString()}).`);
+      setCreateOpen(false);
+      setNewCustomerName('');
+      setNewCustomerPhone('');
+      setNewCustomerEmail('');
+      setNewAddress('');
+      setNewNotes('');
+      setNewDiscount(0);
+      setDraftLines([]);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to create manual order.'));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!canExport) return;
+    exportToSafeCsv(
+      `hioppa-orders-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        'Order ID',
+        'Customer Name',
+        'Phone',
+        'District',
+        'Total (LKR)',
+        'Order Status',
+        'Payment Method',
+        'Payment Status',
+        'Source',
+        'Created At',
+      ],
+      filteredOrders.map((o) => [
+        o.orderId,
+        o.customerName,
+        o.customerPhone,
+        o.district,
+        o.total,
+        o.orderStatus,
+        o.paymentMethod,
+        o.paymentStatus,
+        o.source || 'website',
+        o.createdAt || '',
+      ])
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {(notice || error) && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            error
+              ? 'bg-[#ffdad6]/60 border-[#ba1a1a]/30 text-[#93000a]'
+              : 'bg-[#e8f5e9] border-[#a5d6a7] text-[#1b5e20]'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{error || notice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setNotice(null);
+              setError(null);
+            }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Controls Bar */}
+      <div className="bg-white rounded-2xl border border-[#e6ebe6] p-5 shadow-xs space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(['all', ...STATUS_OPTIONS] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                  statusFilter === st
+                    ? 'bg-[#1b5e20] text-white'
+                    : 'bg-[#f5f7f5] text-[#4a554a] hover:bg-[#e8f5e9] hover:text-[#1b5e20]'
+                }`}
+              >
+                {st.replace(/_/g, ' ')}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#717a6d] absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search ID, customer, phone..."
+                className="h-9 pl-8 pr-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs text-[#171c18] focus:outline-none focus:border-[#1b5e20] focus:bg-white w-52"
+              />
+            </div>
+
+            {canExport && (
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold text-[#171c18] inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5 text-[#388e3c]" />
+                <span>Export CSV</span>
+              </button>
+            )}
+
+            {canCreate && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (draftLines.length === 0 && products[0]) {
+                    setDraftLines([{ productId: products[0].id, quantity: 1 }]);
+                  }
+                  setCreateOpen(true);
+                }}
+                className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New Order</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Date Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#e6ebe6]">
+          <Calendar className="w-3.5 h-3.5 text-[#1b5e20]" />
+          <span className="text-[11px] font-bold uppercase text-[#4a554a]">Date Window:</span>
+          {DATE_PRESETS.map((p) => (
+            <button
+              key={p.key}
+              type="button"
+              onClick={() => setDateRange((prev) => ({ ...prev, preset: p.key }))}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                dateRange.preset === p.key
+                  ? 'bg-[#e8f5e9] text-[#1b5e20] border border-[#81c784]'
+                  : 'text-[#4a554a] hover:bg-[#f5f7f5]'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+          {dateRange.preset === 'custom' && (
+            <div className="flex items-center gap-1.5 ml-1 text-xs">
+              <input
+                type="date"
+                value={dateRange.startDate}
+                onChange={(e) =>
+                  setDateRange((prev) => ({ ...prev, startDate: e.target.value }))
+                }
+                className="h-7 px-2 rounded border border-[#e6ebe6] bg-[#f5f7f5] text-[11px]"
+              />
+              <span className="text-[#717a6d]">&rarr;</span>
+              <input
+                type="date"
+                value={dateRange.endDate}
+                onChange={(e) =>
+                  setDateRange((prev) => ({ ...prev, endDate: e.target.value }))
+                }
+                className="h-7 px-2 rounded border border-[#e6ebe6] bg-[#f5f7f5] text-[11px]"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Orders Table */}
+      <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
+        {filteredOrders.length === 0 ? (
+          <div className="py-16 text-center px-4 space-y-2">
+            <ShoppingBag className="w-8 h-8 text-[#81c784] mx-auto" />
+            <p className="text-sm font-bold text-[#171c18]">No orders match this filter</p>
+            <p className="text-xs text-[#4a554a]">
+              Storefront checkouts and manual WhatsApp desk orders appear here automatically.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                <tr>
+                  <th className="py-3 px-4 font-extrabold">Order ID</th>
+                  <th className="py-3 px-4 font-extrabold">Customer</th>
+                  <th className="py-3 px-4 font-extrabold">District / City</th>
+                  <th className="py-3 px-4 font-extrabold">Items</th>
+                  <th className="py-3 px-4 font-extrabold">Total</th>
+                  <th className="py-3 px-4 font-extrabold">Payment</th>
+                  <th className="py-3 px-4 font-extrabold">Status</th>
+                  <th className="py-3 px-4 font-extrabold text-right">Manage</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e6ebe6]">
+                {filteredOrders.map((ord) => (
+                  <tr key={ord.orderId} className="hover:bg-[#f5f7f5]/60 transition-colors">
+                    <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">
+                      <div>{ord.orderId}</div>
+                      <div className="text-[10px] font-sans text-[#717a6d] uppercase">
+                        {ord.source || 'website'} &bull; {(ord.createdAt || '').slice(0, 10)}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="font-bold text-[#171c18]">{ord.customerName}</div>
+                      <div className="text-[11px] text-[#4a554a]">{ord.customerPhone}</div>
+                    </td>
+                    <td className="py-3 px-4 text-[#4a554a]">
+                      {ord.city}, {ord.district}
+                    </td>
+                    <td className="py-3 px-4 font-semibold tabular-nums">{ord.itemCount}</td>
+                    <td className="py-3 px-4 font-extrabold text-[#171c18] tabular-nums">
+                      {currency} {ord.total.toLocaleString()}
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="uppercase text-[10px] font-bold text-[#171c18]">
+                        {ord.paymentMethod.replace(/_/g, ' ')}
+                      </div>
+                      <div className="text-[10px] text-[#4a554a]">
+                        {ord.paymentStatus.replace(/_/g, ' ')}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${
+                          ord.orderStatus === 'delivered'
+                            ? 'bg-[#1b5e20] text-white'
+                            : ord.orderStatus === 'cancelled'
+                            ? 'bg-[#ffdad6]/70 text-[#93000a]'
+                            : 'bg-[#e8f5e9] text-[#1b5e20]'
+                        }`}
+                      >
+                        {ord.orderStatus.replace(/_/g, ' ')}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => openOrderModal(ord)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] font-bold text-[11px] transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Inspect</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Inspect / Update Order Modal */}
+      {selectedOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setSelectedOrder(null)} />
+          <div className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
+            <div className="flex items-start justify-between gap-4 border-b border-[#e6ebe6] pb-3">
+              <div>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#388e3c]">
+                  Order Summary &amp; Fulfillment
+                </span>
+                <h3 className="text-lg font-extrabold text-[#171c18] font-mono">
+                  {selectedOrder.orderId}
+                </h3>
+                <p className="text-[11px] text-[#717a6d]">
+                  Placed: {selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toLocaleString() : 'Recorded'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="px-3 py-1.5 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5 text-[#1b5e20]" />
+                  <span>Print Slip</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrder(null)}
+                  className="p-1.5 rounded-lg text-[#4a554a] hover:bg-[#f5f7f5]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs bg-[#f5f7f5] p-4 rounded-xl border border-[#e6ebe6]">
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-[#717a6d]">Customer</div>
+                <div className="font-bold text-[#171c18]">{selectedOrder.customerName}</div>
+                <div className="text-[#4a554a]">{selectedOrder.customerPhone}</div>
+                <div className="text-[#4a554a] truncate">{selectedOrder.customerEmail}</div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-[#717a6d]">Payment</div>
+                <div className="font-bold text-[#171c18] uppercase">
+                  {selectedOrder.paymentMethod.replace(/_/g, ' ')}
+                </div>
+                <div className="text-[#4a554a] capitalize">
+                  {selectedOrder.paymentStatus.replace(/_/g, ' ')}
+                </div>
+                {selectedOrder.couponCode && (
+                  <div className="text-[#1b5e20] font-bold">Coupon: {selectedOrder.couponCode}</div>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="text-[10px] font-bold uppercase text-[#717a6d]">Delivery Address</div>
+                <div className="font-semibold text-[#171c18]">{selectedOrder.addressLine}</div>
+                <div className="text-[#4a554a]">
+                  {selectedOrder.city}, {selectedOrder.district} {selectedOrder.postalCode}
+                </div>
+                {selectedOrder.deliveryNotes && (
+                  <div className="text-[11px] text-[#388e3c]">Note: {selectedOrder.deliveryNotes}</div>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-[#171c18]">
+                Line Items
+              </div>
+              <div className="border border-[#e6ebe6] rounded-xl divide-y divide-[#e6ebe6] text-xs">
+                {(selectedOrder.items || []).map((it) => (
+                  <div key={it.id} className="p-3 flex items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-[#171c18]">{it.productName}</div>
+                      <div className="text-[11px] text-[#4a554a]">
+                        {it.variantLabel} &times; {it.quantity} @ {currency}{' '}
+                        {it.unitPrice.toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="font-extrabold text-[#1b5e20] tabular-nums">
+                      {currency} {it.lineTotal.toLocaleString()}
+                    </div>
+                  </div>
+                ))}
+                <div className="p-3 bg-[#f5f7f5] space-y-1 text-xs">
+                  <div className="flex justify-between text-[#4a554a]">
+                    <span>Subtotal</span>
+                    <span>
+                      {currency} {selectedOrder.subtotal.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#4a554a]">
+                    <span>Shipping</span>
+                    <span>
+                      {currency} {selectedOrder.shippingFee.toLocaleString()}
+                    </span>
+                  </div>
+                  {selectedOrder.discount > 0 && (
+                    <div className="flex justify-between text-[#388e3c] font-semibold">
+                      <span>Discount {selectedOrder.couponCode ? `(${selectedOrder.couponCode})` : ''}</span>
+                      <span>
+                        -{currency} {selectedOrder.discount.toLocaleString()}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between font-extrabold text-sm text-[#1b5e20] pt-1 border-t border-[#e6ebe6]">
+                    <span>Grand Total</span>
+                    <span>
+                      {currency} {selectedOrder.total.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {canEdit && (
+              <form onSubmit={handleSaveOrderUpdate} className="space-y-4 pt-2 border-t border-[#e6ebe6]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs font-bold text-[#171c18] block mb-1">
+                      Fulfillment Status
+                    </label>
+                    <select
+                      value={editStatus}
+                      onChange={(e) => setEditStatus(e.target.value as OrderStatus)}
+                      className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs font-semibold"
+                    >
+                      {STATUS_OPTIONS.map((st) => (
+                        <option key={st} value={st}>
+                          {st.replace(/_/g, ' ').toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-bold text-[#171c18] block mb-1">
+                      Payment Status
+                    </label>
+                    <select
+                      value={editPaymentStatus}
+                      onChange={(e) => setEditPaymentStatus(e.target.value as PaymentStatus)}
+                      className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs font-semibold"
+                    >
+                      {PAYMENT_STATUS_OPTIONS.map((ps) => (
+                        <option key={ps} value={ps}>
+                          {ps.replace(/_/g, ' ').toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-[#171c18] block mb-1">
+                    Internal Dispatch / Courier Notes
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    placeholder="Tracking ID, courier reference, or bank slip verification note..."
+                    className="w-full p-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs focus:outline-none focus:border-[#1b5e20]"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrder(null)}
+                    className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold text-[#4a554a]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingEdit}
+                    className="px-5 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60"
+                  >
+                    {savingEdit ? 'Saving...' : 'Save Order Update'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Order History Timeline */}
+            <div className="pt-3 border-t border-[#e6ebe6] space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#171c18]">
+                <Clock className="w-3.5 h-3.5 text-[#1b5e20]" />
+                <span>Order Audit History</span>
+              </div>
+              {selectedOrderTimeline.length === 0 ? (
+                <p className="text-[11px] text-[#717a6d]">
+                  Created {selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toLocaleString() : 'via Storefront'} &bull; No subsequent status modifications logged yet.
+                </p>
+              ) : (
+                <div className="space-y-1.5 text-[11px]">
+                  {selectedOrderTimeline.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className="p-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] flex items-start justify-between gap-3"
+                    >
+                      <div>
+                        <span className="font-bold text-[#1b5e20]">{entry.actorEmail}: </span>
+                        <span className="text-[#171c18]">{entry.summary}</span>
+                      </div>
+                      <span className="text-[10px] text-[#717a6d] shrink-0">
+                        {entry.createdAt ? new Date(entry.createdAt).toLocaleString() : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create Manual / WhatsApp Order Modal */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setCreateOpen(false)} />
+          <form
+            onSubmit={handleCreateOrder}
+            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[#e6ebe6]">
+              <h3 className="text-base font-extrabold text-[#171c18]">
+                Create Manual / WhatsApp Desk Order
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="p-1.5 rounded-lg text-[#4a554a] hover:bg-[#f5f7f5]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="font-bold block mb-1">Customer Name *</label>
+                <input
+                  required
+                  value={newCustomerName}
+                  onChange={(e) => setNewCustomerName(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Phone Number *</label>
+                <input
+                  required
+                  value={newCustomerPhone}
+                  onChange={(e) => setNewCustomerPhone(e.target.value)}
+                  placeholder="+94 77 ..."
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Email (optional)</label>
+                <input
+                  type="email"
+                  value={newCustomerEmail}
+                  onChange={(e) => setNewCustomerEmail(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Order Channel</label>
+                <select
+                  value={newSource}
+                  onChange={(e) => setNewSource(e.target.value as 'manual' | 'whatsapp')}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                >
+                  <option value="whatsapp">WhatsApp Order Desk</option>
+                  <option value="manual">Direct / Walk-In / Phone</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">District</label>
+                <input
+                  required
+                  value={newDistrict}
+                  onChange={(e) => setNewDistrict(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">City</label>
+                <input
+                  required
+                  value={newCity}
+                  onChange={(e) => setNewCity(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="font-bold block mb-1">Delivery Address *</label>
+                <input
+                  required
+                  value={newAddress}
+                  onChange={(e) => setNewAddress(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Payment Method</label>
+                <select
+                  value={newPaymentMethod}
+                  onChange={(e) => setNewPaymentMethod(e.target.value as PaymentMethod)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                >
+                  <option value="cod">Cash on Delivery</option>
+                  <option value="bank_transfer">Bank Transfer</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Manual Discount (LKR)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={newDiscount}
+                  onChange={(e) => setNewDiscount(Number(e.target.value) || 0)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-2 border-t border-[#e6ebe6]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-[#171c18]">
+                  Order Items
+                </span>
+                <button
+                  type="button"
+                  onClick={handleAddDraftLine}
+                  className="text-xs font-bold text-[#1b5e20] hover:underline inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add SKU</span>
+                </button>
+              </div>
+              {draftLines.map((line, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <select
+                    value={line.productId}
+                    onChange={(e) =>
+                      setDraftLines((prev) =>
+                        prev.map((l, i) => (i === idx ? { ...l, productId: e.target.value } : l))
+                      )
+                    }
+                    className="flex-1 h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs"
+                  >
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({currency} {p.priceLkr.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={line.quantity}
+                    onChange={(e) =>
+                      setDraftLines((prev) =>
+                        prev.map((l, i) =>
+                          i === idx ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) } : l
+                        )
+                      )
+                    }
+                    className="w-16 h-9 px-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs text-center"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDraftLines((prev) => prev.filter((_, i) => i !== idx))}
+                    className="p-2 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <label className="text-xs font-bold block mb-1">Delivery / Order Notes</label>
+              <input
+                value={newNotes}
+                onChange={(e) => setNewNotes(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creating || draftLines.length === 0}
+                className="px-5 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60"
+              >
+                {creating ? 'Creating Order...' : 'Create Order & Sync Stock'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

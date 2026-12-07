@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Eye, MessageCircle, Phone, Wrench } from 'lucide-react';
 import { AdminAuthProvider, useAdminAuth } from '@/lib/admin-auth';
 import { toTelHref } from '@/lib/cms-service';
+import { isSafeAssetUrl, toSafeHref } from '@/lib/security';
 import { CartDrawer } from './CartDrawer';
 import { CmsProvider, useCms } from './CmsContext';
 import { FestiveSeasonOverlay } from './FestiveSeasonOverlay';
@@ -20,7 +21,13 @@ function DynamicHeadSync() {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (pathname.startsWith('/admin')) return;
+    if (
+      pathname.startsWith('/admin') ||
+      pathname.startsWith('/owner') ||
+      pathname.startsWith('/director')
+    ) {
+      return;
+    }
 
     let title = seoSettings.defaultMetaTitle;
     let description = seoSettings.defaultMetaDescription;
@@ -52,7 +59,7 @@ function DynamicHeadSync() {
       metaDesc.setAttribute('content', description);
     }
 
-    if (websiteSettings.faviconUrl) {
+    if (websiteSettings.faviconUrl && isSafeAssetUrl(websiteSettings.faviconUrl)) {
       let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
       if (!link) {
         link = document.createElement('link');
@@ -94,14 +101,13 @@ function ShellBody({ children }: { children: React.ReactNode }) {
   const { websiteSettings, contactSettings, resolvedContactNumbers, previewMode } = useCms();
   const { isAuthorizedOwner } = useAdminAuth();
 
-  const isAdminRoute = pathname.startsWith('/admin');
-  const isGatewayRoute = pathname.startsWith('/dashboard-selection');
+  const isInternalWorkspace =
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/owner') ||
+    pathname.startsWith('/director') ||
+    pathname.startsWith('/dashboard-selection');
 
-  if (isAdminRoute) {
-    return <main className="min-h-screen">{children}</main>;
-  }
-
-  if (isGatewayRoute) {
+  if (isInternalWorkspace) {
     return <main className="min-h-screen">{children}</main>;
   }
 
@@ -130,7 +136,7 @@ function ShellBody({ children }: { children: React.ReactNode }) {
             {phoneLines.map((entry) => (
               <a
                 key={entry.id}
-                href={toTelHref(entry.number)}
+                href={toSafeHref(toTelHref(entry.number), '/contact')}
                 className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-white border border-[#e2e8e2] hover:border-[#1b5e20] text-[#171c18] text-xs font-bold uppercase tracking-wider transition-colors"
               >
                 <Phone className="w-4 h-4 text-[#1b5e20]" />
@@ -140,7 +146,7 @@ function ShellBody({ children }: { children: React.ReactNode }) {
               </a>
             ))}
             <a
-              href={waHref}
+              href={toSafeHref(waHref, '/contact')}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors"

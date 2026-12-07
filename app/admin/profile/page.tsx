@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Activity,
@@ -22,6 +23,7 @@ import {
   subscribeActivityLogs,
 } from '@/lib/cms-service';
 import { DEFAULT_DIRECTOR_EMAIL } from '@/lib/cms-defaults';
+import { toSafeUserMessage } from '@/lib/security';
 import { ActivityLogEntry } from '@/lib/types';
 
 function AdminProfileContent() {
@@ -93,7 +95,7 @@ function AdminProfileContent() {
       );
     } catch (err) {
       setDirectorError(
-        err instanceof Error ? err.message : 'Unable to save Director access configuration.'
+        toSafeUserMessage(err, 'Unable to save Director access configuration.')
       );
     } finally {
       setSavingDirector(false);
@@ -184,16 +186,24 @@ function AdminProfileContent() {
           </section>
 
           <section className="bg-white rounded-2xl border border-[#e6ebe6] p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2.5 pb-2 border-b border-[#e6ebe6]">
-              <Briefcase className="w-4 h-4 text-[#1b5e20]" />
-              <div>
-                <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#171c18]">
-                  Director Account Access
-                </h2>
-                <p className="text-[11px] text-[#4a554a]">
-                  Only this email may sign in to the separate Director Dashboard.
-                </p>
+            <div className="flex items-center justify-between gap-2.5 pb-2 border-b border-[#e6ebe6]">
+              <div className="flex items-center gap-2.5">
+                <Briefcase className="w-4 h-4 text-[#1b5e20]" />
+                <div>
+                  <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#171c18]">
+                    Director Account Access
+                  </h2>
+                  <p className="text-[11px] text-[#4a554a]">
+                    Legacy single-record shortcut or manage full Director accounts in Owner Workspace.
+                  </p>
+                </div>
               </div>
+              <Link
+                href="/owner/users"
+                className="text-[11px] font-bold text-[#1b5e20] hover:underline shrink-0"
+              >
+                Full User Manager &rarr;
+              </Link>
             </div>
 
             {directorNotice && (

@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isValidEmail, sanitizeSingleLine } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as { email?: string; source?: string };
-    const email = (body.email || '').trim().toLowerCase();
+    const email = sanitizeSingleLine(body.email, 254).toLowerCase();
+    const source = sanitizeSingleLine(body.source || 'storefront', 60) || 'storefront';
 
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254) {
+    if (!isValidEmail(email)) {
       return NextResponse.json(
         { error: 'Please enter a valid email address.' },
         { status: 400 }
@@ -15,7 +17,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       email,
-      source: (body.source || 'storefront').slice(0, 60),
+      source,
     });
   } catch {
     return NextResponse.json(

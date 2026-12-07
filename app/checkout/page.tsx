@@ -22,7 +22,8 @@ import {
   formatLkr,
   SRI_LANKA_DISTRICTS,
 } from '@/lib/catalog';
-import { saveGuestOrderLocal } from '@/lib/store-service';
+import { saveGuestOrderLocal, savePublicOrder } from '@/lib/store-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { OrderRecord, PaymentMethod } from '@/lib/types';
 import { useCms } from '@/components/CmsContext';
 import { StoreImage } from '@/components/StoreImage';
@@ -133,6 +134,7 @@ export default function CheckoutPage() {
         ),
       };
       saveGuestOrderLocal(created);
+      await savePublicOrder(created);
 
       await emptyCart();
       setConfirmedOrder(created);
@@ -149,7 +151,7 @@ export default function CheckoutPage() {
       showToast(`Order ${created.orderId} confirmed! Opening WhatsApp to send order details.`);
     } catch (err: unknown) {
       setFormError(
-        err instanceof Error ? err.message : 'Unable to complete checkout. Please try again.'
+        toSafeUserMessage(err, 'Unable to complete checkout. Please try again.')
       );
     } finally {
       setSubmitting(false);

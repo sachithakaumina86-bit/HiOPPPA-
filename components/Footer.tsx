@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, CheckCircle2, Mail, MessageCircle, Phone } from 'lucide-react';
 import { toTelHref, toWhatsAppHref } from '@/lib/cms-service';
+import { toSafeHref } from '@/lib/security';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { useCms } from './CmsContext';
 import { SocialLinks } from './SocialLinks';
@@ -171,7 +172,7 @@ export function Footer() {
                 {group.items.map((linkItem) => (
                   <li key={linkItem.id}>
                     <Link
-                      href={linkItem.href}
+                      href={toSafeHref(linkItem.href, '/shop')}
                       className="hover:text-[#94f990] transition-colors"
                     >
                       {linkItem.label}

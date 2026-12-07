@@ -32,6 +32,7 @@ import {
   HERO_DEFAULT_VIDEO_URL,
 } from '@/lib/cms-defaults';
 import { normalizeExternalImageUrl } from '@/lib/image-utils';
+import { toSafeUserMessage } from '@/lib/security';
 import {
   applyActiveOffersToProduct,
   deleteBrand,
@@ -233,7 +234,7 @@ export function OverviewContentManager({
       setConfirmDeleteKey(null);
       onNotify(`Removed "${label}" from the HI OPPA website.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : `Unable to remove "${label}".`);
+      onNotify(toSafeUserMessage(err, `Unable to remove "${label}".`));
     } finally {
       setBusyKey(null);
     }
@@ -438,7 +439,7 @@ export function OverviewContentManager({
         onNotify('Updated storefront branding image.');
       }
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to replace image.');
+      onNotify(toSafeUserMessage(err, 'Unable to replace image.'));
     } finally {
       setBusyKey(null);
     }
@@ -635,7 +636,7 @@ export function OverviewContentManager({
 
       setEditModal(null);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to save changes.');
+      onNotify(toSafeUserMessage(err, 'Unable to save changes.'));
     } finally {
       setSavingModal(false);
     }
@@ -656,7 +657,7 @@ export function OverviewContentManager({
       );
       onNotify(`"${sec.title}" is now ${!sec.enabled ? 'visible' : 'hidden'} on the homepage.`);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to toggle section.');
+      onNotify(toSafeUserMessage(err, 'Unable to toggle section.'));
     } finally {
       setBusyKey(null);
     }

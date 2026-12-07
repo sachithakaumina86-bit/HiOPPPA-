@@ -16,6 +16,7 @@ import {
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { saveWebsiteSettings } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 
 interface HolidaySnowControlsProps {
   compact?: boolean;
@@ -111,7 +112,7 @@ export function HolidaySnowControls({
           : 'Holiday Snow turned off across the HI OPPA storefront.'
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update Holiday Snow setting.');
+      setError(toSafeUserMessage(err, 'Unable to update Holiday Snow setting.'));
     } finally {
       setToggling(false);
     }
@@ -147,7 +148,7 @@ export function HolidaySnowControls({
           : `Saved Holiday Snow adjustments (${clampedIntensity}% amount, ${clampedSpeed.toFixed(1)}x speed).`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save snowfall adjustments.');
+      setError(toSafeUserMessage(err, 'Unable to save snowfall adjustments.'));
     } finally {
       setSaving(false);
     }

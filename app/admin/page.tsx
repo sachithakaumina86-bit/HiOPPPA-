@@ -24,12 +24,8 @@ import { HolidaySnowControls } from '@/components/admin/HolidaySnowControls';
 import { OverviewContentManager } from '@/components/admin/OverviewContentManager';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
-import {
-  migrateStorefrontToFirestore,
-  saveWebsiteSettings,
-  subscribeActivityLogs,
-  subscribeAdminCollection,
-} from '@/lib/cms-service';
+import { subscribeAdminCollection, subscribeActivityLogs, migrateStorefrontToFirestore, saveWebsiteSettings } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import {
   ActivityLogEntry,
   BrandMeta,
@@ -89,7 +85,7 @@ function OverviewContent() {
       );
     } catch (err) {
       setStatusMessage(
-        err instanceof Error ? err.message : 'Unable to sync storefront catalog to Firestore.'
+        toSafeUserMessage(err, 'Unable to sync storefront catalog to Firestore.')
       );
     } finally {
       setMigrating(false);

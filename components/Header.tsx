@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
 import { toTelHref, toWhatsAppHref } from '@/lib/cms-service';
+import { toSafeHref } from '@/lib/security';
 import { useCms } from './CmsContext';
 import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
@@ -307,14 +308,15 @@ export function Header() {
               </Link>
 
               {visibleHeaderNav.map((navItem) => {
+                const safeItemHref = toSafeHref(navItem.href, '/shop');
                 const hasDropdown = navItem.dropdownItems && navItem.dropdownItems.length > 0;
-                const isOffer = navItem.href.includes('offers');
+                const isOffer = safeItemHref.includes('offers');
 
                 if (hasDropdown) {
                   return (
                     <div key={navItem.id} className="relative group py-2">
                       <Link
-                        href={navItem.href}
+                        href={safeItemHref}
                         className="flex items-center gap-1 hover:text-[#1b5e20] transition-colors whitespace-nowrap"
                       >
                         <span>{navItem.label}</span>
@@ -325,7 +327,7 @@ export function Header() {
                           {navItem.dropdownItems?.map((sub) => (
                             <li key={sub.id}>
                               <Link
-                                href={sub.href}
+                                href={toSafeHref(sub.href, '/shop')}
                                 className="block py-1 hover:text-[#1b5e20] hover:underline font-medium"
                               >
                                 {sub.label}
@@ -342,7 +344,7 @@ export function Header() {
                   return (
                     <Link
                       key={navItem.id}
-                      href={navItem.href}
+                      href={safeItemHref}
                       className="hover:text-[#1b5e20] py-2 transition-colors text-[#388e3c] font-bold flex items-center gap-1 whitespace-nowrap"
                     >
                       <Zap className="w-3.5 h-3.5" />
@@ -352,7 +354,7 @@ export function Header() {
                 }
 
                 return (
-                  <Link key={navItem.id} href={navItem.href} className={navLinkClass(navItem.href)}>
+                  <Link key={navItem.id} href={safeItemHref} className={navLinkClass(safeItemHref)}>
                     {navItem.label}
                   </Link>
                 );
@@ -427,7 +429,7 @@ export function Header() {
               {visibleHeaderNav.map((item) => (
                 <Link
                   key={item.id}
-                  href={item.href}
+                  href={toSafeHref(item.href, '/shop')}
                   onClick={() => setMobileMenuOpen(false)}
                   className="px-3 py-2.5 rounded-lg hover:bg-[#e8f5e9] hover:text-[#1b5e20] transition-colors"
                 >

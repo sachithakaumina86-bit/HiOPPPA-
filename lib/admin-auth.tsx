@@ -18,7 +18,20 @@ import {
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { OWNER_EMAIL, OWNER_FIREBASE_UID } from './cms-defaults';
 import { auth, db, ensureAuthPersistence } from './firebase';
-import { AdminUser, WorkspaceRole } from './types';
+import {
+  createDefaultDirectorPermissions,
+  createFullOwnerPermissions,
+  hasModulePermission,
+  sanitizeDirectorPermissions,
+} from './rbac';
+import {
+  AdminUser,
+  DirectorModuleKey,
+  DirectorPermissions,
+  DirectorProfile,
+  PermissionAction,
+  WorkspaceRole,
+} from './types';
 
 interface AdminAuthContextValue {
   user: User | null;
@@ -27,6 +40,9 @@ interface AdminAuthContextValue {
   isAuthorizedOwner: boolean;
   isAuthorizedDirector: boolean;
   adminProfile: AdminUser | null;
+  directorProfile: DirectorProfile | null;
+  permissions: DirectorPermissions;
+  hasPermission: (moduleKey: DirectorModuleKey, action?: PermissionAction) => boolean;
   authError: string | null;
   authNotice: string | null;
   clearAuthError: () => void;
@@ -42,6 +58,24 @@ interface AdminAuthContextValue {
 }
 
 const AdminAuthContext = createContext<AdminAuthContextValue | undefined>(undefined);
+
+const EMPTY_PERMS = sanitizeDirectorPermissions({
+  dashboard: { view: false, create: false, edit: false, delete: false },
+  orders: { view: false, create: false, edit: false, delete: false, approve: false, export: false },
+  inventory: { view: false, create: false, edit: false, delete: false, export: false },
+  suppliers: { view: false, create: false, edit: false, delete: false },
+  purchaseOrders: { view: false, create: false, edit: false, delete: false, approve: false },
+  customers: { view: false, create: false, edit: false, delete: false, export: false },
+  products: { view: false, create: false, edit: false, delete: false, export: false },
+  categories: { view: false, create: false, edit: false, delete: false },
+  brands: { view: false, create: false, edit: false, delete: false },
+  collections: { view: false, create: false, edit: false, delete: false },
+  offers: { view: false, create: false, edit: false, delete: false },
+  returns: { view: false, create: false, edit: false, delete: false, approve: false },
+  coupons: { view: false, create: false, edit: false, delete: false },
+  reports: { view: false, create: false, edit: false, delete: false, export: false },
+  notifications: { view: false, create: false, edit: false, delete: false },
+});
 
 function extractFirebaseErrorCode(err: unknown): string {
   if (typeof err === 'object' && err !== null && 'code' in err) {
@@ -88,10 +122,10 @@ function mapAuthError(err: unknown): string {
     rawMessage.toLowerCase().includes('referer')
   ) {
     const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-    return `Firebase API requests from "${host}" are blocked by Google Cloud API key HTTP referrer restrictions. Allow "${host}" in Google Cloud Console → APIs & Services → Credentials.`;
+    return `Firebase API requests from "${host}" are blocked by Google Cloud API key HTTP referrer restrictions.`;
   }
   if (code.includes('auth/app-not-authorized') || code.includes('auth/invalid-api-key')) {
-    return `Firebase app configuration mismatch (${code}). Verify Firebase Console project settings and Authorized domains.`;
+    return 'Firebase authentication configuration could not be verified.';
   }
   if (code.includes('auth/too-many-requests')) {
     return 'Too many attempts. Please wait a few minutes before trying again or reset your password.';
@@ -99,9 +133,7 @@ function mapAuthError(err: unknown): string {
   if (code.includes('auth/network-request-failed')) {
     return 'Network error while connecting to Firebase Authentication. Check your internet connection and try again.';
   }
-  return code
-    ? `Authentication could not be completed (${code}). Please try again.`
-    : 'Authentication could not be completed. Please try again.';
+  return 'Authentication could not be completed. Please try again.';
 }
 
 async function syncOwnerFirestoreRecord(firebaseUser: User, fallbackName?: string): Promise<AdminUser> {
@@ -168,6 +200,8 @@ async function verifyWorkspaceSession(
   reason?: string;
   message?: string;
   profile: AdminUser | null;
+  directorProfile: DirectorProfile | null;
+  permissions: DirectorPermissions;
 }> {
   try {
     let currentToken = await firebaseUser.getIdToken(forceRefreshToken);
@@ -206,6 +240,8 @@ async function verifyWorkspaceSession(
         reason: 'verification_error',
         message: 'Unable to reach verification endpoint. Please try again.',
         profile: null,
+        directorProfile: null,
+        permissions: EMPTY_PERMS,
       };
     }
 
@@ -220,6 +256,8 @@ async function verifyWorkspaceSession(
         displayName?: string;
         role?: WorkspaceRole;
       };
+      directorProfile?: DirectorProfile;
+      permissions?: DirectorPermissions;
     } = {};
 
     if (rawText) {
@@ -232,6 +270,8 @@ async function verifyWorkspaceSession(
           reason: 'invalid_server_response',
           message: `Verification endpoint returned an unexpected response (HTTP ${res.status}). Please refresh the page and try again.`,
           profile: null,
+          directorProfile: null,
+          permissions: EMPTY_PERMS,
         };
       }
     }
@@ -239,18 +279,49 @@ async function verifyWorkspaceSession(
     if (res.ok && data.authorized && (data.role === 'owner' || data.role === 'director')) {
       if (data.role === 'owner') {
         const profile = await syncOwnerFirestoreRecord(firebaseUser, data.owner?.displayName);
-        return { authorized: true, role: 'owner', profile };
+        return {
+          authorized: true,
+          role: 'owner',
+          profile,
+          directorProfile: null,
+          permissions: createFullOwnerPermissions(),
+        };
       }
 
-      const directorProfile: AdminUser = {
+      const sanitizedPerms = sanitizeDirectorPermissions(
+        data.permissions || data.directorProfile?.permissions || createDefaultDirectorPermissions()
+      );
+      const directorProfile: DirectorProfile = {
         uid: firebaseUser.uid,
-        email: firebaseUser.email || data.owner?.email || '',
-        displayName: data.owner?.displayName || 'HI OPPA Director',
+        email: firebaseUser.email || data.directorProfile?.email || data.owner?.email || '',
+        displayName:
+          data.directorProfile?.displayName || data.owner?.displayName || 'HI OPPA Director',
         role: 'director',
-        active: true,
+        active: data.directorProfile?.active !== false,
+        phone: data.directorProfile?.phone,
+        department: data.directorProfile?.department || 'Operations',
+        permissions: sanitizedPerms,
+        createdByUid: data.directorProfile?.createdByUid || OWNER_FIREBASE_UID,
+        createdByEmail: data.directorProfile?.createdByEmail || OWNER_EMAIL,
         lastLoginAt: new Date().toISOString(),
       };
-      return { authorized: true, role: 'director', profile: directorProfile };
+
+      const adminSummary: AdminUser = {
+        uid: directorProfile.uid,
+        email: directorProfile.email,
+        displayName: directorProfile.displayName,
+        role: 'director',
+        active: directorProfile.active,
+        lastLoginAt: directorProfile.lastLoginAt,
+      };
+
+      return {
+        authorized: true,
+        role: 'director',
+        profile: adminSummary,
+        directorProfile,
+        permissions: sanitizedPerms,
+      };
     }
 
     return {
@@ -259,17 +330,21 @@ async function verifyWorkspaceSession(
       reason: data.reason || 'unauthorized_account',
       message:
         data.message ||
-        'Access denied: only the authorized HI OPPA Owner or Director account may sign in.',
+        'Access denied: only an active authorized HI OPPA Owner or Director account may sign in.',
       profile: null,
+      directorProfile: null,
+      permissions: EMPTY_PERMS,
     };
   } catch (err) {
-    console.error('Workspace verification failed:', err);
+    console.error('Workspace verification failed:', err instanceof Error ? err.message : 'error');
     return {
       authorized: false,
       role: null,
       reason: 'verification_error',
       message: 'Unable to verify authorization right now. Please try again.',
       profile: null,
+      directorProfile: null,
+      permissions: EMPTY_PERMS,
     };
   }
 }
@@ -279,6 +354,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [role, setRole] = useState<WorkspaceRole | null>(null);
   const [adminProfile, setAdminProfile] = useState<AdminUser | null>(null);
+  const [directorProfile, setDirectorProfile] = useState<DirectorProfile | null>(null);
+  const [permissions, setPermissions] = useState<DirectorPermissions>(EMPTY_PERMS);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const manualSignInRef = useRef(false);
@@ -295,6 +372,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setRole(null);
         setAdminProfile(null);
+        setDirectorProfile(null);
+        setPermissions(EMPTY_PERMS);
         setAuthReady(true);
         return;
       }
@@ -304,6 +383,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         setUser(nextUser);
         setRole(null);
         setAdminProfile(null);
+        setDirectorProfile(null);
+        setPermissions(EMPTY_PERMS);
         setAuthError(result.message || null);
         setAuthReady(true);
         return;
@@ -312,6 +393,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       setUser(nextUser);
       setRole(result.role);
       setAdminProfile(result.profile);
+      setDirectorProfile(result.directorProfile);
+      setPermissions(result.permissions);
       setAuthError(null);
       setAuthReady(true);
     });
@@ -327,6 +410,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     if (!current) {
       setRole(null);
       setAdminProfile(null);
+      setDirectorProfile(null);
+      setPermissions(EMPTY_PERMS);
       return false;
     }
 
@@ -334,6 +419,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     if (!result.authorized || !result.role) {
       setRole(null);
       setAdminProfile(null);
+      setDirectorProfile(null);
+      setPermissions(EMPTY_PERMS);
       setAuthError(result.message || null);
       return false;
     }
@@ -341,6 +428,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     setUser(current);
     setRole(result.role);
     setAdminProfile(result.profile);
+    setDirectorProfile(result.directorProfile);
+    setPermissions(result.permissions);
     setAuthError(null);
     return true;
   }, []);
@@ -360,9 +449,11 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
           setRole(null);
           setAdminProfile(null);
+          setDirectorProfile(null);
+          setPermissions(EMPTY_PERMS);
           setAuthError(
             result.message ||
-              'Access denied: only the authorized HI OPPA Owner or Director account may sign in.'
+              'Access denied: only an active authorized HI OPPA Owner or Director account may sign in.'
           );
           setAuthReady(true);
           return false;
@@ -373,10 +464,12 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
           setRole(null);
           setAdminProfile(null);
+          setDirectorProfile(null);
+          setPermissions(EMPTY_PERMS);
           setAuthError(
             expectedRole === 'owner'
-              ? 'This account belongs to the Director Dashboard. Please sign in through the Director Dashboard login page.'
-              : 'This account belongs to the Owner / Website Dashboard. Please sign in through the Website or Owner Dashboard login page.'
+              ? 'This account belongs to the Director Workspace. Please sign in through the Director Workspace login page.'
+              : 'This account belongs to the Owner / Website Workspace. Please sign in through the Owner login page.'
           );
           setAuthReady(true);
           return false;
@@ -385,6 +478,8 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         setUser(cred.user);
         setRole(result.role);
         setAdminProfile(result.profile);
+        setDirectorProfile(result.directorProfile);
+        setPermissions(result.permissions);
         setAuthReady(true);
         return true;
       } catch (err) {
@@ -419,12 +514,20 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setRole(null);
       setAdminProfile(null);
+      setDirectorProfile(null);
+      setPermissions(EMPTY_PERMS);
       setAuthError(null);
       setAuthNotice(null);
     } finally {
       manualSignInRef.current = false;
     }
   }, []);
+
+  const hasPermission = useCallback(
+    (moduleKey: DirectorModuleKey, action: PermissionAction = 'view') =>
+      hasModulePermission(role, directorProfile, moduleKey, action),
+    [directorProfile, role]
+  );
 
   return (
     <AdminAuthContext.Provider
@@ -433,8 +536,11 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
         authReady,
         role,
         isAuthorizedOwner: role === 'owner',
-        isAuthorizedDirector: role === 'director',
+        isAuthorizedDirector: role === 'director' && Boolean(directorProfile?.active),
         adminProfile,
+        directorProfile,
+        permissions,
+        hasPermission,
         authError,
         authNotice,
         clearAuthError,

@@ -2,8 +2,12 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isOwner() {
-      return request.auth != null
+      return isSignedIn()
         && request.auth.uid == 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3'
         && request.auth.token.email == 'hioppa.lk@gmail.com';
     }
@@ -36,6 +40,26 @@ service cloud.firestore {
       return val is number && val >= 0 && val <= 100000000;
     }
 
+    // Starter-Tier RBAC Lookup (fail-closed, owner-written directorProfiles only)
+    function hasActiveDirectorProfile() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.role == 'director'
+        && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.email == request.auth.token.email;
+    }
+
+    function hasDirectorPermission(moduleKey, action) {
+      return hasActiveDirectorProfile()
+        && moduleKey != 'finance'
+        && moduleKey != 'users'
+        && moduleKey != 'businessSettings'
+        && moduleKey != 'auditLogs'
+        && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey].view == true
+        && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey][action] == true;
+    }
+
+    // Storefront & CMS Validators
     function isValidProduct(data) {
       return data.keys().hasAll([
           'id', 'slug', 'sku', 'name', 'brand', 'brandSlug', 'mainCategory',
@@ -66,10 +90,10 @@ service cloud.firestore {
         && isNonNegNumber(data.reviewCount)
         && isValidString(data.lotCode, 1, 80)
         && isValidString(data.packSummary, 1, 120)
-        && data.benefits is list
-        && data.usageSteps is list
-        && data.keyIngredients is list
-        && data.variants is list
+        && data.benefits is list && data.benefits.size() <= 40
+        && data.usageSteps is list && data.usageSteps.size() <= 20
+        && data.keyIngredients is list && data.keyIngredients.size() <= 40
+        && data.variants is list && data.variants.size() <= 30
         && isValidCmsStatus(data.status)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -127,7 +151,7 @@ service cloud.firestore {
         && isValidString(data.slug, 1, 128)
         && isValidString(data.title, 1, 160)
         && isValidString(data.description, 0, 2000)
-        && data.productIds is list
+        && data.productIds is list && data.productIds.size() <= 200
         && data.featured is bool
         && isNonNegNumber(data.displayOrder)
         && isValidCmsStatus(data.status)
@@ -147,7 +171,7 @@ service cloud.firestore {
         && (data.discountType == 'percentage' || data.discountType == 'fixed')
         && isNonNegNumber(data.discountValue)
         && (data.targetType == 'products' || data.targetType == 'categories' || data.targetType == 'brands')
-        && data.targetIds is list
+        && data.targetIds is list && data.targetIds.size() <= 200
         && isValidString(data.startDate, 4, 40)
         && isValidString(data.endDate, 4, 40)
         && data.showOnHomepage is bool
@@ -225,8 +249,8 @@ service cloud.firestore {
     function isValidNavigation(data) {
       return data.keys().hasAll(['id', 'headerItems', 'footerGroups', 'updatedAt'])
         && data.id == 'main'
-        && data.headerItems is list
-        && data.footerGroups is list
+        && data.headerItems is list && data.headerItems.size() <= 30
+        && data.footerGroups is list && data.footerGroups.size() <= 10
         && data.updatedAt is timestamp;
     }
 
@@ -266,7 +290,7 @@ service cloud.firestore {
         && isValidString(data.legalEntity, 2, 200)
         && isValidString(data.registrationNo, 1, 80)
         && isValidString(data.copyrightText, 1, 300)
-        && data.paymentBadges is list
+        && data.paymentBadges is list && data.paymentBadges.size() <= 15
         && data.updatedAt is timestamp;
     }
 
@@ -337,95 +361,399 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Status-gated public CMS collections
+    // Phase 2 Management Validators
+    function isValidDirectorProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'active',
+          'permissions', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'active', 'phone',
+          'department', 'notes', 'permissions', 'createdByUid', 'createdByEmail',
+          'lastLoginAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && isValidString(data.email, 5, 160)
+        && isValidString(data.displayName, 1, 120)
+        && data.role == 'director'
+        && data.active is bool
+        && (!('phone' in data) || isValidString(data.phone, 0, 40))
+        && (!('department' in data) || isValidString(data.department, 0, 80))
+        && (!('notes' in data) || isValidString(data.notes, 0, 500))
+        && data.permissions is map
+        && data.permissions.finance.view == false
+        && data.permissions.users.view == false
+        && data.permissions.businessSettings.view == false
+        && data.permissions.auditLogs.view == false
+        && isValidString(data.createdByUid, 1, 128)
+        && isValidString(data.createdByEmail, 5, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderRecord(data, orderId) {
+      return data.keys().hasAll([
+          'orderId', 'customerId', 'customerName', 'customerEmail', 'customerPhone',
+          'district', 'city', 'addressLine', 'subtotal', 'shippingFee', 'discount',
+          'total', 'paymentMethod', 'paymentStatus', 'orderStatus', 'itemCount',
+          'items', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderId', 'customerId', 'customerName', 'customerEmail', 'customerPhone',
+          'district', 'city', 'addressLine', 'postalCode', 'deliveryNotes', 'couponCode',
+          'subtotal', 'shippingFee', 'discount', 'total', 'paymentMethod', 'paymentStatus',
+          'orderStatus', 'itemCount', 'source', 'internalNotes', 'assignedToUid',
+          'assignedToName', 'items', 'createdAt', 'updatedAt'
+        ])
+        && data.orderId == orderId
+        && isValidString(data.customerId, 1, 128)
+        && isValidString(data.customerName, 2, 120)
+        && isValidString(data.customerEmail, 3, 160)
+        && isValidString(data.customerPhone, 5, 40)
+        && isValidString(data.district, 1, 60)
+        && isValidString(data.city, 1, 80)
+        && isValidString(data.addressLine, 2, 300)
+        && (!('postalCode' in data) || isValidString(data.postalCode, 0, 20))
+        && (!('deliveryNotes' in data) || isValidString(data.deliveryNotes, 0, 500))
+        && (!('couponCode' in data) || isValidString(data.couponCode, 0, 32))
+        && (!('internalNotes' in data) || isValidString(data.internalNotes, 0, 600))
+        && (!('source' in data) || (data.source == 'website' || data.source == 'manual' || data.source == 'whatsapp'))
+        && isNonNegNumber(data.subtotal)
+        && isNonNegNumber(data.shippingFee)
+        && isNonNegNumber(data.discount)
+        && isNonNegNumber(data.total)
+        && (data.paymentMethod == 'cod' || data.paymentMethod == 'bank_transfer')
+        && (data.paymentStatus == 'pending' || data.paymentStatus == 'cash_on_delivery' || data.paymentStatus == 'awaiting_transfer')
+        && (data.orderStatus == 'pending' || data.orderStatus == 'confirmed' || data.orderStatus == 'processing' || data.orderStatus == 'ready_for_dispatch' || data.orderStatus == 'shipped' || data.orderStatus == 'delivered' || data.orderStatus == 'cancelled')
+        && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 500
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data, docId) {
+      return data.keys().hasAll([
+          'id', 'productId', 'sku', 'productName', 'currentStock',
+          'reorderLevel', 'warehouseLocation', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id == docId
+        && isValidString(data.productId, 1, 128)
+        && isValidString(data.sku, 1, 64)
+        && isValidString(data.productName, 1, 200)
+        && isNonNegNumber(data.currentStock)
+        && isNonNegNumber(data.reorderLevel)
+        && isValidString(data.warehouseLocation, 1, 120)
+        && (data.status == 'healthy' || data.status == 'low_stock' || data.status == 'out_of_stock')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockMovement(data, movId) {
+      return data.keys().hasAll([
+          'id', 'productId', 'productName', 'sku', 'movementType',
+          'quantityDelta', 'previousStock', 'newStock', 'reason',
+          'actorUid', 'actorEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'productId', 'productName', 'sku', 'movementType',
+          'quantityDelta', 'previousStock', 'newStock', 'reason',
+          'referenceId', 'actorUid', 'actorEmail', 'createdAt'
+        ])
+        && data.id == movId
+        && isValidString(data.productId, 1, 128)
+        && isValidString(data.productName, 1, 200)
+        && isValidString(data.sku, 1, 64)
+        && (data.movementType == 'stock_in' || data.movementType == 'stock_out' || data.movementType == 'adjustment' || data.movementType == 'order_deduction' || data.movementType == 'return_restock')
+        && data.quantityDelta is number && data.quantityDelta >= -100000 && data.quantityDelta <= 100000 && data.quantityDelta != 0
+        && isNonNegNumber(data.previousStock)
+        && isNonNegNumber(data.newStock)
+        && isValidString(data.reason, 1, 300)
+        && (!('referenceId' in data) || isValidString(data.referenceId, 0, 128))
+        && isValidString(data.actorUid, 1, 128)
+        && isValidString(data.actorEmail, 3, 160)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSupplier(data, supId) {
+      return data.keys().hasAll(['id', 'companyName', 'country', 'status', 'createdAt', 'updatedAt'])
+        && data.id == supId
+        && isValidString(data.companyName, 2, 160)
+        && isValidString(data.country, 1, 80)
+        && (data.status == 'active' || data.status == 'paused')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseOrder(data, poId) {
+      return data.keys().hasAll([
+          'id', 'poNumber', 'supplierId', 'supplierName', 'status', 'freightMethod',
+          'subtotalLkr', 'shippingCostLkr', 'totalLkr', 'items',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.id == poId
+        && isValidString(data.poNumber, 1, 60)
+        && isValidString(data.supplierId, 1, 128)
+        && isValidString(data.supplierName, 1, 160)
+        && (data.status == 'draft' || data.status == 'ordered' || data.status == 'partially_received' || data.status == 'received' || data.status == 'cancelled')
+        && (data.freightMethod == 'air_freight' || data.freightMethod == 'sea_freight' || data.freightMethod == 'local')
+        && isNonNegNumber(data.subtotalLkr)
+        && isNonNegNumber(data.shippingCostLkr)
+        && isNonNegNumber(data.totalLkr)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && isValidString(data.createdByUid, 1, 128)
+        && isValidString(data.createdByEmail, 3, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerRecord(data, custId) {
+      return data.keys().hasAll([
+          'id', 'name', 'phone', 'district', 'city', 'totalOrders',
+          'totalSpentLkr', 'loyaltyTier', 'createdAt', 'updatedAt'
+        ])
+        && data.id == custId
+        && isValidString(data.name, 2, 120)
+        && isValidString(data.phone, 5, 40)
+        && isValidString(data.district, 1, 60)
+        && isValidString(data.city, 1, 80)
+        && isNonNegNumber(data.totalOrders)
+        && isNonNegNumber(data.totalSpentLkr)
+        && (data.loyaltyTier == 'standard' || data.loyaltyTier == 'silver' || data.loyaltyTier == 'vip')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSalesTransaction(data, txId) {
+      return data.keys().hasAll([
+          'id', 'orderId', 'customerName', 'amountLkr', 'paymentMethod',
+          'paymentStatus', 'transactionDate', 'createdAt'
+        ])
+        && data.id == txId
+        && isValidString(data.orderId, 1, 80)
+        && isValidString(data.customerName, 1, 120)
+        && isNonNegNumber(data.amountLkr)
+        && isValidString(data.paymentMethod, 1, 30)
+        && (data.paymentStatus == 'paid' || data.paymentStatus == 'pending' || data.paymentStatus == 'refunded')
+        && isValidString(data.transactionDate, 4, 30)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExpenseRecord(data, expId) {
+      return data.keys().hasAll([
+          'id', 'title', 'category', 'amountLkr', 'expenseDate',
+          'paymentMethod', 'recordedByUid', 'recordedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.id == expId
+        && isValidString(data.title, 2, 160)
+        && (data.category == 'freight' || data.category == 'customs_duty' || data.category == 'packaging' || data.category == 'marketing' || data.category == 'payroll' || data.category == 'utilities' || data.category == 'rent' || data.category == 'other')
+        && isNonNegNumber(data.amountLkr)
+        && isValidString(data.expenseDate, 4, 30)
+        && (data.paymentMethod == 'bank_transfer' || data.paymentMethod == 'cash' || data.paymentMethod == 'card')
+        && data.recordedByUid == request.auth.uid
+        && isValidString(data.recordedByEmail, 3, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentRecord(data, payId) {
+      return data.keys().hasAll([
+          'id', 'direction', 'method', 'amountLkr', 'status',
+          'referenceNumber', 'createdAt', 'updatedAt'
+        ])
+        && data.id == payId
+        && (data.direction == 'inbound' || data.direction == 'outbound')
+        && isValidString(data.method, 1, 30)
+        && isNonNegNumber(data.amountLkr)
+        && (data.status == 'verified' || data.status == 'pending' || data.status == 'failed' || data.status == 'refunded')
+        && isValidString(data.referenceNumber, 1, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReturnRecord(data, retId) {
+      return data.keys().hasAll([
+          'id', 'orderId', 'customerName', 'productId', 'productName',
+          'quantity', 'refundAmountLkr', 'reason', 'restockInventory',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id == retId
+        && isValidString(data.orderId, 1, 80)
+        && isValidString(data.customerName, 1, 120)
+        && isValidString(data.productId, 1, 128)
+        && isValidString(data.productName, 1, 200)
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 500
+        && isNonNegNumber(data.refundAmountLkr)
+        && isValidString(data.reason, 2, 300)
+        && data.restockInventory is bool
+        && (data.status == 'requested' || data.status == 'approved' || data.status == 'rejected' || data.status == 'refunded')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCouponRecord(data, couponId) {
+      return data.keys().hasAll([
+          'id', 'code', 'discountType', 'discountValue', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.id == couponId
+        && data.code == couponId
+        && isValidString(data.code, 3, 32)
+        && (data.discountType == 'percentage' || data.discountType == 'fixed')
+        && isNonNegNumber(data.discountValue)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, ntfId) {
+      return data.keys().hasAll([
+          'id', 'title', 'message', 'category', 'severity', 'targetRole', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'message', 'category', 'severity', 'targetRole', 'read', 'linkHref', 'createdAt'
+        ])
+        && data.id == ntfId
+        && isValidString(data.title, 1, 140)
+        && isValidString(data.message, 1, 400)
+        && (data.category == 'order' || data.category == 'stock' || data.category == 'return' || data.category == 'purchase' || data.category == 'payment' || data.category == 'security' || data.category == 'system')
+        && (data.severity == 'info' || data.severity == 'warning' || data.severity == 'critical')
+        && (data.targetRole == 'all' || data.targetRole == 'owner' || data.targetRole == 'director')
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'actorUid', 'actorEmail', 'actorRole', 'module',
+          'action', 'entityType', 'entityId', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'actorUid', 'actorEmail', 'actorRole', 'module',
+          'action', 'entityType', 'entityId', 'summary', 'previousValues', 'updatedValues', 'createdAt'
+        ])
+        && data.id == logId
+        && data.actorUid == request.auth.uid
+        && isValidString(data.actorEmail, 3, 160)
+        && (data.actorRole == 'owner' || data.actorRole == 'director')
+        && isValidString(data.module, 1, 60)
+        && isValidString(data.action, 1, 60)
+        && isValidString(data.entityType, 1, 60)
+        && isValidString(data.entityId, 1, 128)
+        && isValidString(data.summary, 1, 500)
+        && (!('previousValues' in data) || isValidString(data.previousValues, 0, 520))
+        && (!('updatedValues' in data) || isValidString(data.updatedValues, 0, 520))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBusinessSettings(data, docId) {
+      return data.keys().hasAll([
+          'id', 'companyName', 'registrationNumber', 'headquartersAddress',
+          'warehouseAddress', 'defaultCurrency', 'lowStockThreshold', 'updatedAt'
+        ])
+        && data.id == 'main'
+        && docId == 'main'
+        && isValidString(data.companyName, 2, 160)
+        && isValidString(data.registrationNumber, 1, 80)
+        && isValidString(data.headquartersAddress, 2, 300)
+        && isValidString(data.warehouseAddress, 2, 300)
+        && isValidString(data.defaultCurrency, 2, 10)
+        && data.lowStockThreshold is number && data.lowStockThreshold >= 1 && data.lowStockThreshold <= 5000
+        && data.updatedAt is timestamp;
+    }
+
+    // Shared Public CMS & Operational Catalog Collections
     match /products/{productId} {
-      allow get: if isValidId(productId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isOwnerAdmin();
+      allow get: if isValidId(productId) && (existing().status == 'published' || isOwnerAdmin() || hasDirectorPermission('products', 'view'));
+      allow list: if resource.data.status == 'published' || isOwnerAdmin() || hasDirectorPermission('products', 'view');
       allow create: if isValidId(productId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('products', 'create'))
         && isValidProduct(incoming())
         && incoming().id == productId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(productId)
-        && isOwnerAdmin()
         && isValidProduct(incoming())
         && incoming().id == productId
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(productId) && isOwnerAdmin();
+        && incoming().updatedAt == request.time
+        && (
+          isOwnerAdmin()
+          || hasDirectorPermission('products', 'edit')
+          || ((hasDirectorPermission('inventory', 'edit') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('purchaseOrders', 'approve') || hasDirectorPermission('returns', 'approve'))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stockQuantity', 'availabilityStatus', 'updatedAt']))
+        );
+      allow delete: if isValidId(productId) && (isOwnerAdmin() || hasDirectorPermission('products', 'delete'));
     }
 
     match /categories/{categoryId} {
-      allow get: if isValidId(categoryId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isOwnerAdmin();
+      allow get: if isValidId(categoryId) && (existing().status == 'published' || isOwnerAdmin() || hasDirectorPermission('categories', 'view'));
+      allow list: if resource.data.status == 'published' || isOwnerAdmin() || hasDirectorPermission('categories', 'view');
       allow create: if isValidId(categoryId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('categories', 'create'))
         && isValidCategory(incoming())
         && incoming().id == categoryId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(categoryId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('categories', 'edit'))
         && isValidCategory(incoming())
         && incoming().id == categoryId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(categoryId) && isOwnerAdmin();
+      allow delete: if isValidId(categoryId) && (isOwnerAdmin() || hasDirectorPermission('categories', 'delete'));
     }
 
     match /brands/{brandId} {
-      allow get: if isValidId(brandId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isOwnerAdmin();
+      allow get: if isValidId(brandId) && (existing().status == 'published' || isOwnerAdmin() || hasDirectorPermission('brands', 'view'));
+      allow list: if resource.data.status == 'published' || isOwnerAdmin() || hasDirectorPermission('brands', 'view');
       allow create: if isValidId(brandId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('brands', 'create'))
         && isValidBrand(incoming())
         && incoming().id == brandId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(brandId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('brands', 'edit'))
         && isValidBrand(incoming())
         && incoming().id == brandId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(brandId) && isOwnerAdmin();
+      allow delete: if isValidId(brandId) && (isOwnerAdmin() || hasDirectorPermission('brands', 'delete'));
     }
 
     match /collections/{collectionId} {
-      allow get: if isValidId(collectionId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isOwnerAdmin();
+      allow get: if isValidId(collectionId) && (existing().status == 'published' || isOwnerAdmin() || hasDirectorPermission('collections', 'view'));
+      allow list: if resource.data.status == 'published' || isOwnerAdmin() || hasDirectorPermission('collections', 'view');
       allow create: if isValidId(collectionId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('collections', 'create'))
         && isValidCollection(incoming())
         && incoming().id == collectionId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(collectionId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('collections', 'edit'))
         && isValidCollection(incoming())
         && incoming().id == collectionId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(collectionId) && isOwnerAdmin();
+      allow delete: if isValidId(collectionId) && (isOwnerAdmin() || hasDirectorPermission('collections', 'delete'));
     }
 
     match /offers/{offerId} {
-      allow get: if isValidId(offerId) && (existing().status == 'published' || isOwnerAdmin());
-      allow list: if resource.data.status == 'published' || isOwnerAdmin();
+      allow get: if isValidId(offerId) && (existing().status == 'published' || isOwnerAdmin() || hasDirectorPermission('offers', 'view'));
+      allow list: if resource.data.status == 'published' || isOwnerAdmin() || hasDirectorPermission('offers', 'view');
       allow create: if isValidId(offerId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('offers', 'create'))
         && isValidOffer(incoming())
         && incoming().id == offerId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(offerId)
-        && isOwnerAdmin()
+        && (isOwnerAdmin() || hasDirectorPermission('offers', 'edit'))
         && isValidOffer(incoming())
         && incoming().id == offerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(offerId) && isOwnerAdmin();
+      allow delete: if isValidId(offerId) && (isOwnerAdmin() || hasDirectorPermission('offers', 'delete'));
     }
 
     match /homepageSections/{sectionId} {
@@ -464,7 +792,6 @@ service cloud.firestore {
       allow delete: if isValidId(policyId) && isOwnerAdmin();
     }
 
-    // Enabled-gated social links
     match /socialLinks/{linkId} {
       allow get: if isValidId(linkId) && (existing().enabled == true || isOwnerAdmin());
       allow list: if resource.data.enabled == true || isOwnerAdmin();
@@ -483,7 +810,6 @@ service cloud.firestore {
       allow delete: if isValidId(linkId) && isOwnerAdmin();
     }
 
-    // Singleton public storefront configuration documents (docId == 'main')
     match /navigation/{docId} {
       allow get: if isValidId(docId) && (docId == 'main' || isOwnerAdmin());
       allow list: if isOwnerAdmin();
@@ -556,7 +882,6 @@ service cloud.firestore {
       allow delete: if isValidId(docId) && isOwnerAdmin();
     }
 
-    // Media Library (Owner only)
     match /mediaLibrary/{mediaId} {
       allow get: if isValidId(mediaId) && isOwnerAdmin();
       allow list: if isOwnerAdmin();
@@ -575,7 +900,6 @@ service cloud.firestore {
       allow delete: if isValidId(mediaId) && isOwnerAdmin();
     }
 
-    // Public optimized media binaries served through /api/media/[id]
     match /publicMedia/{mediaId} {
       allow get: if isValidId(mediaId);
       allow list: if isOwnerAdmin();
@@ -592,7 +916,7 @@ service cloud.firestore {
       allow delete: if isValidId(mediaId) && isOwnerAdmin();
     }
 
-    // Owner Admin Users & Immutable Activity Logs
+    // Owner Registry, Legacy Director Reference & Phase 2 Director RBAC Registry
     match /adminUsers/{uid} {
       allow get: if isValidId(uid) && isOwnerAdmin();
       allow list: if isOwnerAdmin();
@@ -613,7 +937,7 @@ service cloud.firestore {
 
     match /workspaceAccess/{docId} {
       allow get: if isValidId(docId)
-        && request.auth != null
+        && isSignedIn()
         && (
           isOwnerAdmin()
           || (docId == 'director'
@@ -630,6 +954,256 @@ service cloud.firestore {
         && isValidWorkspaceAccess(incoming(), docId)
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(docId) && isOwnerAdmin();
+    }
+
+    // Strictly Owner-controlled Director Profiles; Directors may ONLY read their own doc & never self-assign/edit
+    match /directorProfiles/{uid} {
+      allow get: if isValidId(uid)
+        && (isOwner() || (isSignedIn() && request.auth.uid == uid));
+      allow list: if isOwner();
+      allow create: if isValidId(uid)
+        && isOwner()
+        && isValidDirectorProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid)
+        && isOwner()
+        && isValidDirectorProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().role == 'director'
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(uid) && isOwner();
+    }
+
+    // Phase 2 Shared Business Operational Collections
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isOwner() || hasDirectorPermission('orders', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('orders', 'view');
+      allow create: if isValidId(orderId)
+        && isValidOrderRecord(incoming(), orderId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().orderStatus == 'pending' && incoming().source == 'website')
+          || isOwner()
+          || hasDirectorPermission('orders', 'create')
+        );
+      allow update: if isValidId(orderId)
+        && isValidOrderRecord(incoming(), orderId)
+        && incoming().orderId == existing().orderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('orders', 'edit'));
+      allow delete: if isValidId(orderId) && isOwner();
+    }
+
+    match /inventory/{invId} {
+      allow get: if isValidId(invId) && (isOwner() || hasDirectorPermission('inventory', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('inventory', 'view');
+      allow create: if isValidId(invId)
+        && isValidInventoryItem(incoming(), invId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('inventory', 'create') || hasDirectorPermission('inventory', 'edit'));
+      allow update: if isValidId(invId)
+        && isValidInventoryItem(incoming(), invId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('inventory', 'edit'));
+      allow delete: if isValidId(invId) && (isOwner() || hasDirectorPermission('inventory', 'delete'));
+    }
+
+    match /stockMovements/{movId} {
+      allow get: if isValidId(movId) && (isOwner() || hasDirectorPermission('inventory', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('inventory', 'view');
+      allow create: if isValidId(movId)
+        && isSignedIn()
+        && isValidStockMovement(incoming(), movId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isOwner()
+          || hasDirectorPermission('inventory', 'edit')
+          || hasDirectorPermission('orders', 'create')
+          || hasDirectorPermission('purchaseOrders', 'approve')
+          || hasDirectorPermission('returns', 'approve')
+        );
+      allow update, delete: if false;
+    }
+
+    match /suppliers/{supId} {
+      allow get: if isValidId(supId) && (isOwner() || hasDirectorPermission('suppliers', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('suppliers', 'view');
+      allow create: if isValidId(supId)
+        && isValidSupplier(incoming(), supId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('suppliers', 'create'));
+      allow update: if isValidId(supId)
+        && isValidSupplier(incoming(), supId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('suppliers', 'edit'));
+      allow delete: if isValidId(supId) && (isOwner() || hasDirectorPermission('suppliers', 'delete'));
+    }
+
+    match /purchaseOrders/{poId} {
+      allow get: if isValidId(poId) && (isOwner() || hasDirectorPermission('purchaseOrders', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('purchaseOrders', 'view');
+      allow create: if isValidId(poId)
+        && isSignedIn()
+        && isValidPurchaseOrder(incoming(), poId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('purchaseOrders', 'create'));
+      allow update: if isValidId(poId)
+        && isValidPurchaseOrder(incoming(), poId)
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('purchaseOrders', 'edit') || hasDirectorPermission('purchaseOrders', 'approve'));
+      allow delete: if isValidId(poId) && (isOwner() || hasDirectorPermission('purchaseOrders', 'delete'));
+    }
+
+    match /customers/{custId} {
+      allow get: if isValidId(custId) && (isOwner() || hasDirectorPermission('customers', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('customers', 'view');
+      allow create: if isValidId(custId)
+        && isValidCustomerRecord(incoming(), custId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('customers', 'create') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit'));
+      allow update: if isValidId(custId)
+        && isValidCustomerRecord(incoming(), custId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('customers', 'edit') || hasDirectorPermission('orders', 'create'));
+      allow delete: if isValidId(custId) && isOwner();
+    }
+
+    match /returns/{retId} {
+      allow get: if isValidId(retId) && (isOwner() || hasDirectorPermission('returns', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('returns', 'view');
+      allow create: if isValidId(retId)
+        && isValidReturnRecord(incoming(), retId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('returns', 'create'));
+      allow update: if isValidId(retId)
+        && isValidReturnRecord(incoming(), retId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('returns', 'edit') || hasDirectorPermission('returns', 'approve'));
+      allow delete: if isValidId(retId) && isOwner();
+    }
+
+    // Checkout validates single coupon code via get(); bulk list restricted to authorized staff
+    match /coupons/{couponId} {
+      allow get: if isValidId(couponId);
+      allow list: if isOwner() || hasDirectorPermission('coupons', 'view');
+      allow create: if isValidId(couponId)
+        && isValidCouponRecord(incoming(), couponId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('coupons', 'create'));
+      allow update: if isValidId(couponId)
+        && isValidCouponRecord(incoming(), couponId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('coupons', 'edit'));
+      allow delete: if isValidId(couponId) && (isOwner() || hasDirectorPermission('coupons', 'delete'));
+    }
+
+    match /notifications/{ntfId} {
+      allow get: if isValidId(ntfId) && (isOwner() || hasDirectorPermission('notifications', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('notifications', 'view');
+      allow create: if isValidId(ntfId)
+        && isValidNotification(incoming(), ntfId)
+        && incoming().createdAt == request.time
+        && (isOwner() || hasActiveDirectorProfile());
+      allow update: if isValidId(ntfId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        && incoming().read is bool
+        && (isOwner() || hasDirectorPermission('notifications', 'edit'));
+      allow delete: if isValidId(ntfId) && isOwner();
+    }
+
+    // Owner-Only Finance, Business Settings & Complete Audit Logs
+    match /salesTransactions/{txId} {
+      allow get: if isValidId(txId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(txId)
+        && isValidSalesTransaction(incoming(), txId)
+        && incoming().createdAt == request.time
+        && (isOwner() || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit'));
+      allow update: if isValidId(txId)
+        && isValidSalesTransaction(incoming(), txId)
+        && incoming().id == existing().id
+        && (isOwner() || hasDirectorPermission('orders', 'edit'));
+      allow delete: if false;
+    }
+
+    match /expenses/{expId} {
+      allow get: if isValidId(expId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(expId)
+        && isOwner()
+        && isValidExpenseRecord(incoming(), expId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(expId)
+        && isOwner()
+        && isValidExpenseRecord(incoming(), expId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(expId) && isOwner();
+    }
+
+    match /payments/{payId} {
+      allow get: if isValidId(payId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(payId)
+        && isOwner()
+        && isValidPaymentRecord(incoming(), payId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(payId)
+        && isOwner()
+        && isValidPaymentRecord(incoming(), payId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(payId) && isOwner();
+    }
+
+    match /businessSettings/{docId} {
+      allow get: if isValidId(docId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(docId)
+        && isOwner()
+        && isValidBusinessSettings(incoming(), docId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isOwner()
+        && isValidBusinessSettings(incoming(), docId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwner();
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(logId)
+        && isSignedIn()
+        && isValidAuditLog(incoming(), logId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (isOwner() && incoming().actorRole == 'owner')
+          || (hasActiveDirectorProfile() && incoming().actorRole == 'director')
+        );
+      allow update, delete: if false;
     }
 
     match /activityLogs/{logId} {

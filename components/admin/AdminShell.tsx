@@ -109,7 +109,7 @@ export function AdminShell({ title, subtitle, children, actions }: AdminShellPro
       <div className="px-5 py-4 border-b border-[#e6ebe6] flex items-center justify-between gap-2">
         <Link href="/admin" className="flex items-center gap-2.5 min-w-0">
           <StoreImage
-            src={websiteSettings.logoUrl || '/assets/aistudio/logo.png'}
+            src={websiteSettings.logoUrl || '/assets/aistudio/hi-oppa-logo_a658686b.png'}
             alt={websiteSettings.websiteName || 'HI OPPA'}
             priority
             className="h-8 w-auto object-contain shrink-0"

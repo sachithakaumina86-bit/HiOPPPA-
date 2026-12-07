@@ -1,0 +1,649 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  CheckCircle2,
+  Plus,
+  RotateCcw,
+  TicketPercent,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useCms } from '@/components/CmsContext';
+import { useAdminAuth } from '@/lib/admin-auth';
+import {
+  deleteCouponRecord,
+  ManagementActor,
+  saveCouponRecord,
+  saveReturnRecord,
+} from '@/lib/management-service';
+import { toSafeUserMessage } from '@/lib/security';
+import { CouponRecord, OrderRecord, ReturnRecord } from '@/lib/types';
+
+function getTodayDateString(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getDefaultCouponExpiryString(): string {
+  return new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+}
+
+function createReturnId(): string {
+  return `ret_${Date.now().toString(36)}`;
+}
+
+export function ReturnsCouponsModule({
+  initialTab = 'returns',
+  returnsList,
+  coupons,
+  orders,
+}: {
+  initialTab?: 'returns' | 'coupons';
+  returnsList: ReturnRecord[];
+  coupons: CouponRecord[];
+  orders: OrderRecord[];
+}) {
+  const { user, role, hasPermission } = useAdminAuth();
+  const { products, websiteSettings } = useCms();
+  const currency = websiteSettings.currencySymbol || 'Rs.';
+
+  const [tab, setTab] = useState<'returns' | 'coupons'>(initialTab);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Return modal
+  const [retModalOpen, setRetModalOpen] = useState(false);
+  const [retOrderId, setRetOrderId] = useState('');
+  const [retCustName, setRetCustName] = useState('');
+  const [retCustPhone, setRetCustPhone] = useState('');
+  const [retProdId, setRetProdId] = useState('');
+  const [retQty, setRetQty] = useState(1);
+  const [retRefund, setRetRefund] = useState(0);
+  const [retReason, setRetReason] = useState('Damaged packaging / customer exchange');
+  const [retRestock, setRetRestock] = useState(true);
+  const [savingRet, setSavingRet] = useState(false);
+
+  // Coupon modal
+  const [cpModalOpen, setCpModalOpen] = useState(false);
+  const [cpCode, setCpCode] = useState('');
+  const [cpDesc, setCpDesc] = useState('Welcome Korean Beauty Discount');
+  const [cpType, setCpType] = useState<'percentage' | 'fixed'>('percentage');
+  const [cpValue, setCpValue] = useState(10);
+  const [cpMinOrder, setCpMinOrder] = useState(3000);
+  const [cpLimit, setCpLimit] = useState(100);
+  const [cpFrom, setCpFrom] = useState(getTodayDateString);
+  const [cpUntil, setCpUntil] = useState(getDefaultCouponExpiryString);
+  const [cpActive, setCpActive] = useState(true);
+  const [savingCp, setSavingCp] = useState(false);
+
+  const actor: ManagementActor | null = user && role
+    ? { uid: user.uid, email: user.email || 'staff', role }
+    : null;
+
+  const canCreateRet = hasPermission('returns', 'create');
+  const canApproveRet = hasPermission('returns', 'approve') || hasPermission('returns', 'edit');
+  const canCreateCp = hasPermission('coupons', 'create');
+  const canEditCp = hasPermission('coupons', 'edit');
+  const canDeleteCp = hasPermission('coupons', 'delete');
+
+  const openNewReturn = () => {
+    const ord = orders[0];
+    const prod = products[0];
+    setRetOrderId(ord?.orderId || 'HO-REF');
+    setRetCustName(ord?.customerName || '');
+    setRetCustPhone(ord?.customerPhone || '');
+    setRetProdId(prod?.id || '');
+    setRetQty(1);
+    setRetRefund(prod?.priceLkr || 0);
+    setRetRestock(true);
+    setRetModalOpen(true);
+  };
+
+  const handleSaveReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actor || savingRet) return;
+    setSavingRet(true);
+    setError(null);
+    try {
+      const prod = products.find((p) => p.id === retProdId);
+      const id = createReturnId();
+      await saveReturnRecord(
+        {
+          id,
+          orderId: retOrderId,
+          customerName: retCustName,
+          customerPhone: retCustPhone,
+          productId: prod?.id || retProdId,
+          productName: prod?.name || 'HI OPPA Product',
+          quantity: retQty,
+          refundAmountLkr: retRefund,
+          reason: retReason,
+          restockInventory: retRestock,
+          status: 'requested',
+        },
+        actor
+      );
+      setNotice(`Logged return request for order ${retOrderId}.`);
+      setRetModalOpen(false);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to record return request.'));
+    } finally {
+      setSavingRet(false);
+    }
+  };
+
+  const handleUpdateReturnStatus = async (
+    ret: ReturnRecord,
+    nextStatus: ReturnRecord['status']
+  ) => {
+    if (!actor || !canApproveRet) return;
+    setError(null);
+    try {
+      await saveReturnRecord({ ...ret, status: nextStatus }, actor);
+      setNotice(`Return ${ret.id} marked "${nextStatus}".`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to update return status.'));
+    }
+  };
+
+  const handleSaveCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actor || savingCp) return;
+    setSavingCp(true);
+    setError(null);
+    try {
+      await saveCouponRecord(
+        {
+          id: cpCode.trim().toUpperCase(),
+          code: cpCode,
+          description: cpDesc,
+          discountType: cpType,
+          discountValue: cpValue,
+          minOrderLkr: cpMinOrder,
+          usageLimit: cpLimit,
+          usedCount: 0,
+          validFrom: cpFrom,
+          validUntil: cpUntil,
+          active: cpActive,
+        },
+        actor
+      );
+      setNotice(`Saved coupon code "${cpCode.trim().toUpperCase()}".`);
+      setCpModalOpen(false);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to save coupon.'));
+    } finally {
+      setSavingCp(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {(notice || error) && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
+            error
+              ? 'bg-[#ffdad6]/60 border-[#ba1a1a]/30 text-[#93000a]'
+              : 'bg-[#e8f5e9] border-[#a5d6a7] text-[#1b5e20]'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{error || notice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setNotice(null);
+              setError(null);
+            }}
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <div className="bg-white rounded-2xl border border-[#e6ebe6] p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('returns')}
+            className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 ${
+              tab === 'returns'
+                ? 'bg-[#1b5e20] text-white'
+                : 'bg-[#f5f7f5] text-[#4a554a] hover:bg-[#e8f5e9]'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Returns &amp; Refunds ({returnsList.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('coupons')}
+            className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 ${
+              tab === 'coupons'
+                ? 'bg-[#1b5e20] text-white'
+                : 'bg-[#f5f7f5] text-[#4a554a] hover:bg-[#e8f5e9]'
+            }`}
+          >
+            <TicketPercent className="w-3.5 h-3.5" />
+            <span>Coupons &amp; Vouchers ({coupons.length})</span>
+          </button>
+        </div>
+
+        {tab === 'returns' && canCreateRet && (
+          <button
+            type="button"
+            onClick={openNewReturn}
+            className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Log Return Request</span>
+          </button>
+        )}
+
+        {tab === 'coupons' && canCreateCp && (
+          <button
+            type="button"
+            onClick={() => {
+              setCpCode('');
+              setCpModalOpen(true);
+            }}
+            className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Create Coupon</span>
+          </button>
+        )}
+      </div>
+
+      {tab === 'returns' ? (
+        <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
+          {returnsList.length === 0 ? (
+            <div className="py-14 text-center text-xs text-[#4a554a]">
+              No return or refund requests logged yet.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                  <tr>
+                    <th className="py-3 px-4 font-extrabold">Order &amp; Customer</th>
+                    <th className="py-3 px-4 font-extrabold">Product</th>
+                    <th className="py-3 px-4 font-extrabold">Refund Amount</th>
+                    <th className="py-3 px-4 font-extrabold">Restock</th>
+                    <th className="py-3 px-4 font-extrabold">Status</th>
+                    <th className="py-3 px-4 font-extrabold text-right">Workflow</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#e6ebe6]">
+                  {returnsList.map((r) => (
+                    <tr key={r.id}>
+                      <td className="py-3 px-4">
+                        <div className="font-mono font-bold text-[#1b5e20]">{r.orderId}</div>
+                        <div className="text-[11px] text-[#4a554a]">
+                          {r.customerName} &bull; {r.customerPhone}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-[#171c18]">
+                          {r.productName} (&times;{r.quantity})
+                        </div>
+                        <div className="text-[11px] text-[#717a6d]">{r.reason}</div>
+                      </td>
+                      <td className="py-3 px-4 font-extrabold tabular-nums">
+                        {currency} {r.refundAmountLkr.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4">{r.restockInventory ? 'Yes' : 'No'}</td>
+                      <td className="py-3 px-4">
+                        <span className="px-2 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[10px] font-bold uppercase">
+                          {r.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-1.5">
+                        {canApproveRet && r.status === 'requested' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleUpdateReturnStatus(r, 'approved')}
+                              className="px-2.5 py-1 rounded bg-[#1b5e20] text-white text-[10px] font-bold"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleUpdateReturnStatus(r, 'rejected')}
+                              className="px-2.5 py-1 rounded border border-[#e6ebe6] text-[#ba1a1a] text-[10px] font-bold"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {canApproveRet && r.status === 'approved' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleUpdateReturnStatus(r, 'refunded')}
+                            className="px-2.5 py-1 rounded bg-[#388e3c] text-white text-[10px] font-bold"
+                          >
+                            Mark Refunded
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {coupons.length === 0 ? (
+            <div className="md:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-[#e6ebe6] py-14 text-center text-xs text-[#4a554a]">
+              No promotional coupons created yet. Coupons created here work automatically at checkout.
+            </div>
+          ) : (
+            coupons.map((cp) => (
+              <div
+                key={cp.code}
+                className="bg-white rounded-2xl border border-[#e6ebe6] p-5 shadow-xs space-y-3 flex flex-col justify-between"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-extrabold text-sm px-2.5 py-1 rounded-lg bg-[#e8f5e9] text-[#1b5e20]">
+                      {cp.code}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                        cp.active
+                          ? 'bg-[#1b5e20] text-white'
+                          : 'bg-[#f5f7f5] text-[#717a6d]'
+                      }`}
+                    >
+                      {cp.active ? 'Active' : 'Paused'}
+                    </span>
+                  </div>
+                  <p className="text-xs font-bold text-[#171c18]">{cp.description}</p>
+                  <p className="text-xs text-[#388e3c] font-extrabold">
+                    {cp.discountType === 'percentage'
+                      ? `${cp.discountValue}% Off`
+                      : `${currency} ${cp.discountValue.toLocaleString()} Off`}
+                    {' • '}Min {currency} {cp.minOrderLkr.toLocaleString()}
+                  </p>
+                  <p className="text-[11px] text-[#717a6d]">
+                    Used {cp.usedCount} / {cp.usageLimit} &bull; {cp.validFrom} &rarr; {cp.validUntil}
+                  </p>
+                </div>
+
+                {(canEditCp || canDeleteCp) && actor && (
+                  <div className="flex items-center justify-between pt-3 border-t border-[#e6ebe6]">
+                    {canEditCp && (
+                      <button
+                        type="button"
+                        onClick={() => void saveCouponRecord({ ...cp, active: !cp.active }, actor)}
+                        className="px-3 py-1.5 rounded-lg border border-[#e6ebe6] text-xs font-bold hover:border-[#1b5e20]"
+                      >
+                        {cp.active ? 'Pause' : 'Activate'}
+                      </button>
+                    )}
+                    {canDeleteCp && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteCouponRecord(cp.code, actor)}
+                        className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Return Modal */}
+      {retModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setRetModalOpen(false)} />
+          <form
+            onSubmit={handleSaveReturn}
+            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
+              <h3 className="text-base font-extrabold text-[#171c18]">Log Return Request</h3>
+              <button type="button" onClick={() => setRetModalOpen(false)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold block mb-1">Order ID *</label>
+                <input
+                  required
+                  value={retOrderId}
+                  onChange={(e) => setRetOrderId(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="font-bold block mb-1">Customer Name *</label>
+                  <input
+                    required
+                    value={retCustName}
+                    onChange={(e) => setRetCustName(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Phone *</label>
+                  <input
+                    required
+                    value={retCustPhone}
+                    onChange={(e) => setRetCustPhone(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Product</label>
+                <select
+                  value={retProdId}
+                  onChange={(e) => setRetProdId(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                >
+                  {products.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="font-bold block mb-1">Quantity</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={retQty}
+                    onChange={(e) => setRetQty(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Refund Amount (LKR)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={retRefund}
+                    onChange={(e) => setRetRefund(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Return Reason *</label>
+                <input
+                  required
+                  value={retReason}
+                  onChange={(e) => setRetReason(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <label className="flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={retRestock}
+                  onChange={(e) => setRetRestock(e.target.checked)}
+                  className="w-4 h-4 accent-[#1b5e20]"
+                />
+                <span>Restock unit back to warehouse upon approval</span>
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRetModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingRet}
+                className="px-5 py-2 rounded-lg bg-[#1b5e20] text-white text-xs font-bold uppercase"
+              >
+                {savingRet ? 'Saving...' : 'Submit Return'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Coupon Modal */}
+      {cpModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setCpModalOpen(false)} />
+          <form
+            onSubmit={handleSaveCoupon}
+            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
+              <h3 className="text-base font-extrabold text-[#171c18]">Create Storefront Coupon</h3>
+              <button type="button" onClick={() => setCpModalOpen(false)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="col-span-2">
+                <label className="font-bold block mb-1">Coupon Code (Uppercase) *</label>
+                <input
+                  required
+                  value={cpCode}
+                  onChange={(e) => setCpCode(e.target.value.toUpperCase())}
+                  placeholder="SEOUL10"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] font-mono uppercase"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="font-bold block mb-1">Description *</label>
+                <input
+                  required
+                  value={cpDesc}
+                  onChange={(e) => setCpDesc(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Discount Type</label>
+                <select
+                  value={cpType}
+                  onChange={(e) => setCpType(e.target.value as 'percentage' | 'fixed')}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                >
+                  <option value="percentage">Percentage (%)</option>
+                  <option value="fixed">Fixed Amount (LKR)</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Value</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={cpValue}
+                  onChange={(e) => setCpValue(Number(e.target.value) || 1)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Min Order (LKR)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={cpMinOrder}
+                  onChange={(e) => setCpMinOrder(Number(e.target.value) || 0)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Usage Limit</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={cpLimit}
+                  onChange={(e) => setCpLimit(Number(e.target.value) || 1)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Valid From</label>
+                <input
+                  type="date"
+                  value={cpFrom}
+                  onChange={(e) => setCpFrom(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Valid Until</label>
+                <input
+                  type="date"
+                  value={cpUntil}
+                  onChange={(e) => setCpUntil(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <label className="col-span-2 flex items-center gap-2 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={cpActive}
+                  onChange={(e) => setCpActive(e.target.checked)}
+                  className="w-4 h-4 accent-[#1b5e20]"
+                />
+                <span>Active immediately at checkout</span>
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCpModalOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingCp}
+                className="px-5 py-2 rounded-lg bg-[#1b5e20] text-white text-xs font-bold uppercase"
+              >
+                {savingCp ? 'Saving...' : 'Save Coupon'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}

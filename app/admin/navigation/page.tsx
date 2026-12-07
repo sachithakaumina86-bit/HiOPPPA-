@@ -18,6 +18,7 @@ import { AdminShell } from '@/components/admin/AdminShell';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { saveNavigationConfig } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { FooterNavGroup, HeaderNavItem, NavDropdownItem, NavigationConfig } from '@/lib/types';
 
 function createEmptyHeaderItem(order: number): HeaderNavItem {
@@ -173,7 +174,7 @@ function NavigationContent() {
       setLocalDraft(null);
       setNotice('Navigation menus saved and synced to the live storefront.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save navigation config.');
+      setError(toSafeUserMessage(err, 'Unable to save navigation config.'));
     } finally {
       setSaving(false);
     }

@@ -20,9 +20,9 @@ import { useCms } from '@/components/CmsContext';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function getSafeOwnerTarget(rawNext: string | null): '/admin' | '/owner-dashboard' {
-  if (rawNext === '/owner-dashboard') {
-    return '/owner-dashboard';
+function getSafeOwnerTarget(rawNext: string | null): '/admin' | '/owner' | '/owner-dashboard' {
+  if (rawNext === '/owner' || rawNext === '/owner-dashboard') {
+    return rawNext;
   }
   return '/admin';
 }
@@ -122,7 +122,7 @@ function AdminLoginContent() {
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-sm p-8 space-y-6">
           <div className="text-center space-y-3">
             <img
-              src={websiteSettings.logoUrl || '/assets/aistudio/logo.png'}
+              src={websiteSettings.logoUrl || '/assets/aistudio/hi-oppa-logo_a658686b.png'}
               alt={websiteSettings.websiteName || 'HI OPPA'}
               className="h-11 w-auto mx-auto object-contain"
             />
@@ -286,7 +286,7 @@ function AdminLoginContent() {
               Restricted internal Owner portal. Public registration is disabled.
             </p>
             <Link
-              href="/director-dashboard/login"
+              href="/director/login"
               className="inline-block text-[11px] font-bold text-[#1b5e20] hover:underline"
             >
               Signing in as Director? Open Director Login &rarr;

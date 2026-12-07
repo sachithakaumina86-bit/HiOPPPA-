@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  containsMarkupSignature,
+  hasAllowedMediaMagicBytes,
+} from '@/lib/security';
+import {
   extractBearerToken,
   isVerifiedOwner,
   verifyFirebaseIdToken,
@@ -10,6 +14,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const SAFE_STORAGE_PATH_PATTERN = /^cms-media\/[a-zA-Z0-9_-]{1,64}\/[a-zA-Z0-9._-]{1,160}$/;
 const ALLOWED_UPLOAD_TYPES = new Set([
   'image/jpeg',
   'image/jpg',
@@ -44,7 +49,7 @@ export async function POST(req: NextRequest) {
 
     const storagePath = storagePathRaw.trim();
     if (
-      !storagePath.startsWith('cms-media/') ||
+      !SAFE_STORAGE_PATH_PATTERN.test(storagePath) ||
       storagePath.includes('..') ||
       storagePath.length > 260
     ) {
@@ -60,12 +65,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ uploaded: false, error: 'Unsupported media type.' }, { status: 400 });
     }
 
+    const arrayBuffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(arrayBuffer);
+
+    if (containsMarkupSignature(bytes) || !hasAllowedMediaMagicBytes(bytes, mimeType)) {
+      return NextResponse.json(
+        { uploaded: false, error: 'Invalid or unsafe media file signature.' },
+        { status: 400 }
+      );
+    }
+
     const bucket = firebaseConfig.storageBucket;
     if (!bucket) {
       return NextResponse.json({ uploaded: false, reason: 'storage_unconfigured' });
     }
 
-    const arrayBuffer = await file.arrayBuffer();
     const uploadEndpoint = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(
       bucket
     )}/o?uploadType=media&name=${encodeURIComponent(storagePath)}`;
@@ -103,9 +117,12 @@ export async function POST(req: NextRequest) {
       storagePath: objectName,
     });
   } catch {
-    return NextResponse.json({
-      uploaded: false,
-      reason: 'storage_request_failed',
-    });
+    return NextResponse.json(
+      {
+        uploaded: false,
+        reason: 'storage_request_failed',
+      },
+      { status: 500 }
+    );
   }
 }

@@ -18,6 +18,7 @@ import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { saveWebsiteSettings } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { WebsiteSettings } from '@/lib/types';
 
 function WebsiteSettingsContent() {
@@ -52,7 +53,7 @@ function WebsiteSettingsContent() {
           ...form,
           id: 'main',
           websiteName: form.websiteName.trim() || 'HI OPPA',
-          logoUrl: form.logoUrl.trim() || '/assets/aistudio/logo.png',
+          logoUrl: form.logoUrl.trim() || '/assets/aistudio/hi-oppa-logo_a658686b.png',
           currencyCode: form.currencyCode.trim() || 'LKR',
           currencySymbol: form.currencySymbol.trim() || 'Rs.',
           standardShippingFeeLkr: Math.max(0, Number(form.standardShippingFeeLkr ?? 450)),
@@ -63,7 +64,7 @@ function WebsiteSettingsContent() {
       setLocalDraft(null);
       setNotice('Website settings saved and synced globally across storefront & checkout.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save website settings.');
+      setError(toSafeUserMessage(err, 'Unable to save website settings.'));
     } finally {
       setSaving(false);
     }

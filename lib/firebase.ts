@@ -62,25 +62,19 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) ?? [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  console.error(`Firestore ${operationType} failed on ${path || 'unknown-path'}:`, code || 'error');
+
+  if (code.includes('permission-denied')) {
+    throw new Error('You do not have permission to perform this database operation.');
+  }
+  if (code.includes('unauthenticated')) {
+    throw new Error('Your session has expired. Please sign in again.');
+  }
+  throw new Error('Unable to save changes to the database right now. Please try again.');
 }
 
 let connectionTested = false;

@@ -31,6 +31,7 @@ import {
   isOfferCurrentlyActive,
   normalizeContactSettings,
   normalizeDoc,
+  resolveBrandLogoUrl,
   resolveHeroVideoUrl,
 } from '@/lib/cms-service';
 import { db, testConnection } from '@/lib/firebase';
@@ -348,15 +349,22 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     return [...source].sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
   }, [fsPolicies]);
 
-  const footerSettings = useMemo(
-    () => fsFooter || DEFAULT_FOOTER_SETTINGS,
-    [fsFooter]
-  );
+  const footerSettings = useMemo(() => {
+    const base = fsFooter || DEFAULT_FOOTER_SETTINGS;
+    return {
+      ...base,
+      footerLogoUrl: resolveBrandLogoUrl(base.footerLogoUrl),
+    };
+  }, [fsFooter]);
 
-  const websiteSettings = useMemo(
-    () => fsWebsite || DEFAULT_WEBSITE_SETTINGS,
-    [fsWebsite]
-  );
+  const websiteSettings = useMemo(() => {
+    const base = fsWebsite || DEFAULT_WEBSITE_SETTINGS;
+    return {
+      ...base,
+      logoUrl: resolveBrandLogoUrl(base.logoUrl),
+      faviconUrl: resolveBrandLogoUrl(base.faviconUrl),
+    };
+  }, [fsWebsite]);
 
   const seoSettings = useMemo(
     () => fsSeo || DEFAULT_SEO_SETTINGS,

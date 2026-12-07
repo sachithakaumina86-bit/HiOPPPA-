@@ -32,6 +32,7 @@ import {
   toSlug,
 } from '@/lib/cms-service';
 import { normalizeExternalImageUrl } from '@/lib/image-utils';
+import { toSafeUserMessage } from '@/lib/security';
 import {
   AvailabilityStatus,
   BrandMeta,
@@ -283,7 +284,7 @@ function ProductsManagementContent() {
       });
       setNotice({ text: `Duplicated "${p.name}" as Draft.`, type: 'ok' });
     } catch (err) {
-      setNotice({ text: err instanceof Error ? err.message : 'Duplicate failed.', type: 'err' });
+      setNotice({ text: toSafeUserMessage(err, 'Duplicate failed.'), type: 'err' });
     }
   };
 
@@ -297,7 +298,7 @@ function ProductsManagementContent() {
       setNotice({ text: `Deleted "${p.name}".`, type: 'ok' });
       if (editing?.id === p.id) setEditing(null);
     } catch (err) {
-      setNotice({ text: err instanceof Error ? err.message : 'Delete failed.', type: 'err' });
+      setNotice({ text: toSafeUserMessage(err, 'Delete failed.'), type: 'err' });
     }
   };
 
@@ -314,7 +315,7 @@ function ProductsManagementContent() {
       );
       setNotice({ text: `"${p.name}" marked as ${nextStatus}.`, type: 'ok' });
     } catch (err) {
-      setNotice({ text: err instanceof Error ? err.message : 'Update failed.', type: 'err' });
+      setNotice({ text: toSafeUserMessage(err, 'Update failed.'), type: 'err' });
     }
   };
 
@@ -402,7 +403,7 @@ function ProductsManagementContent() {
       setEditing(null);
     } catch (err) {
       setNotice({
-        text: err instanceof Error ? err.message : 'Could not save product.',
+        text: toSafeUserMessage(err, 'Could not save product.'),
         type: 'err',
       });
     } finally {

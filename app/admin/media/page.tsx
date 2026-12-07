@@ -27,6 +27,7 @@ import {
   uploadMediaFile,
 } from '@/lib/cms-service';
 import { normalizeExternalImageUrl } from '@/lib/image-utils';
+import { toSafeUserMessage } from '@/lib/security';
 import { MediaItem } from '@/lib/types';
 
 const MEDIA_TYPES: MediaItem['mediaType'][] = [
@@ -103,7 +104,7 @@ function MediaLibraryContent() {
       }
       setNotice(`Uploaded ${uploadedCount} media asset${uploadedCount === 1 ? '' : 's'} ready for storefront.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to upload file.');
+      setError(toSafeUserMessage(err, 'Unable to upload file.'));
     } finally {
       setUploading(false);
       setProgress(0);
@@ -128,7 +129,7 @@ function MediaLibraryContent() {
       setExtAlt('');
       setNotice('Registered external media asset URL.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to register URL.');
+      setError(toSafeUserMessage(err, 'Unable to register URL.'));
     }
   };
 
@@ -151,7 +152,7 @@ function MediaLibraryContent() {
         setNotice(`Deleted "${item.name}" from Media Library.`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete media asset.');
+      setError(toSafeUserMessage(err, 'Failed to delete media asset.'));
     }
   };
 

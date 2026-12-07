@@ -21,6 +21,7 @@ import {
   subscribeAdminCollection,
   toSafeId,
 } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { SocialLinkItem } from '@/lib/types';
 
 function emptySocialLink(order: number): SocialLinkItem {
@@ -97,7 +98,7 @@ function SocialLinksContent() {
       setNotice(`Saved "${payload.label}" social media channel.`);
       setEditing(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save social media link.');
+      setError(toSafeUserMessage(err, 'Unable to save social media link.'));
     } finally {
       setSaving(false);
     }

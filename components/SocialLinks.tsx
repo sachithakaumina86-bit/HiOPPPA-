@@ -3,6 +3,7 @@
 import React from 'react';
 import { Globe } from 'lucide-react';
 import { FaFacebookF, FaInstagram, FaTiktok, FaYoutube } from 'react-icons/fa';
+import { isSafeHref } from '@/lib/security';
 import { useCms } from './CmsContext';
 
 function renderSocialLogo(platform: string) {
@@ -29,7 +30,11 @@ export function SocialLinks({
 }) {
   const { socialLinks } = useCms();
 
-  if (socialLinks.length === 0) return null;
+  const safeLinks = socialLinks.filter(
+    (item) => isSafeHref(item.url) && /^https?:\/\//i.test(item.url.trim())
+  );
+
+  if (safeLinks.length === 0) return null;
 
   return (
     <div
@@ -37,10 +42,10 @@ export function SocialLinks({
       role="group"
       aria-label="Social media channels"
     >
-      {socialLinks.map((item) => (
+      {safeLinks.map((item) => (
         <a
           key={item.id}
-          href={item.url}
+          href={item.url.trim()}
           target="_blank"
           rel="noopener noreferrer"
           aria-label={`HI OPPA on ${item.label}`}

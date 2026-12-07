@@ -17,6 +17,7 @@ import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { saveFooterSettings } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { FooterSettings } from '@/lib/types';
 
 function FooterManagementContent() {
@@ -71,7 +72,7 @@ function FooterManagementContent() {
       setLocalDraft(null);
       setNotice('Footer branding, legal entity info, and visibility toggles saved.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save footer settings.');
+      setError(toSafeUserMessage(err, 'Unable to save footer settings.'));
     } finally {
       setSaving(false);
     }

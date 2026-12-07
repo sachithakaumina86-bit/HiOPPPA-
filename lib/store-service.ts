@@ -118,3 +118,49 @@ export async function submitContactMessage(payload: {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
+
+export async function savePublicOrder(order: OrderRecord): Promise<void> {
+  const safeOrderId = order.orderId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  if (!safeOrderId) return;
+  try {
+    await setDoc(doc(db, 'orders', safeOrderId), {
+      orderId: safeOrderId,
+      customerId: order.customerId || 'guest_session',
+      customerName: order.customerName.slice(0, 120),
+      customerEmail: order.customerEmail.slice(0, 160),
+      customerPhone: order.customerPhone.slice(0, 30),
+      district: order.district.slice(0, 60),
+      city: order.city.slice(0, 80),
+      addressLine: order.addressLine.slice(0, 300),
+      postalCode: (order.postalCode || '').slice(0, 20),
+      deliveryNotes: (order.deliveryNotes || '').slice(0, 500),
+      ...(order.couponCode ? { couponCode: order.couponCode.slice(0, 32) } : {}),
+      subtotal: Math.max(0, Math.round(order.subtotal)),
+      shippingFee: Math.max(0, Math.round(order.shippingFee)),
+      discount: Math.max(0, Math.round(order.discount)),
+      total: Math.max(0, Math.round(order.total)),
+      paymentMethod: order.paymentMethod,
+      paymentStatus: order.paymentStatus,
+      orderStatus: 'pending',
+      itemCount: Math.max(1, Math.round(order.itemCount)),
+      source: 'website',
+      items: (order.items || []).slice(0, 50).map((it) => ({
+        id: String(it.id).slice(0, 80),
+        orderId: safeOrderId,
+        customerId: String(it.customerId || 'guest_session').slice(0, 60),
+        productId: String(it.productId).slice(0, 128),
+        productName: String(it.productName).slice(0, 200),
+        variantLabel: String(it.variantLabel).slice(0, 120),
+        unitPrice: Math.max(0, Math.round(it.unitPrice)),
+        quantity: Math.max(1, Math.round(it.quantity)),
+        lineTotal: Math.max(0, Math.round(it.lineTotal)),
+      })),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    // Non-blocking for customer WhatsApp dispatch, logged without throwing raw errors
+    console.warn('Order Firestore sync skipped:', err instanceof Error ? err.message : 'error');
+  }
+}
+

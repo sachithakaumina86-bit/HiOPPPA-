@@ -30,17 +30,17 @@ export default function DashboardSelectionPage() {
 
   const handleOpenOwnerDashboard = () => {
     if (authReady && isAuthorizedOwner) {
-      router.push('/owner-dashboard');
+      router.push('/owner');
     } else {
-      router.push('/admin/login?next=/owner-dashboard');
+      router.push('/owner/login');
     }
   };
 
   const handleOpenDirectorDashboard = () => {
     if (authReady && isAuthorizedDirector) {
-      router.push('/director-dashboard');
+      router.push('/director');
     } else {
-      router.push('/director-dashboard/login');
+      router.push('/director/login');
     }
   };
 
@@ -49,19 +49,20 @@ export default function DashboardSelectionPage() {
       {/* Subtle Top Bar */}
       <header className="bg-white border-b border-[#e2e8e2] px-4 md:px-8 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-10 h-10 rounded-full bg-[#e8f5e9] border border-[#388e3c]/40 overflow-hidden flex items-center justify-center shrink-0">
+          <Link href="/" className="flex items-center gap-3.5 group">
+            <div className="h-11 sm:h-12 flex items-center justify-center shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={websiteSettings.logoUrl}
+                src={websiteSettings.logoUrl || '/assets/aistudio/hi-oppa-logo_a658686b.png'}
                 alt={`${websiteSettings.websiteName} Logo`}
-                className="w-full h-full object-cover"
+                className="h-full w-auto max-w-[140px] object-contain transition-transform group-hover:scale-105"
               />
             </div>
-            <div>
+            <div className="border-l border-[#e2e8e2] pl-3.5">
               <span className="text-base font-extrabold text-[#1b5e20] tracking-tight block leading-none">
                 {websiteSettings.websiteName}
               </span>
-              <span className="text-[11px] font-semibold text-[#4a554a]">
+              <span className="text-[11px] font-semibold text-[#4a554a] block mt-0.5">
                 {footerSettings.legalEntity}
               </span>
             </div>
@@ -175,8 +176,8 @@ export default function DashboardSelectionPage() {
                 Owner Dashboard
               </h2>
               <p className="text-xs md:text-sm text-[#4a554a] mt-3 leading-relaxed">
-                Executive Owner overview of HI OPPA storefront performance, catalog summary,
-                banking details, and Website CMS management shortcuts.
+                Full business control across orders, warehouse inventory, finance &amp; expenses,
+                Director access management, business settings, and complete audit logs.
               </p>
             </div>
 
@@ -189,7 +190,7 @@ export default function DashboardSelectionPage() {
                 }}
                 className="w-full h-11 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xs transition-colors"
               >
-                <span>Open Owner Dashboard</span>
+                <span>Enter Owner Dashboard</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </button>
             </div>
@@ -226,8 +227,8 @@ export default function DashboardSelectionPage() {
                 Director Dashboard
               </h2>
               <p className="text-xs md:text-sm text-[#4a554a] mt-3 leading-relaxed">
-                Dedicated Director workspace with separate login credentials for daily product
-                catalog visibility, active promotions, and store operations reference.
+                Dedicated business operations workspace for orders, inventory, suppliers, inbound
+                purchase orders, returns, and role-permitted store management.
               </p>
             </div>
 
@@ -240,7 +241,7 @@ export default function DashboardSelectionPage() {
                 }}
                 className="w-full h-11 rounded-xl bg-[#388e3c] hover:bg-[#1b5e20] text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-xs transition-colors"
               >
-                <span>Open Director Dashboard</span>
+                <span>Enter Director Dashboard</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </button>
             </div>

@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OWNER_EMAIL } from '@/lib/cms-defaults';
+import { createFullOwnerPermissions } from '@/lib/rbac';
 import {
   extractBearerToken,
   isVerifiedOwner,
-  resolveDirectorAccessConfig,
+  resolveDirectorProfile,
   verifyFirebaseIdToken,
 } from '@/lib/verify-owner-token';
 
@@ -77,20 +78,23 @@ export async function POST(req: NextRequest) {
           displayName: verified.name || 'HI OPPA Owner',
           role: 'owner',
         },
+        permissions: createFullOwnerPermissions(),
       });
     }
 
-    const directorConfig = await resolveDirectorAccessConfig(idToken);
-    if (directorConfig.active && normalizedEmail && normalizedEmail === directorConfig.email) {
+    const directorResult = await resolveDirectorProfile(idToken, verified.uid, normalizedEmail);
+    if (directorResult.authorized && directorResult.profile) {
       return NextResponse.json({
         authorized: true,
         role: 'director',
         owner: {
           uid: verified.uid,
-          email: verified.email || directorConfig.email,
-          displayName: verified.name || directorConfig.displayName,
+          email: verified.email || directorResult.profile.email,
+          displayName: directorResult.profile.displayName || verified.name || 'HI OPPA Director',
           role: 'director',
         },
+        directorProfile: directorResult.profile,
+        permissions: directorResult.permissions,
       });
     }
 
@@ -99,7 +103,7 @@ export async function POST(req: NextRequest) {
         authorized: false,
         reason: 'unauthorized_account',
         message:
-          'Access denied: only the authorized HI OPPA Owner or Director account may access internal workspaces.',
+          'Access denied: only an active authorized HI OPPA Owner or Director account may access internal workspaces.',
       },
       { status: 403 }
     );

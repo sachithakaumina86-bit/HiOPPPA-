@@ -1,0 +1,430 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { PermissionGuard } from '@/components/admin/AdminGuard';
+import { CatalogOperationsModule } from '@/components/management/CatalogOperationsModule';
+import { CustomersModule } from '@/components/management/CustomersModule';
+import { FinanceModule } from '@/components/management/FinanceModule';
+import { InventoryModule } from '@/components/management/InventoryModule';
+import { OrdersModule } from '@/components/management/OrdersModule';
+import { OverviewDashboardView } from '@/components/management/OverviewDashboardView';
+import {
+  NotificationsCenterView,
+  ReportsModule,
+} from '@/components/management/ReportsNotificationsView';
+import { ReturnsCouponsModule } from '@/components/management/ReturnsCouponsModule';
+import {
+  AuditLogsView,
+  BusinessSettingsView,
+} from '@/components/management/SettingsAuditModule';
+import { SuppliersPurchasesModule } from '@/components/management/SuppliersPurchasesModule';
+import { UsersManagementModule } from '@/components/management/UsersManagementModule';
+import {
+  WorkspaceSectionSlug,
+  WorkspaceShell,
+} from '@/components/management/WorkspaceShell';
+import { useAdminAuth } from '@/lib/admin-auth';
+import { subscribeManagementCollection } from '@/lib/management-service';
+import {
+  ActivityLogEntry,
+  AuditLogRecord,
+  CouponRecord,
+  CustomerRecord,
+  DirectorModuleKey,
+  ExpenseRecord,
+  InventoryItem,
+  NotificationRecord,
+  OrderRecord,
+  PaymentRecord,
+  PurchaseOrder,
+  ReturnRecord,
+  SalesTransaction,
+  StockMovement,
+  SupplierRecord,
+  WorkspaceRole,
+} from '@/lib/types';
+
+const SECTION_META: Record<
+  WorkspaceSectionSlug,
+  { moduleKey: DirectorModuleKey; title: string; subtitle: string }
+> = {
+  overview: {
+    moduleKey: 'dashboard',
+    title: 'Executive Operations Overview',
+    subtitle: 'Live storefront orders, inventory levels, and team activity across HI OPPA.',
+  },
+  orders: {
+    moduleKey: 'orders',
+    title: 'Orders Management',
+    subtitle: 'Process checkout & WhatsApp orders, update fulfillment, and sync stock.',
+  },
+  inventory: {
+    moduleKey: 'inventory',
+    title: 'Inventory & Warehouse Stock Control',
+    subtitle: 'Manage Matara warehouse levels, reorder thresholds, and stock movements.',
+  },
+  suppliers: {
+    moduleKey: 'suppliers',
+    title: 'Suppliers Directory',
+    subtitle: 'Korean export partners, lead times, and wholesale payment terms.',
+  },
+  'purchase-orders': {
+    moduleKey: 'purchaseOrders',
+    title: 'Purchase Orders & Inbound Stock',
+    subtitle: 'Create inbound shipments and receive inventory into shared SKUs.',
+  },
+  customers: {
+    moduleKey: 'customers',
+    title: 'Customers CRM',
+    subtitle: 'Sri Lankan customer directory, order frequency, and loyalty tiers.',
+  },
+  products: {
+    moduleKey: 'products',
+    title: 'Products Catalog',
+    subtitle: 'Live view & quick operational updates synced directly with storefront products.',
+  },
+  categories: {
+    moduleKey: 'categories',
+    title: 'Product Categories',
+    subtitle: 'Shared storefront category hierarchy.',
+  },
+  brands: {
+    moduleKey: 'brands',
+    title: 'Authorized Korean Brands',
+    subtitle: 'Shared storefront brand directory.',
+  },
+  collections: {
+    moduleKey: 'collections',
+    title: 'Merchandising Collections',
+    subtitle: 'Curated collections displayed across HI OPPA.',
+  },
+  offers: {
+    moduleKey: 'offers',
+    title: 'Promotions & Flash Deals',
+    subtitle: 'Shared promotional rules active on the public storefront.',
+  },
+  returns: {
+    moduleKey: 'returns',
+    title: 'Returns & Refunds',
+    subtitle: 'Review customer return requests with optional warehouse restocking.',
+  },
+  coupons: {
+    moduleKey: 'coupons',
+    title: 'Coupons & Promo Codes',
+    subtitle: 'Live checkout discount codes validated server-side during order placement.',
+  },
+  reports: {
+    moduleKey: 'reports',
+    title: 'Operational Reports & Analytics',
+    subtitle: 'District demand, payment channel mix, and retail stock valuation.',
+  },
+  notifications: {
+    moduleKey: 'notifications',
+    title: 'System Notifications Center',
+    subtitle: 'Real-time order, low-stock, and operational workflow alerts.',
+  },
+  finance: {
+    moduleKey: 'finance',
+    title: 'Finance, Expenses & Profit',
+    subtitle: 'Owner-only sales transactions, operating costs, and bank deposit reconciliation.',
+  },
+  users: {
+    moduleKey: 'users',
+    title: 'Director Users & Access Control',
+    subtitle: 'Owner-only Director account creation, permission matrix, and deactivation.',
+  },
+  settings: {
+    moduleKey: 'businessSettings',
+    title: 'Corporate Business Settings',
+    subtitle: 'Owner-only company registration, warehouse thresholds, and shipping defaults.',
+  },
+  'audit-logs': {
+    moduleKey: 'auditLogs',
+    title: 'Complete Cross-Workspace Audit Logs',
+    subtitle: 'Owner-only accountability trail of all Owner and Director operations.',
+  },
+};
+
+export function ManagementWorkspacePage({
+  workspaceType,
+  section,
+}: {
+  workspaceType: WorkspaceRole;
+  section: WorkspaceSectionSlug;
+}) {
+  const { role, hasPermission } = useAdminAuth();
+  const meta = SECTION_META[section] || SECTION_META.overview;
+  const backHref = workspaceType === 'owner' ? '/owner' : '/director';
+
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [movements, setMovements] = useState<StockMovement[]>([]);
+  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [returnsList, setReturnsList] = useState<ReturnRecord[]>([]);
+  const [coupons, setCoupons] = useState<CouponRecord[]>([]);
+  const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
+  const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [transactions, setTransactions] = useState<SalesTransaction[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([]);
+
+  useEffect(() => {
+    const unsubs: (() => void)[] = [];
+
+    if (role === 'owner' || hasPermission('orders', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<OrderRecord>('orders', setOrders, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+        })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('inventory', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<InventoryItem>('inventory', setInventory, {
+          orderByField: 'updatedAt',
+          direction: 'desc',
+        })
+      );
+      unsubs.push(
+        subscribeManagementCollection<StockMovement>('stockMovements', setMovements, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+          maxItems: 150,
+        })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('suppliers', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<SupplierRecord>('suppliers', setSuppliers, {
+          orderByField: 'updatedAt',
+          direction: 'desc',
+        })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('purchaseOrders', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<PurchaseOrder>('purchaseOrders', setPurchaseOrders, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+        })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('customers', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<CustomerRecord>('customers', setCustomers, {
+          orderByField: 'updatedAt',
+          direction: 'desc',
+        })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('returns', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<ReturnRecord>('returns', setReturnsList, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+        })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('coupons', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<CouponRecord>('coupons', setCoupons, {
+          orderByField: 'updatedAt',
+          direction: 'desc',
+        })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('notifications', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<NotificationRecord>(
+          'notifications',
+          (items) => {
+            setNotifications(
+              workspaceType === 'owner'
+                ? items
+                : items.filter((n) => n.targetRole === 'all' || n.targetRole === 'director')
+            );
+          },
+          { orderByField: 'createdAt', direction: 'desc', maxItems: 100 }
+        )
+      );
+    }
+
+    if (role === 'owner') {
+      unsubs.push(
+        subscribeManagementCollection<ExpenseRecord>('expenses', setExpenses, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+        }),
+        subscribeManagementCollection<PaymentRecord>('payments', setPayments, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+        }),
+        subscribeManagementCollection<SalesTransaction>('salesTransactions', setTransactions, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+        }),
+        subscribeManagementCollection<AuditLogRecord>('auditLogs', setAuditLogs, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+          maxItems: 200,
+        }),
+        subscribeManagementCollection<ActivityLogEntry>('activityLogs', setActivityLogs, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+          maxItems: 100,
+        })
+      );
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [hasPermission, role, workspaceType]);
+
+  const renderSection = () => {
+    switch (section) {
+      case 'overview':
+        return (
+          <OverviewDashboardView
+            workspaceType={workspaceType}
+            orders={orders}
+            inventory={inventory}
+            customers={customers}
+            returnsList={returnsList}
+            expenses={expenses}
+            purchaseOrders={purchaseOrders}
+            auditLogs={auditLogs}
+          />
+        );
+      case 'orders':
+        return <OrdersModule orders={orders} auditLogs={auditLogs} />;
+      case 'inventory':
+        return <InventoryModule inventory={inventory} movements={movements} />;
+      case 'suppliers':
+        return (
+          <SuppliersPurchasesModule
+            initialTab="suppliers"
+            suppliers={suppliers}
+            purchaseOrders={purchaseOrders}
+            inventory={inventory}
+          />
+        );
+      case 'purchase-orders':
+        return (
+          <SuppliersPurchasesModule
+            initialTab="purchaseOrders"
+            suppliers={suppliers}
+            purchaseOrders={purchaseOrders}
+            inventory={inventory}
+          />
+        );
+      case 'customers':
+        return <CustomersModule customers={customers} orders={orders} />;
+      case 'products':
+        return <CatalogOperationsModule mode="products" />;
+      case 'categories':
+        return <CatalogOperationsModule mode="categories" />;
+      case 'brands':
+        return <CatalogOperationsModule mode="brands" />;
+      case 'collections':
+        return <CatalogOperationsModule mode="collections" />;
+      case 'offers':
+        return <CatalogOperationsModule mode="offers" />;
+      case 'returns':
+        return (
+          <ReturnsCouponsModule
+            initialTab="returns"
+            returnsList={returnsList}
+            coupons={coupons}
+            orders={orders}
+          />
+        );
+      case 'coupons':
+        return (
+          <ReturnsCouponsModule
+            initialTab="coupons"
+            returnsList={returnsList}
+            coupons={coupons}
+            orders={orders}
+          />
+        );
+      case 'reports':
+        return (
+          <ReportsModule
+            orders={orders}
+            inventory={inventory}
+            purchaseOrders={purchaseOrders}
+            suppliers={suppliers}
+            expenses={expenses}
+            returnsList={returnsList}
+            transactions={transactions}
+          />
+        );
+      case 'notifications':
+        return (
+          <NotificationsCenterView
+            notifications={notifications}
+            orders={orders}
+            inventory={inventory}
+            purchaseOrders={purchaseOrders}
+            payments={payments}
+            returnsList={returnsList}
+          />
+        );
+      case 'finance':
+        return (
+          <FinanceModule
+            orders={orders}
+            expenses={expenses}
+            payments={payments}
+            transactions={transactions}
+            inventory={inventory}
+            purchaseOrders={purchaseOrders}
+            returnsList={returnsList}
+          />
+        );
+      case 'users':
+        return <UsersManagementModule />;
+      case 'settings':
+        return <BusinessSettingsView />;
+      case 'audit-logs':
+        return <AuditLogsView auditLogs={auditLogs} activityLogs={activityLogs} />;
+      default:
+        return (
+          <OverviewDashboardView
+            workspaceType={workspaceType}
+            orders={orders}
+            inventory={inventory}
+            customers={customers}
+            returnsList={returnsList}
+            expenses={expenses}
+            purchaseOrders={purchaseOrders}
+            auditLogs={auditLogs}
+          />
+        );
+    }
+  };
+
+  return (
+    <WorkspaceShell
+      workspaceType={workspaceType}
+      title={meta.title}
+      subtitle={meta.subtitle}
+    >
+      <PermissionGuard moduleKey={meta.moduleKey} action="view" backHref={backHref}>
+        {renderSection()}
+      </PermissionGuard>
+    </WorkspaceShell>
+  );
+}

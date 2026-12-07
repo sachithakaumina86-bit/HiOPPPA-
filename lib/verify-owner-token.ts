@@ -1,18 +1,28 @@
 import crypto from 'node:crypto';
+import { OWNER_EMAIL, OWNER_FIREBASE_UID } from '@/lib/cms-defaults';
 import {
-  DEFAULT_DIRECTOR_EMAIL,
-  OWNER_EMAIL,
-  OWNER_FIREBASE_UID,
-} from '@/lib/cms-defaults';
+  createDefaultDirectorPermissions,
+  sanitizeDirectorPermissions,
+} from '@/lib/rbac';
+import {
+  DirectorModuleKey,
+  DirectorPermissions,
+  DirectorProfile,
+  ModulePermissionSet,
+} from '@/lib/types';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 const GOOGLE_CERTS_URL =
   'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
 
-interface FirestoreFieldValue {
+interface FirestoreRestValue {
   stringValue?: string;
   booleanValue?: boolean;
+  integerValue?: string;
+  doubleValue?: number;
+  timestampValue?: string;
+  mapValue?: { fields?: Record<string, FirestoreRestValue> };
 }
 
 export interface VerifiedTokenClaims {
@@ -236,14 +246,16 @@ export function isVerifiedOwner(claims: VerifiedTokenClaims): boolean {
   );
 }
 
+/**
+ * Legacy single-director fallback lookup — strictly FAILS CLOSED on missing docs,
+ * 403 errors, or network outages.
+ */
 export async function resolveDirectorAccessConfig(idToken: string): Promise<{
+  found: boolean;
   email: string;
   displayName: string;
   active: boolean;
 }> {
-  const envEmail = (process.env.DIRECTOR_ALLOWED_EMAIL || '').trim().toLowerCase();
-  const fallbackEmail = envEmail || DEFAULT_DIRECTOR_EMAIL.toLowerCase();
-
   try {
     const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/workspaceAccess/director`;
     const res = await fetch(endpoint, {
@@ -256,30 +268,137 @@ export async function resolveDirectorAccessConfig(idToken: string): Promise<{
 
     if (!res.ok) {
       return {
-        email: fallbackEmail,
-        displayName: 'HI OPPA Director',
-        active: true,
+        found: false,
+        email: '',
+        displayName: '',
+        active: false,
       };
     }
 
     const docData = (await res.json()) as {
-      fields?: Record<string, FirestoreFieldValue>;
+      fields?: Record<string, FirestoreRestValue>;
     };
-    const configuredEmail = docData.fields?.email?.stringValue?.trim().toLowerCase();
+    const configuredEmail = docData.fields?.email?.stringValue?.trim().toLowerCase() || '';
     const displayName = docData.fields?.displayName?.stringValue?.trim() || 'HI OPPA Director';
-    const active = docData.fields?.active?.booleanValue;
+    const active = docData.fields?.active?.booleanValue === true;
 
     return {
-      email: configuredEmail || fallbackEmail,
+      found: Boolean(configuredEmail),
+      email: configuredEmail,
       displayName,
-      active: active !== false,
+      active,
     };
   } catch {
     return {
-      email: fallbackEmail,
-      displayName: 'HI OPPA Director',
-      active: true,
+      found: false,
+      email: '',
+      displayName: '',
+      active: false,
     };
+  }
+}
+
+function decodeRestPermissions(
+  permMap?: FirestoreRestValue
+): Partial<Record<DirectorModuleKey, Partial<ModulePermissionSet>>> | null {
+  const fields = permMap?.mapValue?.fields;
+  if (!fields) return null;
+  const out: Partial<Record<DirectorModuleKey, Partial<ModulePermissionSet>>> = {};
+  for (const [modKey, modVal] of Object.entries(fields)) {
+    const modFields = modVal.mapValue?.fields;
+    if (!modFields) continue;
+    out[modKey as DirectorModuleKey] = {
+      view: modFields.view?.booleanValue === true,
+      create: modFields.create?.booleanValue === true,
+      edit: modFields.edit?.booleanValue === true,
+      delete: modFields.delete?.booleanValue === true,
+      approve: modFields.approve?.booleanValue === true,
+      export: modFields.export?.booleanValue === true,
+    };
+  }
+  return out;
+}
+
+export async function resolveDirectorProfile(
+  idToken: string,
+  uid: string,
+  email: string
+): Promise<{
+  authorized: boolean;
+  profile: DirectorProfile | null;
+  permissions: DirectorPermissions | null;
+}> {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!uid || !normalizedEmail) {
+    return { authorized: false, profile: null, permissions: null };
+  }
+
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/directorProfiles/${encodeURIComponent(uid)}`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+      cache: 'no-store',
+    });
+
+    if (res.ok) {
+      const docData = (await res.json()) as {
+        fields?: Record<string, FirestoreRestValue>;
+      };
+      const fields = docData.fields || {};
+      const docUid = fields.uid?.stringValue?.trim() || uid;
+      const docEmail = fields.email?.stringValue?.trim().toLowerCase() || '';
+      const docRole = fields.role?.stringValue?.trim() || '';
+      const active = fields.active?.booleanValue === true;
+
+      if (docUid !== uid || docEmail !== normalizedEmail || docRole !== 'director' || !active) {
+        return { authorized: false, profile: null, permissions: null };
+      }
+
+      const permissions = sanitizeDirectorPermissions(decodeRestPermissions(fields.permissions));
+      const profile: DirectorProfile = {
+        uid,
+        email: normalizedEmail,
+        displayName: fields.displayName?.stringValue?.trim() || 'HI OPPA Director',
+        role: 'director',
+        active: true,
+        phone: fields.phone?.stringValue?.trim() || '',
+        department: fields.department?.stringValue?.trim() || 'Operations',
+        permissions,
+        createdByUid: fields.createdByUid?.stringValue?.trim() || OWNER_FIREBASE_UID,
+        createdByEmail: fields.createdByEmail?.stringValue?.trim() || OWNER_EMAIL,
+        lastLoginAt: fields.lastLoginAt?.stringValue || fields.lastLoginAt?.timestampValue,
+        createdAt: fields.createdAt?.timestampValue,
+        updatedAt: fields.updatedAt?.timestampValue,
+      };
+      return { authorized: true, profile, permissions };
+    }
+
+    // Legacy single-director fallback ONLY if document is explicitly 404 (not created in Phase 2 yet)
+    if (res.status === 404) {
+      const legacy = await resolveDirectorAccessConfig(idToken);
+      if (legacy.found && legacy.active && legacy.email === normalizedEmail) {
+        const permissions = createDefaultDirectorPermissions();
+        const profile: DirectorProfile = {
+          uid,
+          email: normalizedEmail,
+          displayName: legacy.displayName || 'HI OPPA Director',
+          role: 'director',
+          active: true,
+          department: 'Operations',
+          permissions,
+          createdByUid: OWNER_FIREBASE_UID,
+          createdByEmail: OWNER_EMAIL,
+        };
+        return { authorized: true, profile, permissions };
+      }
+    }
+
+    return { authorized: false, profile: null, permissions: null };
+  } catch {
+    return { authorized: false, profile: null, permissions: null };
   }
 }
 

@@ -504,6 +504,18 @@ export function resolveHeroVideoUrl(rawUrl?: string): string {
   return trimmed;
 }
 
+export function resolveBrandLogoUrl(rawUrl?: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (
+    !trimmed ||
+    trimmed === '/assets/aistudio/logo.png' ||
+    trimmed === '/assets/aistudio/hi_oppa_logo_d6855601.png'
+  ) {
+    return DEFAULT_WEBSITE_SETTINGS.logoUrl;
+  }
+  return trimmed;
+}
+
 export function normalizePhoneDigits(phone: string): string {
   const digits = phone.replace(/[^\d]/g, '');
   if (!digits) return '';

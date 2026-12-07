@@ -8,7 +8,14 @@ export type PaymentMethod = 'cod' | 'bank_transfer';
 
 export type PaymentStatus = 'pending' | 'cash_on_delivery' | 'awaiting_transfer';
 
-export type OrderStatus = 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
+export type OrderStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'processing'
+  | 'ready_for_dispatch'
+  | 'shipped'
+  | 'delivered'
+  | 'cancelled';
 
 export interface ProductVariant {
   id: string;
@@ -500,7 +507,295 @@ export interface OrderRecord {
   paymentStatus: PaymentStatus;
   orderStatus: OrderStatus;
   itemCount: number;
+  couponCode?: string;
+  source?: 'website' | 'manual' | 'whatsapp';
+  internalNotes?: string;
+  assignedToUid?: string;
+  assignedToName?: string;
   createdAt: string;
   updatedAt: string;
   items?: OrderItem[];
 }
+
+export type DirectorModuleKey =
+  | 'dashboard'
+  | 'orders'
+  | 'inventory'
+  | 'suppliers'
+  | 'purchaseOrders'
+  | 'customers'
+  | 'products'
+  | 'categories'
+  | 'brands'
+  | 'collections'
+  | 'offers'
+  | 'returns'
+  | 'coupons'
+  | 'reports'
+  | 'notifications'
+  | 'finance'
+  | 'users'
+  | 'businessSettings'
+  | 'auditLogs';
+
+export type PermissionAction = 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export';
+
+export interface ModulePermissionSet {
+  view: boolean;
+  create: boolean;
+  edit: boolean;
+  delete: boolean;
+  approve?: boolean;
+  export?: boolean;
+}
+
+export type DirectorPermissions = Record<DirectorModuleKey, ModulePermissionSet>;
+
+export interface DirectorProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: 'director';
+  active: boolean;
+  phone?: string;
+  department?: string;
+  notes?: string;
+  permissions: DirectorPermissions;
+  createdByUid: string;
+  createdByEmail: string;
+  lastLoginAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface InventoryItem {
+  id: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  brand?: string;
+  category?: string;
+  currentStock: number;
+  reservedStock: number;
+  reorderLevel: number;
+  unitCostLkr: number;
+  sellingPriceLkr: number;
+  warehouseLocation: string;
+  batchCode?: string;
+  expiryDate?: string;
+  supplierId?: string;
+  supplierName?: string;
+  status: 'healthy' | 'low_stock' | 'out_of_stock';
+  updatedAt?: string;
+  createdAt?: string;
+}
+
+export interface StockMovement {
+  id: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  movementType: 'stock_in' | 'stock_out' | 'adjustment' | 'order_deduction' | 'return_restock';
+  quantityDelta: number;
+  previousStock: number;
+  newStock: number;
+  reason: string;
+  referenceId?: string;
+  actorUid: string;
+  actorEmail: string;
+  createdAt?: string;
+}
+
+export interface SupplierRecord {
+  id: string;
+  companyName: string;
+  contactPerson: string;
+  email: string;
+  phone: string;
+  country: string;
+  categorySpecialty: string;
+  leadTimeDays: number;
+  paymentTerms: string;
+  status: 'active' | 'paused';
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PurchaseOrderItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  quantityOrdered: number;
+  quantityReceived: number;
+  unitCostLkr: number;
+  lineTotalLkr: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  poNumber: string;
+  supplierId: string;
+  supplierName: string;
+  status: 'draft' | 'ordered' | 'partially_received' | 'received' | 'cancelled';
+  expectedArrivalDate?: string;
+  freightMethod: 'air_freight' | 'sea_freight' | 'local';
+  subtotalLkr: number;
+  shippingCostLkr: number;
+  totalLkr: number;
+  notes?: string;
+  items: PurchaseOrderItem[];
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CustomerRecord {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  district: string;
+  city: string;
+  addressLine?: string;
+  totalOrders: number;
+  totalSpentLkr: number;
+  loyaltyTier: 'standard' | 'silver' | 'vip';
+  notes?: string;
+  lastOrderAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalesTransaction {
+  id: string;
+  orderId: string;
+  customerName: string;
+  amountLkr: number;
+  paymentMethod: PaymentMethod | 'card' | 'cash';
+  paymentStatus: 'paid' | 'pending' | 'refunded';
+  transactionDate: string;
+  referenceCode?: string;
+  recordedByEmail?: string;
+  createdAt?: string;
+}
+
+export interface ExpenseRecord {
+  id: string;
+  title: string;
+  category: 'freight' | 'customs_duty' | 'packaging' | 'marketing' | 'payroll' | 'utilities' | 'rent' | 'other';
+  amountLkr: number;
+  vendor: string;
+  expenseDate: string;
+  paymentMethod: 'bank_transfer' | 'cash' | 'card';
+  notes?: string;
+  recordedByUid: string;
+  recordedByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  orderId?: string;
+  customerName?: string;
+  direction: 'inbound' | 'outbound';
+  method: PaymentMethod | 'card' | 'cash';
+  amountLkr: number;
+  status: 'verified' | 'pending' | 'failed' | 'refunded';
+  referenceNumber: string;
+  notes?: string;
+  verifiedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ReturnRecord {
+  id: string;
+  orderId: string;
+  customerName: string;
+  customerPhone: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  refundAmountLkr: number;
+  reason: string;
+  restockInventory: boolean;
+  status: 'requested' | 'approved' | 'rejected' | 'refunded';
+  resolutionNotes?: string;
+  handledByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CouponRecord {
+  id: string;
+  code: string;
+  description: string;
+  discountType: 'percentage' | 'fixed';
+  discountValue: number;
+  minOrderLkr: number;
+  usageLimit: number;
+  usedCount: number;
+  validFrom: string;
+  validUntil: string;
+  active: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  title: string;
+  message: string;
+  category: 'order' | 'stock' | 'return' | 'purchase' | 'payment' | 'security' | 'system';
+  severity: 'info' | 'warning' | 'critical';
+  targetRole: 'all' | 'owner' | 'director';
+  read: boolean;
+  linkHref?: string;
+  createdAt?: string;
+}
+
+export interface AuditLogRecord {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  actorRole: WorkspaceRole;
+  module: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  summary: string;
+  previousValues?: string;
+  updatedValues?: string;
+  createdAt?: string;
+}
+
+export interface BusinessSettings {
+  id: 'main';
+  companyName: string;
+  registrationNumber: string;
+  taxId?: string;
+  headquartersAddress: string;
+  warehouseAddress: string;
+  defaultCurrency: string;
+  lowStockThreshold: number;
+  autoDeductStockOnOrder: boolean;
+  requireReturnApproval: boolean;
+  enableLowStockAlerts?: boolean;
+  autoConfirmManualOrders?: boolean;
+  defaultOrderDispatchSlaHours?: number;
+  notifyOnNewOrder?: boolean;
+  notifyOnLowStock?: boolean;
+  notifyOnPendingPurchase?: boolean;
+  notifyOnPendingPayment?: boolean;
+  defaultDateRangePreset?: 'today' | 'last_7_days' | 'last_30_days' | 'this_month' | 'all';
+  defaultChartGranularity?: 'daily' | 'weekly' | 'monthly';
+  fiscalYearStartMonth: number;
+  standardShippingLkr: number;
+  outstationShippingLkr: number;
+  updatedByEmail?: string;
+  updatedAt?: string;
+}
+

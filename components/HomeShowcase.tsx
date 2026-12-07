@@ -32,6 +32,7 @@ import {
 import { formatLkr } from '@/lib/catalog';
 import { HERO_DEFAULT_VIDEO_URL } from '@/lib/cms-defaults';
 import { resolveHeroVideoUrl, toTelHref, toWhatsAppHref } from '@/lib/cms-service';
+import { toSafeHref } from '@/lib/security';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { HomepageSection } from '@/lib/types';
 import { useCms } from './CmsContext';
@@ -303,14 +304,14 @@ export function HomeShowcase() {
 
                   <div className="flex flex-wrap items-center gap-3.5">
                     <Link
-                      href={currentSlide.ctaHref}
+                      href={toSafeHref(currentSlide.ctaHref, '/shop')}
                       className="inline-flex items-center justify-center h-11 md:h-12 px-6 bg-[#4caf50] hover:bg-[#388e3c] text-white font-bold text-xs md:text-sm rounded-lg shadow-lg hover:shadow-xl transition-all gap-2 tracking-wide uppercase"
                     >
                       <span>{currentSlide.ctaLabel}</span>
                       <ArrowRight className="w-4 h-4" />
                     </Link>
                     <Link
-                      href={currentSlide.secondaryHref}
+                      href={toSafeHref(currentSlide.secondaryHref, '#collections')}
                       className="inline-flex items-center justify-center h-11 md:h-12 px-6 bg-white/10 hover:bg-white/20 text-white border-2 border-white font-bold text-xs md:text-sm rounded-lg backdrop-blur-xs transition-all tracking-wide uppercase"
                     >
                       {currentSlide.secondaryLabel || 'EXPLORE COLLECTIONS'}
@@ -457,7 +458,7 @@ export function HomeShowcase() {
                   )}
                 </div>
                 <Link
-                  href={section.config.ctaHref || '/category/k-beauty'}
+                  href={toSafeHref(section.config.ctaHref, '/category/k-beauty')}
                   className="text-xs font-bold text-[#1b5e20] hover:text-[#388e3c] flex items-center gap-1 uppercase tracking-wider"
                 >
                   <span>{section.config.ctaLabel || 'SHOP ALL K-BEAUTY'}</span>
@@ -491,7 +492,7 @@ export function HomeShowcase() {
                   </div>
                   <div className="relative z-10 mt-8 pt-6 border-t border-white/20">
                     <Link
-                      href={section.config.spotlightCtaHref || '/brand/medicube'}
+                      href={toSafeHref(section.config.spotlightCtaHref, '/brand/medicube')}
                       className="inline-flex items-center justify-center w-full py-3 bg-[#4caf50] hover:bg-[#81c784] hover:text-[#1b5e20] text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-colors shadow-xs"
                     >
                       {section.config.spotlightCtaLabel || 'Explore Medicube Regimes'}
@@ -545,7 +546,7 @@ export function HomeShowcase() {
                     </span>
                   </div>
                   <Link
-                    href={section.config.ctaHref || '/category/k-beauty'}
+                    href={toSafeHref(section.config.ctaHref, '/category/k-beauty')}
                     className="px-6 py-3.5 bg-[#4caf50] hover:bg-[#81c784] hover:text-[#1b5e20] text-white font-bold text-xs uppercase tracking-wider rounded-lg transition-colors"
                   >
                     {section.config.ctaLabel || 'Explore Authentic Skincare'}
@@ -592,7 +593,7 @@ export function HomeShowcase() {
                   )}
                 </div>
                 <Link
-                  href={section.config.ctaHref || '/category/k-food'}
+                  href={toSafeHref(section.config.ctaHref, '/category/k-food')}
                   className="text-xs font-bold text-[#1b5e20] hover:text-[#388e3c] flex items-center gap-1 uppercase tracking-wider"
                 >
                   <span>{section.config.ctaLabel || 'EXPLORE KOREAN FOOD'}</span>
@@ -757,7 +758,7 @@ export function HomeShowcase() {
                   )}
                 </div>
                 <Link
-                  href={section.config.ctaHref || '/category/k-lifestyle'}
+                  href={toSafeHref(section.config.ctaHref, '/category/k-lifestyle')}
                   className="text-xs font-bold text-[#1b5e20] hover:text-[#388e3c] flex items-center gap-1 uppercase tracking-wider"
                 >
                   <span>{section.config.ctaLabel || 'BROWSE LIFESTYLE & GOODS'}</span>
@@ -767,8 +768,9 @@ export function HomeShowcase() {
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {cards.map((card, idx) => {
-                  const linkedSlug = card.href.startsWith('/product/')
-                    ? card.href.replace('/product/', '').split('?')[0].split('#')[0]
+                  const safeCardHref = toSafeHref(card.href, '/shop');
+                  const linkedSlug = safeCardHref.startsWith('/product/')
+                    ? safeCardHref.replace('/product/', '').split('?')[0].split('#')[0]
                     : '';
                   const linkedProduct = linkedSlug ? getProductBySlug(linkedSlug) : undefined;
                   const resolvedPriceLabel = linkedProduct
@@ -808,7 +810,7 @@ export function HomeShowcase() {
                           {resolvedPriceLabel}
                         </span>
                         <Link
-                          href={card.href}
+                          href={safeCardHref}
                           className="text-xs font-bold text-[#388e3c] hover:underline flex items-center gap-1"
                         >
                           <span>{card.ctaLabel}</span>
