@@ -216,14 +216,16 @@ export function subscribeActivityLogs(
   );
 }
 
-// Generic admin collection subscription
+// Generic admin collection subscription (bounded for quota efficiency)
 export function subscribeAdminCollection<T extends object>(
   collectionName: string,
   callback: (items: T[]) => void,
-  onError?: (err: unknown) => void
+  onError?: (err: unknown) => void,
+  maxItems = 250
 ): () => void {
+  const q = query(collection(db, collectionName), limit(maxItems));
   return onSnapshot(
-    collection(db, collectionName),
+    q,
     (snap) => {
       callback(snap.docs.map((d) => normalizeDoc<T>(d.data(), d.id)));
     },

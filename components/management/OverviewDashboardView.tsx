@@ -39,6 +39,7 @@ import {
   OrderRecord,
   PurchaseOrder,
   ReturnRecord,
+  StockMovement,
   WorkspaceRole,
 } from '@/lib/types';
 
@@ -82,6 +83,7 @@ export function OverviewDashboardView({
   workspaceType,
   orders,
   inventory,
+  movements = [],
   customers,
   returnsList,
   expenses,
@@ -91,6 +93,7 @@ export function OverviewDashboardView({
   workspaceType: WorkspaceRole;
   orders: OrderRecord[];
   inventory: InventoryItem[];
+  movements?: StockMovement[];
   customers: CustomerRecord[];
   returnsList: ReturnRecord[];
   expenses: ExpenseRecord[];
@@ -118,6 +121,11 @@ export function OverviewDashboardView({
     [dateBounds, expenses]
   );
 
+  const filteredReturns = useMemo(
+    () => returnsList.filter((r) => isDateInRange(r.updatedAt || r.createdAt, dateBounds)),
+    [dateBounds, returnsList]
+  );
+
   const metrics = useMemo(() => {
     const now = new Date();
     const todayIso = formatIsoDate(now);
@@ -128,7 +136,8 @@ export function OverviewDashboardView({
     const ordersThisMonth = allValidOrders.filter((o) => (o.createdAt || '').startsWith(monthPrefix));
 
     const validFiltered = filteredOrders.filter((o) => o.orderStatus !== 'cancelled');
-    const totalRevenue = validFiltered.reduce((s, o) => s + (o.total || 0), 0);
+    const deliveredFiltered = filteredOrders.filter((o) => o.orderStatus === 'delivered');
+    const totalRevenue = deliveredFiltered.reduce((s, o) => s + (o.total || 0), 0);
     const pendingOrders = filteredOrders.filter(
       (o) =>
         o.orderStatus === 'pending' ||
@@ -136,7 +145,7 @@ export function OverviewDashboardView({
         o.orderStatus === 'processing' ||
         o.orderStatus === 'ready_for_dispatch'
     ).length;
-    const completedOrders = filteredOrders.filter((o) => o.orderStatus === 'delivered').length;
+    const completedOrders = deliveredFiltered.length;
 
     const invMap = new Map(inventory.map((i) => [i.productId || i.id, i]));
     const lowStockList: { id: string; name: string; sku: string; qty: number }[] = [];
@@ -164,6 +173,7 @@ export function OverviewDashboardView({
       inventory,
       purchaseOrders,
       products,
+      returnsList: filteredReturns,
     });
 
     // Time-series velocity from live DB orders
@@ -244,6 +254,12 @@ export function OverviewDashboardView({
       statusCounts[o.orderStatus] = (statusCounts[o.orderStatus] || 0) + 1;
     }
 
+    const attentionOrdersCount = (statusCounts.pending || 0) + (statusCounts.confirmed || 0);
+    const availableProductsCount = Math.max(0, products.length - outOfStockCount);
+    const recentCustomers = [...customers]
+      .sort((a, b) => (b.lastOrderAt || b.updatedAt || '').localeCompare(a.lastOrderAt || a.updatedAt || ''))
+      .slice(0, 4);
+
     return {
       totalRevenue,
       totalOrders: filteredOrders.length,
@@ -252,10 +268,13 @@ export function OverviewDashboardView({
       salesThisMonth: ordersThisMonth.reduce((s, o) => s + (o.total || 0), 0),
       pendingOrders,
       completedOrders,
+      attentionOrdersCount,
       totalProducts: products.length,
+      availableProductsCount,
       totalStockUnits,
       lowStockCount,
       outOfStockCount,
+      recentStockUpdatesCount: movements.length,
       lowStockList: lowStockList.sort((a, b) => a.qty - b.qty),
       financial,
       series,
@@ -265,13 +284,17 @@ export function OverviewDashboardView({
       payMethods,
       statusCounts,
       pendingReturns: returnsList.filter((r) => r.status === 'requested').length,
-      pendingPurchases: purchaseOrders.filter((p) => p.status === 'ordered' || p.status === 'partially_received').length,
+      pendingPurchases: purchaseOrders.filter((p) => p.status === 'draft' || p.status === 'ordered' || p.status === 'partially_received').length,
+      recentCustomers,
     };
   }, [
     chartGranularity,
+    customers,
     filteredExpenses,
     filteredOrders,
+    filteredReturns,
     inventory,
+    movements.length,
     orders,
     products,
     purchaseOrders,
@@ -418,13 +441,15 @@ export function OverviewDashboardView({
         <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
           <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1">
             <div className="flex items-center justify-between text-[11px] font-bold text-[#4a554a]">
-              <span>Total Revenue</span>
+              <span>Delivered Revenue</span>
               <ShoppingBag className="w-3.5 h-3.5 text-[#1b5e20]" />
             </div>
             <div className="text-lg font-extrabold text-[#171c18] tabular-nums">
               {currency} {metrics.totalRevenue.toLocaleString()}
             </div>
-            <p className="text-[10px] text-[#717a6d]">Filtered non-cancelled</p>
+            <p className="text-[10px] text-[#717a6d]">
+              Pipeline: {currency} {metrics.financial.pipelineSales.toLocaleString()} ({metrics.financial.pipelineCount})
+            </p>
           </div>
 
           <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1">
@@ -448,7 +473,7 @@ export function OverviewDashboardView({
             <div className="text-lg font-extrabold text-[#1b5e20] tabular-nums">
               {currency} {metrics.salesToday.toLocaleString()}
             </div>
-            <p className="text-[10px] text-[#717a6d]">Today&apos;s order total</p>
+            <p className="text-[10px] text-[#717a6d]">Today&apos;s active order volume</p>
           </div>
 
           <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1">
@@ -456,7 +481,7 @@ export function OverviewDashboardView({
             <div className="text-lg font-extrabold text-[#171c18] tabular-nums">
               {currency} {metrics.salesThisMonth.toLocaleString()}
             </div>
-            <p className="text-[10px] text-[#717a6d]">Current calendar month</p>
+            <p className="text-[10px] text-[#717a6d]">Month active order volume</p>
           </div>
 
           <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1">
@@ -477,6 +502,46 @@ export function OverviewDashboardView({
         </div>
       </section>
 
+      {/* Order Status Breakdown (8 Clickable Metrics) */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
+            Order Status Breakdown
+          </h3>
+          <Link
+            href={`${basePath}/orders`}
+            className="text-[11px] font-bold text-[#388e3c] hover:underline flex items-center gap-1"
+          >
+            <span>Open Orders Queue</span>
+            <ArrowRight className="w-3 h-3" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
+          {[
+            { label: 'Total Orders', count: metrics.totalOrders, href: `${basePath}/orders`, accent: 'border-[#a5d6a7] text-[#171c18]' },
+            { label: 'Pending / New', count: metrics.statusCounts.pending || 0, href: `${basePath}/orders?status=pending`, accent: 'border-[#e6ebe6] text-[#1b5e20]' },
+            { label: 'Confirmed', count: metrics.statusCounts.confirmed || 0, href: `${basePath}/orders?status=confirmed`, accent: 'border-[#e6ebe6] text-[#1b5e20]' },
+            { label: 'Processing', count: metrics.statusCounts.processing || 0, href: `${basePath}/orders?status=processing`, accent: 'border-[#e6ebe6] text-[#171c18]' },
+            { label: 'Ready Dispatch', count: metrics.statusCounts.ready_for_dispatch || 0, href: `${basePath}/orders?status=ready_for_dispatch`, accent: 'border-[#e6ebe6] text-[#171c18]' },
+            { label: 'Shipped', count: metrics.statusCounts.shipped || 0, href: `${basePath}/orders?status=shipped`, accent: 'border-[#e6ebe6] text-[#1b5e20]' },
+            { label: 'Delivered', count: metrics.statusCounts.delivered || 0, href: `${basePath}/orders?status=delivered`, accent: 'border-[#81c784] text-[#1b5e20]' },
+            { label: 'Cancelled', count: metrics.statusCounts.cancelled || 0, href: `${basePath}/orders?status=cancelled`, accent: 'border-[#e6ebe6] text-[#93000a]' },
+          ].map((card) => (
+            <Link
+              key={card.label}
+              href={card.href}
+              className={`bg-white rounded-xl border ${card.accent} hover:border-[#1b5e20] p-3.5 transition-colors space-y-1`}
+            >
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#4a554a] block truncate">
+                {card.label}
+              </span>
+              <div className="text-xl font-extrabold tabular-nums">{card.count}</div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
       {/* Group 2: Product & Inventory Overview */}
       <section className="space-y-3">
         <div className="flex items-center justify-between px-1">
@@ -488,7 +553,11 @@ export function OverviewDashboardView({
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div
+          className={`grid grid-cols-2 sm:grid-cols-3 ${
+            workspaceType === 'owner' ? 'lg:grid-cols-5' : 'lg:grid-cols-6'
+          } gap-3`}
+        >
           <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1">
             <div className="flex items-center justify-between text-[11px] font-bold text-[#4a554a]">
               <span>Total Products</span>
@@ -499,6 +568,16 @@ export function OverviewDashboardView({
             </div>
             <p className="text-[10px] text-[#717a6d]">Shared storefront SKUs</p>
           </div>
+
+          {workspaceType !== 'owner' && (
+            <div className="bg-white rounded-xl border border-[#a5d6a7] p-4 space-y-1">
+              <span className="text-[11px] font-bold text-[#1b5e20] block">Available Products</span>
+              <div className="text-xl font-extrabold text-[#1b5e20] tabular-nums">
+                {metrics.availableProductsCount}
+              </div>
+              <p className="text-[10px] text-[#4a554a]">Ready for dispatch</p>
+            </div>
+          )}
 
           <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1">
             <span className="text-[11px] font-bold text-[#4a554a] block">Total Stock Units</span>
@@ -528,16 +607,157 @@ export function OverviewDashboardView({
             <p className="text-[10px] text-[#717a6d]">Requires PO replenishment</p>
           </div>
 
-          <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1 col-span-2 sm:col-span-1">
-            <span className="text-[11px] font-bold text-[#4a554a] block">Total Inventory Value</span>
-            <div className="text-xl font-extrabold text-[#1b5e20] tabular-nums">
-              {currency} {metrics.financial.inventoryRetailValue.toLocaleString()}
+          {workspaceType === 'owner' ? (
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1 col-span-2 sm:col-span-1">
+              <span className="text-[11px] font-bold text-[#4a554a] block">Total Inventory Value</span>
+              <div className="text-xl font-extrabold text-[#1b5e20] tabular-nums">
+                {currency} {metrics.financial.inventoryRetailValue.toLocaleString()}
+              </div>
+              <p className="text-[10px] text-[#717a6d]">
+                {metrics.financial.inventoryCostComplete && metrics.financial.inventoryCostValue !== null
+                  ? `Cost basis: ${currency} ${metrics.financial.inventoryCostValue.toLocaleString()}`
+                  : 'Retail valuation (cost basis partial)'}
+              </p>
             </div>
-            <p className="text-[10px] text-[#717a6d]">
-              {metrics.financial.inventoryCostComplete && metrics.financial.inventoryCostValue !== null
-                ? `Cost basis: ${currency} ${metrics.financial.inventoryCostValue.toLocaleString()}`
-                : 'Retail valuation (cost basis partial)'}
-            </p>
+          ) : (
+            <Link
+              href="/director/inventory"
+              className="bg-white rounded-xl border border-[#e6ebe6] hover:border-[#1b5e20] p-4 space-y-1 transition-colors"
+            >
+              <span className="text-[11px] font-bold text-[#4a554a] block">Recent Stock Updates</span>
+              <div className="text-xl font-extrabold text-[#1b5e20] tabular-nums">
+                {metrics.recentStockUpdatesCount}
+              </div>
+              <p className="text-[10px] text-[#717a6d]">
+                {movements[0]?.createdAt
+                  ? `Last: ${new Date(movements[0].createdAt).toLocaleDateString()}`
+                  : 'Warehouse movements logged'}
+              </p>
+            </Link>
+          )}
+        </div>
+      </section>
+
+      {/* Business Operations Snapshot */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
+            Business Operations Center
+          </h3>
+          {workspaceType !== 'owner' && (
+            <Link
+              href="/director/activity"
+              className="text-[11px] font-bold text-[#388e3c] hover:underline flex items-center gap-1"
+            >
+              <span>My Activity History</span>
+              <ArrowRight className="w-3 h-3" />
+            </Link>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
+            <Link
+              href={`${basePath}/orders`}
+              className="bg-white rounded-xl border border-[#e6ebe6] hover:border-[#1b5e20] p-4 flex items-center justify-between transition-colors"
+            >
+              <div>
+                <span className="text-[11px] font-bold text-[#4a554a] block">Today&apos;s Orders</span>
+                <span className="text-xl font-extrabold text-[#1b5e20] tabular-nums">
+                  {metrics.ordersTodayCount}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-[#388e3c]">Dispatch Queue &rarr;</span>
+            </Link>
+            <Link
+              href={`${basePath}/orders?status=pending`}
+              className="bg-white rounded-xl border border-[#a5d6a7] hover:border-[#1b5e20] p-4 flex items-center justify-between transition-colors"
+            >
+              <div>
+                <span className="text-[11px] font-bold text-[#1b5e20] block">Orders Requiring Attention</span>
+                <span className="text-xl font-extrabold text-[#171c18] tabular-nums">
+                  {metrics.attentionOrdersCount}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-[#1b5e20]">Review Now &rarr;</span>
+            </Link>
+            <Link
+              href={`${basePath}/purchase-orders`}
+              className="bg-white rounded-xl border border-[#e6ebe6] hover:border-[#1b5e20] p-4 flex items-center justify-between transition-colors"
+            >
+              <div>
+                <span className="text-[11px] font-bold text-[#4a554a] block">Pending Purchases</span>
+                <span className="text-xl font-extrabold text-[#171c18] tabular-nums">
+                  {metrics.pendingPurchases}
+                </span>
+              </div>
+              <span className="text-[11px] font-bold text-[#388e3c]">Inbound POs &rarr;</span>
+            </Link>
+          </div>
+
+          <div className="lg:col-span-4 bg-white rounded-2xl border border-[#e6ebe6] p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-[#e6ebe6] pb-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#171c18]">
+                Recent Customer Activity
+              </span>
+              <Link href={`${basePath}/customers`} className="text-[11px] font-bold text-[#388e3c] hover:underline">
+                Directory
+              </Link>
+            </div>
+            {metrics.recentCustomers.length === 0 ? (
+              <p className="text-xs text-[#4a554a] py-4 text-center">No customer activity recorded yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {metrics.recentCustomers.map((c) => (
+                  <div key={c.id} className="p-2.5 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#171c18] truncate">{c.name}</div>
+                      <div className="text-[10px] text-[#4a554a] truncate">{c.city}, {c.district}</div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[10px] font-bold uppercase shrink-0">
+                      {c.totalOrders} ord
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-4 bg-white rounded-2xl border border-[#e6ebe6] p-4 space-y-3">
+            <div className="flex items-center justify-between border-b border-[#e6ebe6] pb-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[#171c18]">
+                Recent Operational Activities
+              </span>
+              <Link
+                href={workspaceType === 'owner' ? '/owner/audit-logs' : '/director/activity'}
+                className="text-[11px] font-bold text-[#388e3c] hover:underline"
+              >
+                Full Log
+              </Link>
+            </div>
+            {auditLogs.length === 0 && movements.length === 0 ? (
+              <p className="text-xs text-[#4a554a] py-4 text-center">No operational actions recorded yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {(auditLogs.length > 0
+                  ? auditLogs.slice(0, 4).map((a) => ({
+                      id: a.id,
+                      label: `${a.module} • ${a.action}`,
+                      summary: a.summary,
+                    }))
+                  : movements.slice(0, 4).map((m) => ({
+                      id: m.id,
+                      label: `inventory • ${m.movementType.replace(/_/g, ' ')}`,
+                      summary: `${m.productName} (${m.quantityDelta > 0 ? `+${m.quantityDelta}` : m.quantityDelta})`,
+                    }))
+                ).map((item) => (
+                  <div key={item.id} className="p-2.5 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] text-xs">
+                    <div className="text-[10px] font-extrabold uppercase text-[#1b5e20]">{item.label}</div>
+                    <div className="text-[#171c18] truncate font-medium">{item.summary}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -577,7 +797,9 @@ export function OverviewDashboardView({
                   <div className="text-xl font-extrabold text-[#171c18] tabular-nums">
                     {currency} {metrics.financial.cogsTotal.toLocaleString()}
                   </div>
-                  <p className="text-[10px] text-[#388e3c]">Verified across all sold SKUs</p>
+                  <p className="text-[10px] text-[#388e3c]">
+                    Verified across {metrics.financial.deliveredCount} delivered order(s)
+                  </p>
                 </>
               ) : (
                 <>
@@ -598,7 +820,9 @@ export function OverviewDashboardView({
                   <div className="text-xl font-extrabold text-[#1b5e20] tabular-nums">
                     {currency} {metrics.financial.grossProfit.toLocaleString()}
                   </div>
-                  <p className="text-[10px] text-[#717a6d]">Revenue minus verified COGS</p>
+                  <p className="text-[10px] text-[#717a6d]">
+                    Delivered revenue &minus; refunds &minus; COGS
+                  </p>
                 </>
               ) : (
                 <>

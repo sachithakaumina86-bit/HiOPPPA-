@@ -15,7 +15,9 @@ import {
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Tag,
   Truck,
+  X,
 } from 'lucide-react';
 import {
   buildWhatsAppOrderMessage,
@@ -42,16 +44,76 @@ export default function CheckoutPage() {
   const [postalCode, setPostalCode] = useState('');
   const [deliveryNotes, setDeliveryNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState<{
+    code: string;
+    discount: number;
+    description?: string;
+  } | null>(null);
+  const [couponChecking, setCouponChecking] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
   const [copiedWhatsappMsg, setCopiedWhatsappMsg] = useState(false);
-  const [idempotencyKey] = useState(
-    () => `chk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  );
+  const [submissionEpoch, setSubmissionEpoch] = useState(0);
 
   const shippingFee = calculateShipping(cartSubtotal, district);
-  const orderTotal = cartSubtotal + shippingFee;
+  const activeDiscount = Math.min(cartSubtotal, appliedCoupon?.discount || 0);
+  const orderTotal = Math.max(0, cartSubtotal + shippingFee - activeDiscount);
+
+  const handleApplyCoupon = async () => {
+    const cleaned = promoInput.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!cleaned) {
+      setCouponError('Enter a promo code to apply.');
+      return;
+    }
+    if (hydratedCart.length === 0 || couponChecking) return;
+
+    setCouponChecking(true);
+    setCouponError(null);
+    try {
+      const res = await fetch('/api/orders/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          previewCouponOnly: true,
+          couponCode: cleaned,
+          district,
+          items: hydratedCart.map((line) => ({
+            productId: line.product.id,
+            variantId: line.item.variantId,
+            quantity: line.item.quantity,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.preview || !data.couponCode) {
+        setAppliedCoupon(null);
+        setCouponError(data.error || 'Promo code could not be applied.');
+        return;
+      }
+      setAppliedCoupon({
+        code: data.couponCode,
+        discount: Number(data.discount || 0),
+        description: data.couponDescription,
+      });
+      setPromoInput(data.couponCode);
+      setSubmissionEpoch((prev) => prev + 1);
+      showToast(`Promo code ${data.couponCode} applied (-${formatLkr(Number(data.discount || 0))}).`);
+    } catch {
+      setCouponError('Unable to verify promo code right now.');
+    } finally {
+      setCouponChecking(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setPromoInput('');
+    setCouponError(null);
+    setSubmissionEpoch((prev) => prev + 1);
+  };
 
   const makeWhatsAppUrlForOrder = (order: OrderRecord) => {
     const msg = buildWhatsAppOrderMessage(order);
@@ -70,7 +132,7 @@ export default function CheckoutPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          idempotencyKey,
+          idempotencyKey: `chk_${submissionEpoch}_${hydratedCart.length}_${Math.round(cartSubtotal)}_${appliedCoupon?.code || 'none'}`,
           customerName,
           customerEmail,
           customerPhone,
@@ -79,6 +141,7 @@ export default function CheckoutPage() {
           addressLine,
           postalCode,
           deliveryNotes,
+          couponCode: appliedCoupon?.code || undefined,
           paymentMethod,
           items: hydratedCart.map((line) => ({
             productId: line.product.id,
@@ -107,6 +170,7 @@ export default function CheckoutPage() {
         addressLine: payload.addressLine,
         postalCode: payload.postalCode,
         deliveryNotes: payload.deliveryNotes,
+        couponCode: payload.couponCode || undefined,
         subtotal: payload.subtotal,
         shippingFee: payload.shippingFee,
         discount: payload.discount,
@@ -114,6 +178,7 @@ export default function CheckoutPage() {
         paymentMethod: payload.paymentMethod,
         paymentStatus: payload.paymentStatus,
         orderStatus: 'pending',
+        stockDeducted: false,
         itemCount: payload.itemCount,
         createdAt: nowIso,
         updatedAt: nowIso,
@@ -274,6 +339,12 @@ export default function CheckoutPage() {
                 <strong className="text-base text-[#1b5e20]">
                   {formatLkr(confirmedOrder.total)}
                 </strong>
+                {confirmedOrder.discount > 0 && (
+                  <span className="ml-2 text-[11px] font-bold text-[#388e3c]">
+                    (Saved {formatLkr(confirmedOrder.discount)}
+                    {confirmedOrder.couponCode ? ` • ${confirmedOrder.couponCode}` : ''})
+                  </span>
+                )}
               </p>
             </div>
           </div>
@@ -785,11 +856,74 @@ export default function CheckoutPage() {
                 ))}
               </div>
 
+              {/* Promo / Coupon Code */}
+              <div className="border-t border-[#e2e8e2] pt-4 space-y-2">
+                <label
+                  htmlFor="chk-promo"
+                  className="text-[11px] font-bold uppercase tracking-wider text-[#4a554a] flex items-center gap-1.5"
+                >
+                  <Tag className="w-3.5 h-3.5 text-[#1b5e20]" />
+                  <span>Promo / Coupon Code (Optional)</span>
+                </label>
+
+                {appliedCoupon ? (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#e8f5e9] border border-[#a5d6a7] text-xs">
+                    <div className="min-w-0">
+                      <span className="font-mono font-extrabold text-[#1b5e20]">
+                        {appliedCoupon.code}
+                      </span>
+                      <span className="text-[#388e3c] font-bold ml-2 tabular-nums">
+                        (-{formatLkr(activeDiscount)})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleRemoveCoupon}
+                      className="text-[#4a554a] hover:text-[#93000a] p-1"
+                      aria-label="Remove promo code"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="chk-promo"
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      placeholder="Enter promo code"
+                      className="flex-1 h-10 px-3 rounded-lg border border-[#e2e8e2] text-xs font-mono uppercase focus:outline-none focus:border-[#1b5e20]"
+                    />
+                    <button
+                      type="button"
+                      disabled={couponChecking}
+                      onClick={() => void handleApplyCoupon()}
+                      className="h-10 px-4 rounded-lg border border-[#1b5e20] bg-[#e8f5e9] hover:bg-[#1b5e20] hover:text-white text-[#1b5e20] text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
+                    >
+                      {couponChecking ? 'Checking...' : 'Apply'}
+                    </button>
+                  </div>
+                )}
+
+                {couponError && (
+                  <p className="text-[11px] font-semibold text-[#93000a]">{couponError}</p>
+                )}
+              </div>
+
               <div className="space-y-2 border-t border-b border-[#e2e8e2] py-4 text-sm tabular-nums">
                 <div className="flex items-center justify-between">
                   <span className="text-[#4a554a]">Merchandise Subtotal</span>
                   <span className="font-bold text-[#171c18]">{formatLkr(cartSubtotal)}</span>
                 </div>
+                {activeDiscount > 0 && (
+                  <div className="flex items-center justify-between text-[#1b5e20]">
+                    <span>
+                      Promo Discount{appliedCoupon ? ` (${appliedCoupon.code})` : ''}
+                    </span>
+                    <span className="font-bold">-{formatLkr(activeDiscount)}</span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-[#4a554a]">Courier Fee ({district})</span>
                   <span className="font-bold text-[#1b5e20]">

@@ -16,6 +16,7 @@ import {
   ManagementActor,
   saveCouponRecord,
   saveReturnRecord,
+  submitReturnOperationalReview,
 } from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
 import { CouponRecord, OrderRecord, ReturnRecord } from '@/lib/types';
@@ -76,12 +77,26 @@ export function ReturnsCouponsModule({
   const [cpActive, setCpActive] = useState(true);
   const [savingCp, setSavingCp] = useState(false);
 
+  const [reviewTarget, setReviewTarget] = useState<ReturnRecord | null>(null);
+  const [recChoice, setRecChoice] = useState<NonNullable<ReturnRecord['operationalRecommendation']>>('approve_return');
+  const [recOpNotes, setRecOpNotes] = useState('');
+  const [recResNotes, setRecResNotes] = useState('');
+  const [savingReview, setSavingReview] = useState(false);
+
+  const [confirmRetAction, setConfirmRetAction] = useState<{
+    ret: ReturnRecord;
+    nextStatus: ReturnRecord['status'];
+  } | null>(null);
+  const [updatingRetStatus, setUpdatingRetStatus] = useState(false);
+
   const actor: ManagementActor | null = user && role
     ? { uid: user.uid, email: user.email || 'staff', role }
     : null;
 
+  const isOwner = role === 'owner';
   const canCreateRet = hasPermission('returns', 'create');
-  const canApproveRet = hasPermission('returns', 'approve') || hasPermission('returns', 'edit');
+  const canApproveRet = isOwner || hasPermission('returns', 'approve');
+  const canReviewRet = hasPermission('returns', 'edit') || canApproveRet;
   const canCreateCp = hasPermission('coupons', 'create');
   const canEditCp = hasPermission('coupons', 'edit');
   const canDeleteCp = hasPermission('coupons', 'delete');
@@ -132,17 +147,53 @@ export function ReturnsCouponsModule({
     }
   };
 
+  const openOperationalReview = (ret: ReturnRecord) => {
+    setReviewTarget(ret);
+    setRecChoice(ret.operationalRecommendation || 'approve_return');
+    setRecOpNotes(ret.operationalNotes || '');
+    setRecResNotes(ret.resolutionNotes || '');
+    setError(null);
+  };
+
+  const handleSaveOperationalReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actor || !reviewTarget || !canReviewRet || savingReview) return;
+    setSavingReview(true);
+    setError(null);
+    try {
+      await submitReturnOperationalReview(
+        {
+          returnRecord: reviewTarget,
+          recommendation: recChoice,
+          operationalNotes: recOpNotes,
+          resolutionNotes: recResNotes,
+        },
+        actor
+      );
+      setNotice(`Saved operational review on return ${reviewTarget.id} (${recChoice.replace(/_/g, ' ')}).`);
+      setReviewTarget(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to save operational review.'));
+    } finally {
+      setSavingReview(false);
+    }
+  };
+
   const handleUpdateReturnStatus = async (
     ret: ReturnRecord,
     nextStatus: ReturnRecord['status']
   ) => {
-    if (!actor || !canApproveRet) return;
+    if (!actor || !canApproveRet || updatingRetStatus) return;
+    setUpdatingRetStatus(true);
     setError(null);
     try {
       await saveReturnRecord({ ...ret, status: nextStatus }, actor);
       setNotice(`Return ${ret.id} marked "${nextStatus}".`);
+      setConfirmRetAction(null);
     } catch (err) {
       setError(toSafeUserMessage(err, 'Unable to update return status.'));
+    } finally {
+      setUpdatingRetStatus(false);
     }
   };
 
@@ -272,7 +323,7 @@ export function ReturnsCouponsModule({
                     <th className="py-3 px-4 font-extrabold">Product</th>
                     <th className="py-3 px-4 font-extrabold">Refund Amount</th>
                     <th className="py-3 px-4 font-extrabold">Restock</th>
-                    <th className="py-3 px-4 font-extrabold">Status</th>
+                    <th className="py-3 px-4 font-extrabold">Status &amp; Review</th>
                     <th className="py-3 px-4 font-extrabold text-right">Workflow</th>
                   </tr>
                 </thead>
@@ -290,29 +341,48 @@ export function ReturnsCouponsModule({
                           {r.productName} (&times;{r.quantity})
                         </div>
                         <div className="text-[11px] text-[#717a6d]">{r.reason}</div>
+                        {r.operationalNotes && (
+                          <div className="text-[11px] text-[#1b5e20] mt-0.5">
+                            Inspection: {r.operationalNotes}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 font-extrabold tabular-nums">
                         {currency} {r.refundAmountLkr.toLocaleString()}
                       </td>
                       <td className="py-3 px-4">{r.restockInventory ? 'Yes' : 'No'}</td>
-                      <td className="py-3 px-4">
-                        <span className="px-2 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[10px] font-bold uppercase">
+                      <td className="py-3 px-4 space-y-1">
+                        <span className="inline-block px-2 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[10px] font-bold uppercase">
                           {r.status}
                         </span>
+                        {r.operationalRecommendation && (
+                          <div className="text-[10px] font-bold uppercase text-[#388e3c]">
+                            Rec: {r.operationalRecommendation.replace(/_/g, ' ')}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-3 px-4 text-right space-x-1.5">
+                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                        {canReviewRet && r.status === 'requested' && (
+                          <button
+                            type="button"
+                            onClick={() => openOperationalReview(r)}
+                            className="px-2.5 py-1 rounded border border-[#a5d6a7] text-[#1b5e20] bg-[#e8f5e9]/60 hover:bg-[#e8f5e9] text-[10px] font-bold"
+                          >
+                            Review Note
+                          </button>
+                        )}
                         {canApproveRet && r.status === 'requested' && (
                           <>
                             <button
                               type="button"
-                              onClick={() => void handleUpdateReturnStatus(r, 'approved')}
+                              onClick={() => setConfirmRetAction({ ret: r, nextStatus: 'approved' })}
                               className="px-2.5 py-1 rounded bg-[#1b5e20] text-white text-[10px] font-bold"
                             >
                               Approve
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleUpdateReturnStatus(r, 'rejected')}
+                              onClick={() => setConfirmRetAction({ ret: r, nextStatus: 'rejected' })}
                               className="px-2.5 py-1 rounded border border-[#e6ebe6] text-[#ba1a1a] text-[10px] font-bold"
                             >
                               Reject
@@ -322,7 +392,7 @@ export function ReturnsCouponsModule({
                         {canApproveRet && r.status === 'approved' && (
                           <button
                             type="button"
-                            onClick={() => void handleUpdateReturnStatus(r, 'refunded')}
+                            onClick={() => setConfirmRetAction({ ret: r, nextStatus: 'refunded' })}
                             className="px-2.5 py-1 rounded bg-[#388e3c] text-white text-[10px] font-bold"
                           >
                             Mark Refunded
@@ -642,6 +712,126 @@ export function ReturnsCouponsModule({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Operational Return Inspection Modal */}
+      {reviewTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setReviewTarget(null)} />
+          <form
+            onSubmit={handleSaveOperationalReview}
+            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
+              <div>
+                <h3 className="text-base font-extrabold text-[#171c18]">Operational Return Review</h3>
+                <p className="text-xs text-[#4a554a]">
+                  Order {reviewTarget.orderId} &bull; {reviewTarget.productName}
+                </p>
+              </div>
+              <button type="button" onClick={() => setReviewTarget(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-bold block mb-1">Operational Recommendation</label>
+                <select
+                  value={recChoice}
+                  onChange={(e) =>
+                    setRecChoice(e.target.value as NonNullable<ReturnRecord['operationalRecommendation']>)
+                  }
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                >
+                  <option value="approve_return">Recommend Approve Return &amp; Refund</option>
+                  <option value="restock_only">Recommend Restock / Exchange Only</option>
+                  <option value="needs_inspection">Hold — Needs Physical Inspection</option>
+                  <option value="reject_return">Recommend Reject Return</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Inspection &amp; Warehouse Findings *</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={recOpNotes}
+                  onChange={(e) => setRecOpNotes(e.target.value)}
+                  placeholder="Condition of seal/packaging, courier check, expiry batch verification..."
+                  className="w-full p-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Customer Resolution Note (optional)</label>
+                <input
+                  value={recResNotes}
+                  onChange={(e) => setRecResNotes(e.target.value)}
+                  placeholder="Proposed resolution for Owner refund authorization..."
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setReviewTarget(null)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingReview}
+                className="px-5 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase disabled:opacity-60"
+              >
+                {savingReview ? 'Saving...' : 'Submit Review'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Confirm Financial Return Approval / Refund Decision */}
+      {confirmRetAction && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setConfirmRetAction(null)} />
+          <div className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-[#171c18]">
+              Confirm Return Decision ({confirmRetAction.nextStatus.toUpperCase()})
+            </h3>
+            <p className="text-xs text-[#4a554a]">
+              Mark return request for order <strong className="font-mono text-[#171c18]">{confirmRetAction.ret.orderId}</strong> ({confirmRetAction.ret.productName}) as{' '}
+              <strong>{confirmRetAction.nextStatus.toUpperCase()}</strong>
+              {confirmRetAction.nextStatus === 'refunded'
+                ? ` (${currency} ${confirmRetAction.ret.refundAmountLkr.toLocaleString()} refund)`
+                : ''}
+              ?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmRetAction(null)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold text-[#4a554a]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={updatingRetStatus}
+                onClick={() =>
+                  void handleUpdateReturnStatus(confirmRetAction.ret, confirmRetAction.nextStatus)
+                }
+                className={`px-4 py-2 rounded-lg text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60 ${
+                  confirmRetAction.nextStatus === 'rejected'
+                    ? 'bg-[#ba1a1a] hover:bg-[#93000a]'
+                    : 'bg-[#1b5e20] hover:bg-[#388e3c]'
+                }`}
+              >
+                {updatingRetStatus ? 'Updating...' : `Confirm ${confirmRetAction.nextStatus}`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -13,6 +13,7 @@ import {
 import {
   collection,
   doc,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -39,7 +40,7 @@ export function subscribeDirectorProfiles(
   callback: (profiles: DirectorProfile[]) => void,
   onError?: (msg: string) => void
 ): () => void {
-  const q = query(collection(db, 'directorProfiles'), orderBy('updatedAt', 'desc'));
+  const q = query(collection(db, 'directorProfiles'), orderBy('updatedAt', 'desc'), limit(100));
   return onSnapshot(
     q,
     (snap) => {

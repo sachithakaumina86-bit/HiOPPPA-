@@ -18,7 +18,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    let displayMessage = error.message || 'An unexpected application error occurred.';
+    let displayMessage = 'An unexpected application notice occurred. Please refresh the page.';
     try {
       const parsed = JSON.parse(error.message) as {
         error?: string;
@@ -26,12 +26,13 @@ export class ErrorBoundary extends React.Component<
         path?: string;
       };
       if (parsed && parsed.error) {
-        displayMessage = `Data access notice (${parsed.operationType || 'operation'} on ${
-          parsed.path || 'store'
-        }): ${parsed.error}`;
+        displayMessage =
+          'You do not have permission to access this data or complete the requested action. Please sign in with an authorized account or reload.';
       }
     } catch {
-      // Standard error string
+      if (error.message && !error.message.includes('firestore') && error.message.length <= 160) {
+        displayMessage = error.message;
+      }
     }
     return { hasError: true, message: displayMessage };
   }

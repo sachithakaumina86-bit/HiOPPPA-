@@ -226,8 +226,9 @@ export function FinanceModule({
         inventory,
         purchaseOrders,
         products,
+        returnsList: scopedReturns,
       }),
-    [inventory, products, purchaseOrders, scopedExpenses, scopedOrders]
+    [inventory, products, purchaseOrders, scopedExpenses, scopedOrders, scopedReturns]
   );
 
   const verifiedInbound = useMemo(
@@ -469,12 +470,13 @@ export function FinanceModule({
       {/* Profit & Reconciliation KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
         <div className="bg-white rounded-2xl border border-[#e6ebe6] p-4 shadow-xs space-y-1">
-          <span className="text-[11px] font-bold uppercase text-[#4a554a]">Gross Sales</span>
+          <span className="text-[11px] font-bold uppercase text-[#4a554a]">Delivered Revenue</span>
           <div className="text-lg font-extrabold text-[#171c18] tabular-nums">
             {currency} {profitSummary.grossSales.toLocaleString()}
           </div>
           <div className="text-[10px] text-[#717a6d]">
-            Net ex-shipping: {currency} {profitSummary.netSales.toLocaleString()}
+            Net: {currency} {profitSummary.netSales.toLocaleString()} &middot; Pipeline: {currency}{' '}
+            {profitSummary.pipelineSales.toLocaleString()}
           </div>
         </div>
 
@@ -487,7 +489,7 @@ export function FinanceModule({
           </div>
           <div className="text-[10px] text-[#717a6d]">
             {profitSummary.cogsAvailable
-              ? 'From warehouse & PO costs'
+              ? `Delivered COGS (${profitSummary.deliveredCount} ord)`
               : `${profitSummary.cogsMissingSkus.length} SKU(s) need cost`}
           </div>
         </div>
@@ -499,7 +501,9 @@ export function FinanceModule({
               ? `${currency} ${profitSummary.grossProfit.toLocaleString()}`
               : 'Pending COGS'}
           </div>
-          <div className="text-[10px] text-[#717a6d]">Revenue minus COGS</div>
+          <div className="text-[10px] text-[#717a6d]">
+            Delivered sales &minus; refunds &minus; COGS
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#e6ebe6] p-4 shadow-xs space-y-1">
@@ -533,6 +537,9 @@ export function FinanceModule({
           </div>
           <div className="text-[11px] font-bold text-[#4a554a] tabular-nums">
             Out: {currency} {totalSupplierPayouts.toLocaleString()}
+            {profitSummary.refundedTotal > 0
+              ? ` · Refunds: ${currency} ${profitSummary.refundedTotal.toLocaleString()}`
+              : ''}
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import {
   OrderRecord,
   Product,
   PurchaseOrder,
+  ReturnRecord,
 } from './types';
 
 export type DateFilterPreset =
@@ -91,6 +92,10 @@ export function isDateInRange(
 export interface FinancialProfitSummary {
   grossSales: number;
   netSales: number;
+  pipelineSales: number;
+  pipelineCount: number;
+  deliveredCount: number;
+  refundedTotal: number;
   totalExpenses: number;
   cogsAvailable: boolean;
   cogsMissingSkus: string[];
@@ -103,9 +108,9 @@ export interface FinancialProfitSummary {
 }
 
 /**
- * Computes Revenue, Expenses, COGS, Gross Profit, and Net Profit strictly from
- * verified persisted unitCostLkr values in `inventory` or received `purchaseOrders`.
- * Never fabricates COGS or Gross/Net Profit when recorded cost data is missing.
+ * Computes Recognized Revenue (delivered orders minus refunded returns), Active Order Pipeline,
+ * Expenses, COGS, Gross Profit, and Net Profit strictly from verified persisted unitCostLkr values
+ * in `inventory` or non-cancelled `purchaseOrders`. Never fabricates COGS or Profit when cost data is missing.
  */
 export function computeFinancialProfitSummary(params: {
   orders: OrderRecord[];
@@ -113,8 +118,9 @@ export function computeFinancialProfitSummary(params: {
   inventory: InventoryItem[];
   purchaseOrders: PurchaseOrder[];
   products: Product[];
+  returnsList?: ReturnRecord[];
 }): FinancialProfitSummary {
-  const { orders, expenses, inventory, purchaseOrders, products } = params;
+  const { orders, expenses, inventory, purchaseOrders, products, returnsList = [] } = params;
 
   const unitCostByProductId = new Map<string, number>();
   for (const inv of inventory) {
@@ -136,19 +142,28 @@ export function computeFinancialProfitSummary(params: {
     }
   }
 
-  const validOrders = orders.filter((o) => o.orderStatus !== 'cancelled');
-  const grossSales = validOrders.reduce((s, o) => s + (o.total || 0), 0);
-  const netSales = validOrders.reduce(
+  const deliveredOrders = orders.filter((o) => o.orderStatus === 'delivered');
+  const pipelineOrders = orders.filter(
+    (o) => o.orderStatus !== 'cancelled' && o.orderStatus !== 'delivered'
+  );
+  const refundedTotal = returnsList
+    .filter((r) => r.status === 'refunded')
+    .reduce((s, r) => s + (r.refundAmountLkr || 0), 0);
+
+  const grossSales = deliveredOrders.reduce((s, o) => s + (o.total || 0), 0);
+  const deliveredMerchNet = deliveredOrders.reduce(
     (s, o) => s + Math.max(0, (o.subtotal || 0) - (o.discount || 0)),
     0
   );
+  const netSales = Math.max(0, deliveredMerchNet - refundedTotal);
+  const pipelineSales = pipelineOrders.reduce((s, o) => s + (o.total || 0), 0);
   const totalExpenses = expenses.reduce((s, e) => s + (e.amountLkr || 0), 0);
 
   const missingSet = new Set<string>();
   let cogsAccum = 0;
   let itemCountChecked = 0;
 
-  for (const ord of validOrders) {
+  for (const ord of deliveredOrders) {
     for (const line of ord.items || []) {
       itemCountChecked += 1;
       const cost = unitCostByProductId.get(line.productId);
@@ -162,7 +177,7 @@ export function computeFinancialProfitSummary(params: {
 
   const cogsAvailable = itemCountChecked === 0 || missingSet.size === 0;
   const cogsTotal = cogsAvailable ? cogsAccum : null;
-  const grossProfit = cogsTotal !== null ? grossSales - cogsTotal : null;
+  const grossProfit = cogsTotal !== null ? grossSales - refundedTotal - cogsTotal : null;
   const netProfit = grossProfit !== null ? grossProfit - totalExpenses : null;
 
   const invByProd = new Map(inventory.map((i) => [i.productId || i.id, i]));
@@ -187,6 +202,10 @@ export function computeFinancialProfitSummary(params: {
   return {
     grossSales,
     netSales,
+    pipelineSales,
+    pipelineCount: pipelineOrders.length,
+    deliveredCount: deliveredOrders.length,
+    refundedTotal,
     totalExpenses,
     cogsAvailable,
     cogsMissingSkus: Array.from(missingSet),

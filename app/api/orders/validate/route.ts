@@ -5,7 +5,7 @@ import {
   getProductById,
   SRI_LANKA_DISTRICTS,
 } from '@/lib/catalog';
-import { applyActiveOffersToProduct } from '@/lib/cms-service';
+import { applyActiveOffersToProduct, isOfferCurrentlyActive } from '@/lib/cms-service';
 import {
   isValidEmail,
   isValidPhone,
@@ -30,17 +30,18 @@ interface CheckoutItemInput {
 }
 
 interface OrderValidateBody {
+  previewCouponOnly?: boolean;
   idempotencyKey?: string;
-  customerName: string;
-  customerEmail: string;
-  customerPhone: string;
-  district: string;
-  city: string;
-  addressLine: string;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  district?: string;
+  city?: string;
+  addressLine?: string;
   postalCode?: string;
   deliveryNotes?: string;
   couponCode?: string;
-  paymentMethod: PaymentMethod;
+  paymentMethod?: PaymentMethod;
   items: CheckoutItemInput[];
 }
 
@@ -126,15 +127,46 @@ async function fetchPublishedProductFromFirestore(
 
 async function fetchPublishedOffersFromFirestore(): Promise<CmsOffer[]> {
   try {
-    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/offers`;
-    const res = await fetch(url, { cache: 'no-store' });
+    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents:runQuery`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'offers' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'status' },
+                    op: 'EQUAL',
+                    value: { stringValue: 'published' },
+                  },
+                },
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'active' },
+                    op: 'EQUAL',
+                    value: { booleanValue: true },
+                  },
+                },
+              ],
+            },
+          },
+          limit: 50,
+        },
+      }),
+    });
     if (!res.ok) return [];
-    const data = (await res.json()) as {
-      documents?: Array<{ fields?: Record<string, FirestoreValue> }>;
-    };
-    return (data.documents || [])
-      .map((d) => decodeDocFields(d.fields) as unknown as CmsOffer)
-      .filter((o) => o && o.status === 'published' && o.active);
+    const rows = (await res.json()) as Array<{
+      document?: { fields?: Record<string, FirestoreValue> };
+    }>;
+    return rows
+      .map((row) => (row.document?.fields ? (decodeDocFields(row.document.fields) as unknown as CmsOffer) : null))
+      .filter((o): o is CmsOffer => Boolean(o && isOfferCurrentlyActive(o)));
   } catch {
     return [];
   }
@@ -155,7 +187,7 @@ async function fetchWebsiteSettingsFromFirestore(): Promise<WebsiteSettings | nu
 
 async function fetchCouponFromFirestore(code: string): Promise<CouponRecord | null> {
   const normalized = code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-  if (!normalized) return null;
+  if (!normalized || !/^[A-Z0-9_-]{3,32}$/.test(normalized)) return null;
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/coupons/${encodeURIComponent(normalized)}`;
     const res = await fetch(url, { cache: 'no-store' });
@@ -175,7 +207,9 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as OrderValidateBody;
     pruneIdempotencyCache();
 
+    const previewCouponOnly = Boolean(body.previewCouponOnly);
     const idempotencyKey =
+      !previewCouponOnly &&
       typeof body.idempotencyKey === 'string' &&
       /^[a-zA-Z0-9_-]{4,80}$/.test(body.idempotencyKey.trim())
         ? body.idempotencyKey.trim()
@@ -185,52 +219,60 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(recentIdempotencyCache.get(idempotencyKey)!.payload);
     }
 
-    const name = sanitizeSingleLine(body.customerName, 120);
-    const email = sanitizeSingleLine(body.customerEmail, 254).toLowerCase();
-    const phone = sanitizePhone(body.customerPhone);
-    const district = sanitizeSingleLine(body.district, 60);
-    const city = sanitizeSingleLine(body.city, 80);
-    const addressLine = sanitizeSingleLine(body.addressLine, 300);
+    const name = sanitizeSingleLine(body.customerName || '', 120);
+    const email = sanitizeSingleLine(body.customerEmail || '', 254).toLowerCase();
+    const phone = sanitizePhone(body.customerPhone || '');
+    const rawDistrict = sanitizeSingleLine(body.district || '', 60);
+    const district = previewCouponOnly
+      ? SRI_LANKA_DISTRICTS.includes(rawDistrict)
+        ? rawDistrict
+        : 'Colombo'
+      : rawDistrict;
+    const city = sanitizeSingleLine(body.city || '', 80);
+    const addressLine = sanitizeSingleLine(body.addressLine || '', 300);
     const postalCode = sanitizeSingleLine(body.postalCode || '', 20);
     const deliveryNotes = sanitizePlainText(body.deliveryNotes || '', 500);
     const couponCode = sanitizeSingleLine(body.couponCode || '', 32).toUpperCase();
 
-    if (name.length < 2 || name.length > 120) {
-      return NextResponse.json(
-        { error: 'Please provide a valid full name (2–120 characters).' },
-        { status: 400 }
-      );
+    if (!previewCouponOnly) {
+      if (name.length < 2 || name.length > 120) {
+        return NextResponse.json(
+          { error: 'Please provide a valid full name (2–120 characters).' },
+          { status: 400 }
+        );
+      }
+      if (!isValidEmail(email)) {
+        return NextResponse.json(
+          { error: 'Please provide a valid email address.' },
+          { status: 400 }
+        );
+      }
+      if (!isValidPhone(phone)) {
+        return NextResponse.json(
+          { error: 'Please provide a valid Sri Lankan contact phone number.' },
+          { status: 400 }
+        );
+      }
+      if (!SRI_LANKA_DISTRICTS.includes(district)) {
+        return NextResponse.json(
+          { error: 'Please select a valid Sri Lankan delivery district.' },
+          { status: 400 }
+        );
+      }
+      if (city.length < 2 || addressLine.length < 5) {
+        return NextResponse.json(
+          { error: 'Please enter complete city and street delivery address details.' },
+          { status: 400 }
+        );
+      }
+      if (body.paymentMethod !== 'cod' && body.paymentMethod !== 'bank_transfer') {
+        return NextResponse.json(
+          { error: 'Unsupported payment method. Select Cash on Delivery or Bank Transfer.' },
+          { status: 400 }
+        );
+      }
     }
-    if (!isValidEmail(email)) {
-      return NextResponse.json(
-        { error: 'Please provide a valid email address.' },
-        { status: 400 }
-      );
-    }
-    if (!isValidPhone(phone)) {
-      return NextResponse.json(
-        { error: 'Please provide a valid Sri Lankan contact phone number.' },
-        { status: 400 }
-      );
-    }
-    if (!SRI_LANKA_DISTRICTS.includes(district)) {
-      return NextResponse.json(
-        { error: 'Please select a valid Sri Lankan delivery district.' },
-        { status: 400 }
-      );
-    }
-    if (city.length < 2 || addressLine.length < 5) {
-      return NextResponse.json(
-        { error: 'Please enter complete city and street delivery address details.' },
-        { status: 400 }
-      );
-    }
-    if (body.paymentMethod !== 'cod' && body.paymentMethod !== 'bank_transfer') {
-      return NextResponse.json(
-        { error: 'Unsupported payment method. Select Cash on Delivery or Bank Transfer.' },
-        { status: 400 }
-      );
-    }
+
     if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
       return NextResponse.json(
         { error: 'Your cart must contain between 1 and 50 items.' },
@@ -319,11 +361,15 @@ export async function POST(req: NextRequest) {
       if (
         rawProduct.availabilityStatus !== 'preorder' &&
         typeof rawProduct.stockQuantity === 'number' &&
-        rawProduct.stockQuantity > 0 &&
         totalRequestedForSku > rawProduct.stockQuantity
       ) {
         return NextResponse.json(
-          { error: `Only ${rawProduct.stockQuantity} units available for "${product.name}".` },
+          {
+            error:
+              rawProduct.stockQuantity <= 0
+                ? `"${rawProduct.name}" is currently out of stock.`
+                : `Only ${rawProduct.stockQuantity} units available for "${product.name}".`,
+          },
           { status: 400 }
         );
       }
@@ -357,28 +403,66 @@ export async function POST(req: NextRequest) {
 
     let discount = 0;
     let appliedCouponCode = '';
+    let couponDescription = '';
     if (couponCode) {
       const coupon = await fetchCouponFromFirestore(couponCode);
-      if (coupon) {
-        const now = new Date();
-        const validFrom = coupon.validFrom ? new Date(`${coupon.validFrom}T00:00:00`) : null;
-        const validUntil = coupon.validUntil ? new Date(`${coupon.validUntil}T23:59:59`) : null;
-        const withinDates =
-          (!validFrom || Number.isNaN(validFrom.getTime()) || now >= validFrom) &&
-          (!validUntil || Number.isNaN(validUntil.getTime()) || now <= validUntil);
-        const withinUsage =
-          !coupon.usageLimit || (coupon.usedCount || 0) < coupon.usageLimit;
-        if (withinDates && withinUsage && subtotal >= (coupon.minOrderLkr || 0)) {
-          discount =
-            coupon.discountType === 'percentage'
-              ? Math.min(subtotal, Math.round((subtotal * coupon.discountValue) / 100))
-              : Math.min(subtotal, Math.round(coupon.discountValue));
-          appliedCouponCode = coupon.code;
-        }
+      if (!coupon) {
+        return NextResponse.json(
+          { error: `Promo code "${couponCode}" is invalid or inactive.` },
+          { status: 400 }
+        );
       }
+      const now = new Date();
+      const validFrom = coupon.validFrom ? new Date(`${coupon.validFrom}T00:00:00`) : null;
+      const validUntil = coupon.validUntil ? new Date(`${coupon.validUntil}T23:59:59`) : null;
+      const withinDates =
+        (!validFrom || Number.isNaN(validFrom.getTime()) || now >= validFrom) &&
+        (!validUntil || Number.isNaN(validUntil.getTime()) || now <= validUntil);
+      if (!withinDates) {
+        return NextResponse.json(
+          { error: `Promo code "${coupon.code}" has expired or is not yet active.` },
+          { status: 400 }
+        );
+      }
+      const withinUsage =
+        !coupon.usageLimit || (coupon.usedCount || 0) < coupon.usageLimit;
+      if (!withinUsage) {
+        return NextResponse.json(
+          { error: `Promo code "${coupon.code}" has reached its redemption limit.` },
+          { status: 400 }
+        );
+      }
+      if (subtotal < (coupon.minOrderLkr || 0)) {
+        return NextResponse.json(
+          {
+            error: `Minimum order of Rs. ${Math.round(coupon.minOrderLkr || 0).toLocaleString('en-LK')} required to apply "${coupon.code}".`,
+          },
+          { status: 400 }
+        );
+      }
+
+      discount =
+        coupon.discountType === 'percentage'
+          ? Math.min(subtotal, Math.round((subtotal * coupon.discountValue) / 100))
+          : Math.min(subtotal, Math.round(coupon.discountValue));
+      appliedCouponCode = coupon.code;
+      couponDescription = coupon.description || '';
     }
 
     const total = Math.max(0, subtotal + shippingFee - discount);
+
+    if (previewCouponOnly) {
+      return NextResponse.json({
+        preview: true,
+        couponCode: appliedCouponCode || undefined,
+        couponDescription: couponDescription || undefined,
+        subtotal,
+        shippingFee,
+        discount,
+        total,
+        itemCount,
+      });
+    }
 
     const now = new Date();
     const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
@@ -387,8 +471,10 @@ export async function POST(req: NextRequest) {
     const randomPart = crypto.randomBytes(3).toString('hex').toUpperCase();
     const orderId = `HI-OPPA-${dateStamp}-${randomPart}`;
 
+    const paymentMethod: PaymentMethod =
+      body.paymentMethod === 'bank_transfer' ? 'bank_transfer' : 'cod';
     const paymentStatus: PaymentStatus =
-      body.paymentMethod === 'cod' ? 'cash_on_delivery' : 'awaiting_transfer';
+      paymentMethod === 'cod' ? 'cash_on_delivery' : 'awaiting_transfer';
 
     const responsePayload = {
       validated: true,
@@ -406,7 +492,7 @@ export async function POST(req: NextRequest) {
       shippingFee,
       discount,
       total,
-      paymentMethod: body.paymentMethod,
+      paymentMethod,
       paymentStatus,
       itemCount,
       items: validatedItems,

@@ -402,7 +402,7 @@ service cloud.firestore {
           'orderId', 'customerId', 'customerName', 'customerEmail', 'customerPhone',
           'district', 'city', 'addressLine', 'postalCode', 'deliveryNotes', 'couponCode',
           'subtotal', 'shippingFee', 'discount', 'total', 'paymentMethod', 'paymentStatus',
-          'orderStatus', 'itemCount', 'source', 'internalNotes', 'assignedToUid',
+          'orderStatus', 'stockDeducted', 'itemCount', 'source', 'internalNotes', 'assignedToUid',
           'assignedToName', 'items', 'createdAt', 'updatedAt'
         ])
         && data.orderId == orderId
@@ -416,6 +416,7 @@ service cloud.firestore {
         && (!('postalCode' in data) || isValidString(data.postalCode, 0, 20))
         && (!('deliveryNotes' in data) || isValidString(data.deliveryNotes, 0, 500))
         && (!('couponCode' in data) || isValidString(data.couponCode, 0, 32))
+        && (!('stockDeducted' in data) || data.stockDeducted is bool)
         && (!('internalNotes' in data) || isValidString(data.internalNotes, 0, 600))
         && (!('source' in data) || (data.source == 'website' || data.source == 'manual' || data.source == 'whatsapp'))
         && isNonNegNumber(data.subtotal)
@@ -660,6 +661,36 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidContentRequest(data, reqId) {
+      return data.keys().hasAll([
+          'id', 'requestType', 'title', 'summary', 'proposedChanges',
+          'status', 'requestedByUid', 'requestedByEmail', 'requestedByName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'requestType', 'targetEntityId', 'title', 'summary', 'proposedChanges',
+          'status', 'ownerReviewNote', 'requestedByUid', 'requestedByEmail', 'requestedByName',
+          'reviewedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.id == reqId
+        && (data.requestType == 'product_update'
+          || data.requestType == 'new_product'
+          || data.requestType == 'promotion_request'
+          || data.requestType == 'website_content')
+        && (!('targetEntityId' in data) || isValidString(data.targetEntityId, 0, 128))
+        && isValidString(data.title, 3, 160)
+        && isValidString(data.summary, 5, 400)
+        && isValidString(data.proposedChanges, 5, 2000)
+        && (data.status == 'pending_owner_approval' || data.status == 'approved' || data.status == 'rejected')
+        && (!('ownerReviewNote' in data) || isValidString(data.ownerReviewNote, 0, 600))
+        && isValidString(data.requestedByUid, 1, 128)
+        && isValidString(data.requestedByEmail, 3, 160)
+        && isValidString(data.requestedByName, 1, 120)
+        && (!('reviewedByEmail' in data) || isValidString(data.reviewedByEmail, 0, 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Shared Public CMS & Operational Catalog Collections
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().status == 'published' || isOwnerAdmin() || hasDirectorPermission('products', 'view'));
@@ -678,7 +709,12 @@ service cloud.firestore {
         && (
           isOwnerAdmin()
           || hasDirectorPermission('products', 'edit')
-          || ((hasDirectorPermission('inventory', 'edit') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('purchaseOrders', 'approve') || hasDirectorPermission('returns', 'approve'))
+          || ((hasDirectorPermission('inventory', 'edit')
+              || hasDirectorPermission('orders', 'create')
+              || hasDirectorPermission('orders', 'edit')
+              || hasDirectorPermission('orders', 'approve')
+              || hasDirectorPermission('purchaseOrders', 'approve')
+              || hasDirectorPermission('returns', 'approve'))
             && incoming().diff(existing()).affectedKeys().hasOnly(['stockQuantity', 'availabilityStatus', 'updatedAt']))
         );
       allow delete: if isValidId(productId) && (isOwnerAdmin() || hasDirectorPermission('products', 'delete'));
@@ -994,7 +1030,11 @@ service cloud.firestore {
         && incoming().orderId == existing().orderId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isOwner() || hasDirectorPermission('orders', 'edit'));
+        && (
+          isOwner()
+          || hasDirectorPermission('orders', 'approve')
+          || (hasDirectorPermission('orders', 'edit') && incoming().paymentStatus == existing().paymentStatus)
+        );
       allow delete: if isValidId(orderId) && isOwner();
     }
 
@@ -1005,12 +1045,33 @@ service cloud.firestore {
         && isValidInventoryItem(incoming(), invId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isOwner() || hasDirectorPermission('inventory', 'create') || hasDirectorPermission('inventory', 'edit'));
+        && (
+          isOwner()
+          || ((hasDirectorPermission('inventory', 'create')
+              || hasDirectorPermission('inventory', 'edit')
+              || hasDirectorPermission('orders', 'create')
+              || hasDirectorPermission('orders', 'edit')
+              || hasDirectorPermission('orders', 'approve')
+              || hasDirectorPermission('purchaseOrders', 'approve')
+              || hasDirectorPermission('returns', 'approve'))
+            && (!('unitCostLkr' in incoming()) || incoming().unitCostLkr == 0))
+        );
       allow update: if isValidId(invId)
         && isValidInventoryItem(incoming(), invId)
         && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isOwner() || hasDirectorPermission('inventory', 'edit'));
+        && (
+          isOwner()
+          || ((hasDirectorPermission('inventory', 'edit')
+              || hasDirectorPermission('orders', 'create')
+              || hasDirectorPermission('orders', 'edit')
+              || hasDirectorPermission('orders', 'approve')
+              || hasDirectorPermission('purchaseOrders', 'approve')
+              || hasDirectorPermission('returns', 'approve'))
+            && ((!('unitCostLkr' in incoming()) && !('unitCostLkr' in existing()))
+              || ('unitCostLkr' in incoming() && 'unitCostLkr' in existing() && incoming().unitCostLkr == existing().unitCostLkr)))
+        );
       allow delete: if isValidId(invId) && (isOwner() || hasDirectorPermission('inventory', 'delete'));
     }
 
@@ -1026,6 +1087,8 @@ service cloud.firestore {
           isOwner()
           || hasDirectorPermission('inventory', 'edit')
           || hasDirectorPermission('orders', 'create')
+          || hasDirectorPermission('orders', 'edit')
+          || hasDirectorPermission('orders', 'approve')
           || hasDirectorPermission('purchaseOrders', 'approve')
           || hasDirectorPermission('returns', 'approve')
         );
@@ -1043,6 +1106,7 @@ service cloud.firestore {
       allow update: if isValidId(supId)
         && isValidSupplier(incoming(), supId)
         && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (isOwner() || hasDirectorPermission('suppliers', 'edit'));
       allow delete: if isValidId(supId) && (isOwner() || hasDirectorPermission('suppliers', 'delete'));
@@ -1062,6 +1126,7 @@ service cloud.firestore {
         && isValidPurchaseOrder(incoming(), poId)
         && incoming().id == existing().id
         && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (isOwner() || hasDirectorPermission('purchaseOrders', 'edit') || hasDirectorPermission('purchaseOrders', 'approve'));
       allow delete: if isValidId(poId) && (isOwner() || hasDirectorPermission('purchaseOrders', 'delete'));
@@ -1074,12 +1139,13 @@ service cloud.firestore {
         && isValidCustomerRecord(incoming(), custId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isOwner() || hasDirectorPermission('customers', 'create') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit'));
+        && (isOwner() || hasDirectorPermission('customers', 'create') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve'));
       allow update: if isValidId(custId)
         && isValidCustomerRecord(incoming(), custId)
         && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isOwner() || hasDirectorPermission('customers', 'edit') || hasDirectorPermission('orders', 'create'));
+        && (isOwner() || hasDirectorPermission('customers', 'edit') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve'));
       allow delete: if isValidId(custId) && isOwner();
     }
 
@@ -1094,8 +1160,18 @@ service cloud.firestore {
       allow update: if isValidId(retId)
         && isValidReturnRecord(incoming(), retId)
         && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isOwner() || hasDirectorPermission('returns', 'edit') || hasDirectorPermission('returns', 'approve'));
+        && (
+          isOwner()
+          || hasDirectorPermission('returns', 'approve')
+          || (hasDirectorPermission('returns', 'edit')
+            && incoming().status == existing().status
+            && incoming().refundAmountLkr == existing().refundAmountLkr
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'operationalRecommendation', 'operationalNotes', 'resolutionNotes', 'handledByEmail', 'updatedAt'
+            ]))
+        );
       allow delete: if isValidId(retId) && isOwner();
     }
 
@@ -1111,6 +1187,7 @@ service cloud.firestore {
       allow update: if isValidId(couponId)
         && isValidCouponRecord(incoming(), couponId)
         && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (isOwner() || hasDirectorPermission('coupons', 'edit'));
       allow delete: if isValidId(couponId) && (isOwner() || hasDirectorPermission('coupons', 'delete'));
@@ -1137,11 +1214,12 @@ service cloud.firestore {
       allow create: if isValidId(txId)
         && isValidSalesTransaction(incoming(), txId)
         && incoming().createdAt == request.time
-        && (isOwner() || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit'));
+        && (isOwner() || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve'));
       allow update: if isValidId(txId)
         && isValidSalesTransaction(incoming(), txId)
         && incoming().id == existing().id
-        && (isOwner() || hasDirectorPermission('orders', 'edit'));
+        && incoming().createdAt == existing().createdAt
+        && (isOwner() || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve'));
       allow delete: if false;
     }
 
@@ -1157,6 +1235,7 @@ service cloud.firestore {
         && isOwner()
         && isValidExpenseRecord(incoming(), expId)
         && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(expId) && isOwner();
     }
@@ -1173,6 +1252,7 @@ service cloud.firestore {
         && isOwner()
         && isValidPaymentRecord(incoming(), payId)
         && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(payId) && isOwner();
     }
@@ -1192,8 +1272,16 @@ service cloud.firestore {
     }
 
     match /auditLogs/{logId} {
-      allow get: if isValidId(logId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(logId) && (
+        isOwner()
+        || (hasActiveDirectorProfile()
+          && existing().actorUid == request.auth.uid
+          && existing().actorRole == 'director')
+      );
+      allow list: if isOwner()
+        || (hasActiveDirectorProfile()
+          && resource.data.actorUid == request.auth.uid
+          && resource.data.actorRole == 'director');
       allow create: if isValidId(logId)
         && isSignedIn()
         && isValidAuditLog(incoming(), logId)
@@ -1201,9 +1289,38 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && (
           (isOwner() && incoming().actorRole == 'owner')
-          || (hasActiveDirectorProfile() && incoming().actorRole == 'director')
+          || (hasActiveDirectorProfile()
+            && incoming().actorRole == 'director'
+            && incoming().module != 'finance'
+            && incoming().module != 'users'
+            && incoming().module != 'businessSettings'
+            && incoming().module != 'auditLogs')
         );
       allow update, delete: if false;
+    }
+
+    match /contentRequests/{reqId} {
+      allow get: if isValidId(reqId) && (
+        isOwner()
+        || (hasActiveDirectorProfile() && existing().requestedByUid == request.auth.uid)
+      );
+      allow list: if isOwner()
+        || (hasActiveDirectorProfile() && resource.data.requestedByUid == request.auth.uid);
+      allow create: if isValidId(reqId)
+        && hasActiveDirectorProfile()
+        && isValidContentRequest(incoming(), reqId)
+        && incoming().requestedByUid == request.auth.uid
+        && incoming().status == 'pending_owner_approval'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reqId)
+        && isOwner()
+        && isValidContentRequest(incoming(), reqId)
+        && incoming().id == existing().id
+        && incoming().requestedByUid == existing().requestedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(reqId) && isOwner();
     }
 
     match /activityLogs/{logId} {

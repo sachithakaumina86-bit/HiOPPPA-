@@ -9,6 +9,7 @@ import {
   Calendar,
   CheckCheck,
   Download,
+  Search,
 } from 'lucide-react';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
@@ -26,6 +27,7 @@ import {
   markNotificationRead,
 } from '@/lib/management-service';
 import {
+  CustomerRecord,
   ExpenseRecord,
   InventoryItem,
   NotificationRecord,
@@ -40,24 +42,34 @@ import {
 type ReportTabKey =
   | 'sales'
   | 'revenue'
-  | 'orders'
+  | 'orders-daily'
+  | 'orders-weekly'
+  | 'orders-monthly'
   | 'products'
   | 'inventory'
+  | 'low-stock'
   | 'purchases'
+  | 'delivery'
+  | 'customers'
   | 'suppliers'
   | 'expenses'
   | 'profit';
 
-const REPORT_TABS: { key: ReportTabKey; label: string }[] = [
-  { key: 'sales', label: 'Sales' },
-  { key: 'revenue', label: 'Revenue' },
-  { key: 'orders', label: 'Orders' },
+const REPORT_TABS: { key: ReportTabKey; label: string; ownerOnly?: boolean }[] = [
+  { key: 'sales', label: 'Sales', ownerOnly: true },
+  { key: 'revenue', label: 'Revenue', ownerOnly: true },
+  { key: 'orders-daily', label: 'Daily Orders' },
+  { key: 'orders-weekly', label: 'Weekly Orders' },
+  { key: 'orders-monthly', label: 'Monthly Orders' },
   { key: 'products', label: 'Product Performance' },
   { key: 'inventory', label: 'Inventory' },
-  { key: 'purchases', label: 'Purchases' },
+  { key: 'low-stock', label: 'Low / Out-of-Stock' },
+  { key: 'purchases', label: 'Purchase Orders' },
+  { key: 'delivery', label: 'Delivery & Districts' },
+  { key: 'customers', label: 'Customer Activity' },
   { key: 'suppliers', label: 'Suppliers' },
-  { key: 'expenses', label: 'Expenses' },
-  { key: 'profit', label: 'Profit' },
+  { key: 'expenses', label: 'Expenses', ownerOnly: true },
+  { key: 'profit', label: 'Profit', ownerOnly: true },
 ];
 
 const DATE_PRESETS: { key: DateFilterPreset; label: string }[] = [
@@ -70,11 +82,22 @@ const DATE_PRESETS: { key: DateFilterPreset; label: string }[] = [
   { key: 'custom', label: 'Custom' },
 ];
 
+function getWeekStartKey(dateIso: string): string {
+  const clean = (dateIso || '').slice(0, 10);
+  const d = new Date(`${clean}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return clean || 'Unknown';
+  const day = d.getDay();
+  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+  const monday = new Date(d.setDate(diff));
+  return formatIsoDate(monday);
+}
+
 export function ReportsModule({
   orders,
   inventory = [],
   purchaseOrders = [],
   suppliers = [],
+  customers = [],
   expenses = [],
   returnsList = [],
 }: {
@@ -82,6 +105,7 @@ export function ReportsModule({
   inventory?: InventoryItem[];
   purchaseOrders?: PurchaseOrder[];
   suppliers?: SupplierRecord[];
+  customers?: CustomerRecord[];
   expenses?: ExpenseRecord[];
   returnsList?: ReturnRecord[];
   transactions?: SalesTransaction[];
@@ -89,13 +113,22 @@ export function ReportsModule({
   const { role, hasPermission } = useAdminAuth();
   const { products, websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
+  const isOwner = role === 'owner';
   const canExport = hasPermission('reports', 'export');
 
-  const [reportTab, setReportTab] = useState<ReportTabKey>('sales');
+  const [reportTab, setReportTab] = useState<ReportTabKey>(() =>
+    role === 'owner' ? 'sales' : 'orders-daily'
+  );
+  const [searchQuery, setSearchQuery] = useState('');
   const [dateRange, setDateRange] = useState<DateRangeValue>(() => {
     const today = formatIsoDate(new Date());
     return { preset: 'last_30_days', startDate: today, endDate: today };
   });
+
+  const activeTab: ReportTabKey =
+    !isOwner && (reportTab === 'sales' || reportTab === 'revenue' || reportTab === 'expenses' || reportTab === 'profit')
+      ? 'orders-daily'
+      : reportTab;
 
   const dateBounds = useMemo(() => resolveDateBounds(dateRange), [dateRange]);
 
@@ -121,31 +154,87 @@ export function ReportsModule({
 
   const reportData = useMemo(() => {
     const activeOrders = scopedOrders.filter((o) => o.orderStatus !== 'cancelled');
-    const byDistrict = new Map<string, { count: number; total: number }>();
+    const byDistrict = new Map<string, { count: number; delivered: number; active: number; total: number }>();
+    const byOrderStatus = new Map<string, number>();
     const byMethod = { cod: 0, bank_transfer: 0 };
-    const dailyRevenue = new Map<string, { orders: number; gross: number; discounts: number; shipping: number }>();
+    const dailyMap = new Map<
+      string,
+      {
+        orders: number;
+        delivered: number;
+        cancelled: number;
+        deliveredRev: number;
+        gross: number;
+        discounts: number;
+        shipping: number;
+      }
+    >();
+    const weeklyMap = new Map<string, { orders: number; delivered: number; cancelled: number; gross: number }>();
+    const monthlyMap = new Map<string, { orders: number; delivered: number; cancelled: number; gross: number }>();
     const productStats = new Map<
       string,
       { id: string; name: string; sku: string; units: number; revenue: number }
     >();
     const prodSkuMap = new Map(products.map((p) => [p.id, p.sku]));
 
-    for (const o of activeOrders) {
-      const dist = byDistrict.get(o.district || 'Unknown') || { count: 0, total: 0 };
-      dist.count += 1;
-      dist.total += o.total || 0;
-      byDistrict.set(o.district || 'Unknown', dist);
+    for (const o of scopedOrders) {
+      byOrderStatus.set(o.orderStatus, (byOrderStatus.get(o.orderStatus) || 0) + 1);
+      const dayKey = (o.createdAt || '').slice(0, 10) || 'Unknown';
+      const weekKey = getWeekStartKey(dayKey);
+      const monthKey = dayKey.slice(0, 7) || 'Unknown';
+      const isCancelled = o.orderStatus === 'cancelled';
+      const isDelivered = o.orderStatus === 'delivered';
 
+      const dRec = dailyMap.get(dayKey) || {
+        orders: 0,
+        delivered: 0,
+        cancelled: 0,
+        deliveredRev: 0,
+        gross: 0,
+        discounts: 0,
+        shipping: 0,
+      };
+      dRec.orders += 1;
+      if (isDelivered) {
+        dRec.delivered += 1;
+        dRec.deliveredRev += o.total || 0;
+      }
+      if (isCancelled) dRec.cancelled += 1;
+      else {
+        dRec.gross += o.total || 0;
+        dRec.discounts += o.discount || 0;
+        dRec.shipping += o.shippingFee || 0;
+      }
+      dailyMap.set(dayKey, dRec);
+
+      const wRec = weeklyMap.get(weekKey) || { orders: 0, delivered: 0, cancelled: 0, gross: 0 };
+      wRec.orders += 1;
+      if (isDelivered) wRec.delivered += 1;
+      if (isCancelled) wRec.cancelled += 1;
+      else wRec.gross += o.total || 0;
+      weeklyMap.set(weekKey, wRec);
+
+      const mRec = monthlyMap.get(monthKey) || { orders: 0, delivered: 0, cancelled: 0, gross: 0 };
+      mRec.orders += 1;
+      if (isDelivered) mRec.delivered += 1;
+      if (isCancelled) mRec.cancelled += 1;
+      else mRec.gross += o.total || 0;
+      monthlyMap.set(monthKey, mRec);
+
+      const distKey = o.district || 'Unknown';
+      const dist = byDistrict.get(distKey) || { count: 0, delivered: 0, active: 0, total: 0 };
+      dist.count += 1;
+      if (isDelivered) dist.delivered += 1;
+      if (!isCancelled) {
+        dist.active += 1;
+        dist.total += o.total || 0;
+      }
+      byDistrict.set(distKey, dist);
+    }
+
+    for (const o of activeOrders) {
       if (o.paymentMethod === 'bank_transfer') byMethod.bank_transfer += o.total || 0;
       else byMethod.cod += o.total || 0;
-
-      const day = (o.createdAt || '').slice(0, 10) || 'Unknown';
-      const dRec = dailyRevenue.get(day) || { orders: 0, gross: 0, discounts: 0, shipping: 0 };
-      dRec.orders += 1;
-      dRec.gross += o.total || 0;
-      dRec.discounts += o.discount || 0;
-      dRec.shipping += o.shippingFee || 0;
-      dailyRevenue.set(day, dRec);
 
       for (const it of o.items || []) {
         const cur = productStats.get(it.productId) || {
@@ -177,8 +266,13 @@ export function ReportsModule({
         retailValue: qty * p.priceLkr,
         costValue: unitCost > 0 ? qty * unitCost : null,
         status: qty <= 0 ? 'out_of_stock' : qty <= reorder ? 'low_stock' : 'healthy',
+        warehouse: inv?.warehouseLocation || 'Matara Main Warehouse',
       };
     });
+
+    const lowStockRows = inventoryRows
+      .filter((r) => r.status === 'low_stock' || r.status === 'out_of_stock')
+      .sort((a, b) => a.qty - b.qty);
 
     const supplierStats = suppliers.map((s) => {
       const sPos = scopedPos.filter((po) => po.supplierId === s.id && po.status !== 'cancelled');
@@ -186,12 +280,25 @@ export function ReportsModule({
         id: s.id,
         companyName: s.companyName,
         country: s.country,
+        specialty: s.categorySpecialty,
+        leadTimeDays: s.leadTimeDays,
         poCount: sPos.length,
         openPos: sPos.filter((po) => po.status !== 'received').length,
         totalSpend: sPos.reduce((sum, po) => sum + (po.totalLkr || 0), 0),
         status: s.status,
       };
     });
+
+    const customerActivity = [...customers]
+      .map((c) => ({
+        ...c,
+        ordersInWindow: scopedOrders.filter(
+          (o) =>
+            o.customerId === c.id ||
+            (o.customerPhone && o.customerPhone === c.phone)
+        ).length,
+      }))
+      .sort((a, b) => (b.lastOrderAt || b.updatedAt || '').localeCompare(a.lastOrderAt || a.updatedAt || ''));
 
     const expenseByCategory = new Map<string, { count: number; total: number }>();
     for (const ex of scopedExpenses) {
@@ -207,31 +314,43 @@ export function ReportsModule({
       inventory,
       purchaseOrders,
       products,
+      returnsList: scopedReturns,
     });
 
     return {
       activeOrders,
+      byOrderStatus: Array.from(byOrderStatus.entries()).map(([status, count]) => ({ status, count })),
       districts: Array.from(byDistrict.entries())
         .map(([district, stats]) => ({ district, ...stats }))
-        .sort((a, b) => b.total - a.total),
+        .sort((a, b) => b.count - a.count),
       byMethod,
-      dailyRevenue: Array.from(dailyRevenue.entries())
+      dailyRevenue: Array.from(dailyMap.entries())
         .map(([date, stats]) => ({ date, ...stats }))
         .sort((a, b) => b.date.localeCompare(a.date)),
-      productPerformance: Array.from(productStats.values()).sort((a, b) => b.revenue - a.revenue),
+      weeklyOrders: Array.from(weeklyMap.entries())
+        .map(([weekStart, stats]) => ({ weekStart, ...stats }))
+        .sort((a, b) => b.weekStart.localeCompare(a.weekStart)),
+      monthlyOrders: Array.from(monthlyMap.entries())
+        .map(([month, stats]) => ({ month, ...stats }))
+        .sort((a, b) => b.month.localeCompare(a.month)),
+      productPerformance: Array.from(productStats.values()).sort((a, b) => b.units - a.units),
       inventoryRows,
+      lowStockRows,
       supplierStats,
+      customerActivity,
       expenseCategories: Array.from(expenseByCategory.entries())
         .map(([category, stats]) => ({ category, ...stats }))
         .sort((a, b) => b.total - a.total),
       profitSummary,
     };
-  }, [inventory, products, purchaseOrders, scopedExpenses, scopedOrders, scopedPos, suppliers]);
+  }, [customers, inventory, products, purchaseOrders, scopedExpenses, scopedOrders, scopedPos, scopedReturns, suppliers]);
+
+  const q = searchQuery.trim().toLowerCase();
 
   const handleExportCurrentReport = () => {
     if (!canExport) return;
     const today = formatIsoDate(new Date());
-    switch (reportTab) {
+    switch (activeTab) {
       case 'sales':
         exportToSafeCsv(
           `hioppa-sales-report-${today}.csv`,
@@ -250,66 +369,125 @@ export function ReportsModule({
       case 'revenue':
         exportToSafeCsv(
           `hioppa-revenue-report-${today}.csv`,
-          ['Date', 'Orders', 'Gross Total (LKR)', 'Discounts (LKR)', 'Shipping (LKR)'],
-          reportData.dailyRevenue.map((d) => [d.date, d.orders, d.gross, d.discounts, d.shipping])
+          [
+            'Date',
+            'Orders',
+            'Delivered Revenue (LKR)',
+            'Active Order Volume (LKR)',
+            'Discounts (LKR)',
+            'Shipping (LKR)',
+          ],
+          reportData.dailyRevenue.map((d) => [
+            d.date,
+            d.orders,
+            d.deliveredRev,
+            d.gross,
+            d.discounts,
+            d.shipping,
+          ])
         );
         break;
-      case 'orders':
+      case 'orders-daily':
         exportToSafeCsv(
-          `hioppa-orders-district-report-${today}.csv`,
-          ['District', 'Active Orders', 'Total Sales (LKR)'],
-          reportData.districts.map((d) => [d.district, d.count, d.total])
+          `hioppa-daily-orders-${today}.csv`,
+          ['Date', 'Total Orders', 'Delivered', 'Cancelled', 'Order Volume (LKR)'],
+          reportData.dailyRevenue.map((d) => [d.date, d.orders, d.delivered, d.cancelled, d.gross])
+        );
+        break;
+      case 'orders-weekly':
+        exportToSafeCsv(
+          `hioppa-weekly-orders-${today}.csv`,
+          ['Week Starting', 'Total Orders', 'Delivered', 'Cancelled', 'Order Volume (LKR)'],
+          reportData.weeklyOrders.map((w) => [w.weekStart, w.orders, w.delivered, w.cancelled, w.gross])
+        );
+        break;
+      case 'orders-monthly':
+        exportToSafeCsv(
+          `hioppa-monthly-orders-${today}.csv`,
+          ['Month', 'Total Orders', 'Delivered', 'Cancelled', 'Order Volume (LKR)'],
+          reportData.monthlyOrders.map((m) => [m.month, m.orders, m.delivered, m.cancelled, m.gross])
         );
         break;
       case 'products':
         exportToSafeCsv(
           `hioppa-product-performance-${today}.csv`,
-          ['SKU', 'Product', 'Units Sold', 'Revenue (LKR)'],
+          ['SKU', 'Product', 'Units Sold', 'Sales Value (LKR)'],
           reportData.productPerformance.map((p) => [p.sku, p.name, p.units, p.revenue])
         );
         break;
       case 'inventory':
         exportToSafeCsv(
           `hioppa-inventory-report-${today}.csv`,
-          ['SKU', 'Product', 'Stock Qty', 'Reorder Level', 'Unit Cost (LKR)', 'Selling Price (LKR)', 'Retail Value (LKR)', 'Status'],
-          reportData.inventoryRows.map((r) => [
-            r.sku,
-            r.name,
-            r.qty,
-            r.reorder,
-            r.unitCost,
-            r.sellPrice,
-            r.retailValue,
-            r.status,
-          ])
+          isOwner
+            ? ['SKU', 'Product', 'Stock Qty', 'Reorder Level', 'Unit Cost (LKR)', 'Selling Price (LKR)', 'Retail Value (LKR)', 'Status']
+            : ['SKU', 'Product', 'Stock Qty', 'Reorder Level', 'Selling Price (LKR)', 'Retail Value (LKR)', 'Status'],
+          reportData.inventoryRows.map((r) =>
+            isOwner
+              ? [r.sku, r.name, r.qty, r.reorder, r.unitCost, r.sellPrice, r.retailValue, r.status]
+              : [r.sku, r.name, r.qty, r.reorder, r.sellPrice, r.retailValue, r.status]
+          )
+        );
+        break;
+      case 'low-stock':
+        exportToSafeCsv(
+          `hioppa-low-stock-report-${today}.csv`,
+          ['SKU', 'Product', 'Warehouse', 'Current Stock', 'Reorder Level', 'Status'],
+          reportData.lowStockRows.map((r) => [r.sku, r.name, r.warehouse, r.qty, r.reorder, r.status])
         );
         break;
       case 'purchases':
         exportToSafeCsv(
           `hioppa-purchases-report-${today}.csv`,
-          ['PO Number', 'Supplier', 'Freight', 'Expected Arrival', 'Total (LKR)', 'Status'],
+          isOwner
+            ? ['PO Number', 'Supplier', 'Freight', 'Expected Arrival', 'Actual Arrival', 'Total (LKR)', 'Status']
+            : ['PO Number', 'Supplier', 'Freight', 'Expected Arrival', 'Actual Arrival', 'Total Units', 'Status'],
           scopedPos.map((po) => [
             po.poNumber,
             po.supplierName,
             po.freightMethod,
             po.expectedArrivalDate || '',
-            po.totalLkr,
+            po.actualArrivalDate || '',
+            isOwner
+              ? po.totalLkr
+              : po.items.reduce((s, i) => s + (i.quantityOrdered || 0), 0),
             po.status,
+          ])
+        );
+        break;
+      case 'delivery':
+        exportToSafeCsv(
+          `hioppa-delivery-districts-${today}.csv`,
+          ['District', 'Total Orders', 'Delivered Orders', 'Active / Non-Cancelled', 'Order Volume (LKR)'],
+          reportData.districts.map((d) => [d.district, d.count, d.delivered, d.active, d.total])
+        );
+        break;
+      case 'customers':
+        exportToSafeCsv(
+          `hioppa-customer-activity-${today}.csv`,
+          ['Customer', 'Phone', 'City', 'District', 'Total Orders', 'Orders in Window', 'Loyalty Tier', 'Last Order'],
+          reportData.customerActivity.map((c) => [
+            c.name,
+            c.phone,
+            c.city,
+            c.district,
+            c.totalOrders,
+            c.ordersInWindow,
+            c.loyaltyTier,
+            c.lastOrderAt || '',
           ])
         );
         break;
       case 'suppliers':
         exportToSafeCsv(
           `hioppa-suppliers-report-${today}.csv`,
-          ['Supplier', 'Country', 'PO Count', 'Open POs', 'Spend (LKR)', 'Status'],
-          reportData.supplierStats.map((s) => [
-            s.companyName,
-            s.country,
-            s.poCount,
-            s.openPos,
-            s.totalSpend,
-            s.status,
-          ])
+          isOwner
+            ? ['Supplier', 'Country', 'Lead Time (Days)', 'PO Count', 'Open POs', 'Spend (LKR)', 'Status']
+            : ['Supplier', 'Country', 'Lead Time (Days)', 'PO Count', 'Open POs', 'Status'],
+          reportData.supplierStats.map((s) =>
+            isOwner
+              ? [s.companyName, s.country, s.leadTimeDays, s.poCount, s.openPos, s.totalSpend, s.status]
+              : [s.companyName, s.country, s.leadTimeDays, s.poCount, s.openPos, s.status]
+          )
         );
         break;
       case 'expenses':
@@ -331,10 +509,12 @@ export function ReportsModule({
           `hioppa-profit-statement-${today}.csv`,
           ['Metric', 'Value (LKR)', 'Completeness'],
           [
-            ['Gross Sales', reportData.profitSummary.grossSales, 'Complete'],
-            ['Net Sales (ex-shipping)', reportData.profitSummary.netSales, 'Complete'],
+            ['Delivered Revenue (Recognized)', reportData.profitSummary.grossSales, 'Complete'],
+            ['Active Order Pipeline', reportData.profitSummary.pipelineSales, 'Informational'],
+            ['Refunds Deducted', reportData.profitSummary.refundedTotal, 'Complete'],
+            ['Net Sales (ex-shipping & refunds)', reportData.profitSummary.netSales, 'Complete'],
             [
-              'Verified COGS',
+              'Verified COGS (Delivered)',
               reportData.profitSummary.cogsTotal ?? 'Unavailable (Missing Unit Cost)',
               reportData.profitSummary.cogsAvailable ? 'Complete' : 'Incomplete',
             ],
@@ -355,6 +535,8 @@ export function ReportsModule({
     }
   };
 
+  const visibleTabs = REPORT_TABS.filter((t) => (isOwner ? true : !t.ownerOnly));
+
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-2xl border border-[#e6ebe6] p-5 shadow-xs space-y-4">
@@ -363,24 +545,36 @@ export function ReportsModule({
             <BarChart3 className="w-5 h-5 text-[#1b5e20]" />
             <div>
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#171c18]">
-                Business Reports &amp; CSV Exports
+                {isOwner ? 'Business Reports & CSV Exports' : 'Director Operational Reports'}
               </h2>
               <p className="text-xs text-[#4a554a]">
-                9 live operational &amp; financial reports computed directly from Firestore collections.
+                {visibleTabs.length} live reports computed directly from shared Firestore records.
               </p>
             </div>
           </div>
 
-          {canExport && (
-            <button
-              type="button"
-              onClick={handleExportCurrentReport}
-              className="h-9 px-3.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export {REPORT_TABS.find((t) => t.key === reportTab)?.label} CSV</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#717a6d] absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filter rows..."
+                className="h-9 pl-8 pr-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs w-44"
+              />
+            </div>
+            {canExport && (
+              <button
+                type="button"
+                onClick={handleExportCurrentReport}
+                className="h-9 px-3.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export {visibleTabs.find((t) => t.key === activeTab)?.label} CSV</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Date Filter Bar */}
@@ -420,17 +614,15 @@ export function ReportsModule({
           )}
         </div>
 
-        {/* 9 Report Tabs */}
+        {/* Report Tabs */}
         <div className="flex flex-wrap items-center gap-1.5 pt-2">
-          {REPORT_TABS.filter((t) =>
-            role === 'owner' ? true : t.key !== 'expenses' && t.key !== 'profit'
-          ).map((t) => (
+          {visibleTabs.map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => setReportTab(t.key)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                reportTab === t.key
+                activeTab === t.key
                   ? 'bg-[#1b5e20] text-white'
                   : 'bg-[#f5f7f5] text-[#4a554a] hover:bg-[#e8f5e9]'
               }`}
@@ -442,7 +634,7 @@ export function ReportsModule({
       </div>
 
       {/* REPORT BODIES */}
-      {reportTab === 'sales' && (
+      {activeTab === 'sales' && isOwner && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap justify-between gap-2 text-xs">
             <span className="font-bold text-[#171c18]">
@@ -465,30 +657,38 @@ export function ReportsModule({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6ebe6]">
-                {scopedOrders.map((o) => (
-                  <tr key={o.orderId}>
-                    <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{o.orderId}</td>
-                    <td className="py-3 px-4 text-[#4a554a]">{(o.createdAt || '').slice(0, 10)}</td>
-                    <td className="py-3 px-4">{o.customerName}</td>
-                    <td className="py-3 px-4 uppercase text-[10px]">{o.paymentMethod.replace('_', ' ')}</td>
-                    <td className="py-3 px-4 uppercase text-[10px] font-bold">{o.orderStatus.replace(/_/g, ' ')}</td>
-                    <td className="py-3 px-4 text-right font-extrabold tabular-nums">
-                      {currency} {o.total.toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {scopedOrders
+                  .filter(
+                    (o) =>
+                      !q ||
+                      o.orderId.toLowerCase().includes(q) ||
+                      o.customerName.toLowerCase().includes(q)
+                  )
+                  .map((o) => (
+                    <tr key={o.orderId}>
+                      <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{o.orderId}</td>
+                      <td className="py-3 px-4 text-[#4a554a]">{(o.createdAt || '').slice(0, 10)}</td>
+                      <td className="py-3 px-4">{o.customerName}</td>
+                      <td className="py-3 px-4 uppercase text-[10px]">{o.paymentMethod.replace('_', ' ')}</td>
+                      <td className="py-3 px-4 uppercase text-[10px] font-bold">{o.orderStatus.replace(/_/g, ' ')}</td>
+                      <td className="py-3 px-4 text-right font-extrabold tabular-nums">
+                        {currency} {o.total.toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {reportTab === 'revenue' && (
+      {activeTab === 'revenue' && isOwner && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-[#e6ebe6] flex justify-between text-xs">
+          <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap justify-between gap-2 text-xs">
             <span className="font-bold">Daily Revenue Breakdown</span>
             <span className="font-extrabold text-[#1b5e20] tabular-nums">
-              Total: {currency} {reportData.profitSummary.grossSales.toLocaleString()}
+              Delivered Revenue: {currency} {reportData.profitSummary.grossSales.toLocaleString()} &bull; Pipeline: {currency}{' '}
+              {reportData.profitSummary.pipelineSales.toLocaleString()}
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -499,7 +699,8 @@ export function ReportsModule({
                   <th className="py-3 px-4 font-extrabold">Orders</th>
                   <th className="py-3 px-4 font-extrabold">Discounts</th>
                   <th className="py-3 px-4 font-extrabold">Shipping</th>
-                  <th className="py-3 px-4 font-extrabold text-right">Gross Revenue</th>
+                  <th className="py-3 px-4 font-extrabold text-right">Order Volume</th>
+                  <th className="py-3 px-4 font-extrabold text-right">Delivered Rev</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6ebe6]">
@@ -509,39 +710,11 @@ export function ReportsModule({
                     <td className="py-3 px-4 tabular-nums">{d.orders}</td>
                     <td className="py-3 px-4 tabular-nums">{currency} {d.discounts.toLocaleString()}</td>
                     <td className="py-3 px-4 tabular-nums">{currency} {d.shipping.toLocaleString()}</td>
-                    <td className="py-3 px-4 text-right font-extrabold text-[#1b5e20] tabular-nums">
+                    <td className="py-3 px-4 text-right text-[#4a554a] font-bold tabular-nums">
                       {currency} {d.gross.toLocaleString()}
                     </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {reportTab === 'orders' && (
-        <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-[#e6ebe6] flex justify-between text-xs">
-            <span className="font-bold">Orders by Sri Lankan District</span>
-            <span className="text-[#4a554a]">{scopedReturns.length} return(s) in range</span>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
-                <tr>
-                  <th className="py-3 px-4 font-extrabold">District</th>
-                  <th className="py-3 px-4 font-extrabold">Active Orders</th>
-                  <th className="py-3 px-4 font-extrabold text-right">Total Value</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e6ebe6]">
-                {reportData.districts.map((d) => (
-                  <tr key={d.district}>
-                    <td className="py-3 px-4 font-bold">{d.district}</td>
-                    <td className="py-3 px-4 tabular-nums">{d.count}</td>
                     <td className="py-3 px-4 text-right font-extrabold text-[#1b5e20] tabular-nums">
-                      {currency} {d.total.toLocaleString()}
+                      {currency} {d.deliveredRev.toLocaleString()}
                     </td>
                   </tr>
                 ))}
@@ -551,39 +724,131 @@ export function ReportsModule({
         </div>
       )}
 
-      {reportTab === 'products' && (
+      {(activeTab === 'orders-daily' || activeTab === 'orders-weekly' || activeTab === 'orders-monthly') && (
+        <div className="space-y-4">
+          {(() => {
+            const rows =
+              activeTab === 'orders-daily'
+                ? reportData.dailyRevenue.map((d) => ({ period: d.date, ...d }))
+                : activeTab === 'orders-weekly'
+                ? reportData.weeklyOrders.map((w) => ({ period: `Wk ${w.weekStart}`, ...w }))
+                : reportData.monthlyOrders.map((m) => ({ period: m.month, ...m }));
+            const filtered = rows.filter((r) => !q || r.period.toLowerCase().includes(q));
+            const maxOrders = Math.max(1, ...filtered.map((r) => r.orders));
+
+            return (
+              <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
+                <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap justify-between gap-2 text-xs">
+                  <span className="font-bold text-[#171c18]">
+                    {activeTab === 'orders-daily'
+                      ? 'Daily Order Flow'
+                      : activeTab === 'orders-weekly'
+                      ? 'Weekly Order Flow'
+                      : 'Monthly Order Flow'}
+                  </span>
+                  <span className="text-[#4a554a] font-semibold">
+                    {scopedOrders.length} orders across {filtered.length} period(s)
+                  </span>
+                </div>
+
+                {filtered.length > 0 && (
+                  <div className="p-4 border-b border-[#e6ebe6] flex items-end gap-2 h-36 overflow-x-auto bg-[#f5f7f5]/50">
+                    {filtered
+                      .slice(0, 14)
+                      .reverse()
+                      .map((r) => (
+                        <div key={r.period} className="flex-1 min-w-[44px] flex flex-col items-center gap-1">
+                          <span className="text-[10px] font-bold text-[#1b5e20] tabular-nums">{r.orders}</span>
+                          <div className="w-full max-w-[36px] h-16 bg-white border border-[#e6ebe6] rounded flex items-end overflow-hidden">
+                            <div
+                              style={{ height: `${Math.max(8, Math.round((r.orders / maxOrders) * 100))}%` }}
+                              className="w-full bg-[#388e3c] rounded-t"
+                            />
+                          </div>
+                          <span className="text-[10px] font-semibold text-[#4a554a] whitespace-nowrap">{r.period}</span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                      <tr>
+                        <th className="py-3 px-4 font-extrabold">Period</th>
+                        <th className="py-3 px-4 font-extrabold">Total Orders</th>
+                        <th className="py-3 px-4 font-extrabold">Delivered</th>
+                        <th className="py-3 px-4 font-extrabold">Cancelled</th>
+                        <th className="py-3 px-4 font-extrabold text-right">Order Volume</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#e6ebe6]">
+                      {filtered.map((r) => (
+                        <tr key={r.period}>
+                          <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{r.period}</td>
+                          <td className="py-3 px-4 font-bold tabular-nums">{r.orders}</td>
+                          <td className="py-3 px-4 text-[#1b5e20] tabular-nums">{r.delivered}</td>
+                          <td className="py-3 px-4 text-[#93000a] tabular-nums">{r.cancelled}</td>
+                          <td className="py-3 px-4 text-right font-extrabold tabular-nums">
+                            {currency} {r.gross.toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {activeTab === 'products' && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-[#e6ebe6] flex justify-between text-xs">
+            <span className="font-bold">Product Performance &amp; Best Sellers</span>
+            <span className="text-[#4a554a]">{reportData.productPerformance.length} SKUs sold</span>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
                 <tr>
+                  <th className="py-3 px-4 font-extrabold">Rank</th>
                   <th className="py-3 px-4 font-extrabold">SKU</th>
                   <th className="py-3 px-4 font-extrabold">Product</th>
                   <th className="py-3 px-4 font-extrabold">Units Sold</th>
-                  <th className="py-3 px-4 font-extrabold text-right">Sales Revenue</th>
+                  <th className="py-3 px-4 font-extrabold text-right">Sales Volume</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6ebe6]">
-                {reportData.productPerformance.map((p) => (
-                  <tr key={p.id}>
-                    <td className="py-3 px-4 font-mono text-[#1b5e20]">{p.sku}</td>
-                    <td className="py-3 px-4 font-bold">{p.name}</td>
-                    <td className="py-3 px-4 tabular-nums">{p.units}</td>
-                    <td className="py-3 px-4 text-right font-extrabold text-[#1b5e20] tabular-nums">
-                      {currency} {p.revenue.toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {reportData.productPerformance
+                  .filter(
+                    (p) =>
+                      !q ||
+                      p.name.toLowerCase().includes(q) ||
+                      p.sku.toLowerCase().includes(q)
+                  )
+                  .map((p, idx) => (
+                    <tr key={p.id}>
+                      <td className="py-3 px-4 font-bold text-[#717a6d]">#{idx + 1}</td>
+                      <td className="py-3 px-4 font-mono text-[#1b5e20]">{p.sku}</td>
+                      <td className="py-3 px-4 font-bold">{p.name}</td>
+                      <td className="py-3 px-4 font-bold tabular-nums">{p.units}</td>
+                      <td className="py-3 px-4 text-right font-extrabold text-[#1b5e20] tabular-nums">
+                        {currency} {p.revenue.toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {reportTab === 'inventory' && (
+      {activeTab === 'inventory' && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap justify-between gap-2 text-xs">
-            <span className="font-bold">Current Warehouse Valuation</span>
+            <span className="font-bold">Current Warehouse Valuation &amp; Stock</span>
             <span className="font-extrabold text-[#1b5e20] tabular-nums">
               Retail Value: {currency} {reportData.profitSummary.inventoryRetailValue.toLocaleString()}
             </span>
@@ -595,33 +860,96 @@ export function ReportsModule({
                   <th className="py-3 px-4 font-extrabold">SKU</th>
                   <th className="py-3 px-4 font-extrabold">Product</th>
                   <th className="py-3 px-4 font-extrabold">Qty</th>
-                  <th className="py-3 px-4 font-extrabold">Unit Cost</th>
+                  {isOwner && <th className="py-3 px-4 font-extrabold">Unit Cost</th>}
                   <th className="py-3 px-4 font-extrabold">Retail Value</th>
                   <th className="py-3 px-4 font-extrabold">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6ebe6]">
-                {reportData.inventoryRows.map((r) => (
-                  <tr key={r.sku}>
-                    <td className="py-3 px-4 font-mono text-[#1b5e20]">{r.sku}</td>
-                    <td className="py-3 px-4 font-bold">{r.name}</td>
-                    <td className="py-3 px-4 font-bold tabular-nums">{r.qty}</td>
-                    <td className="py-3 px-4 tabular-nums">
-                      {r.unitCost > 0 ? `${currency} ${r.unitCost.toLocaleString()}` : 'Not set'}
-                    </td>
-                    <td className="py-3 px-4 font-extrabold tabular-nums">
-                      {currency} {r.retailValue.toLocaleString()}
-                    </td>
-                    <td className="py-3 px-4 uppercase text-[10px] font-bold">{r.status.replace('_', ' ')}</td>
-                  </tr>
-                ))}
+                {reportData.inventoryRows
+                  .filter(
+                    (r) =>
+                      !q ||
+                      r.name.toLowerCase().includes(q) ||
+                      r.sku.toLowerCase().includes(q)
+                  )
+                  .map((r) => (
+                    <tr key={r.sku}>
+                      <td className="py-3 px-4 font-mono text-[#1b5e20]">{r.sku}</td>
+                      <td className="py-3 px-4 font-bold">{r.name}</td>
+                      <td className="py-3 px-4 font-bold tabular-nums">{r.qty}</td>
+                      {isOwner && (
+                        <td className="py-3 px-4 tabular-nums">
+                          {r.unitCost > 0 ? `${currency} ${r.unitCost.toLocaleString()}` : 'Not set'}
+                        </td>
+                      )}
+                      <td className="py-3 px-4 font-extrabold tabular-nums">
+                        {currency} {r.retailValue.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 uppercase text-[10px] font-bold">{r.status.replace('_', ' ')}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {reportTab === 'purchases' && (
+      {activeTab === 'low-stock' && (
+        <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-[#e6ebe6] flex justify-between text-xs">
+            <span className="font-bold text-[#171c18]">Low Stock &amp; Out-of-Stock Replenishment List</span>
+            <span className="font-extrabold text-[#ba1a1a] tabular-nums">
+              {reportData.lowStockRows.length} SKU(s) requiring attention
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                <tr>
+                  <th className="py-3 px-4 font-extrabold">SKU</th>
+                  <th className="py-3 px-4 font-extrabold">Product</th>
+                  <th className="py-3 px-4 font-extrabold">Warehouse</th>
+                  <th className="py-3 px-4 font-extrabold">On Hand</th>
+                  <th className="py-3 px-4 font-extrabold">Reorder Level</th>
+                  <th className="py-3 px-4 font-extrabold">Alert Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e6ebe6]">
+                {reportData.lowStockRows
+                  .filter(
+                    (r) =>
+                      !q ||
+                      r.name.toLowerCase().includes(q) ||
+                      r.sku.toLowerCase().includes(q)
+                  )
+                  .map((r) => (
+                    <tr key={r.sku}>
+                      <td className="py-3 px-4 font-mono text-[#1b5e20]">{r.sku}</td>
+                      <td className="py-3 px-4 font-bold">{r.name}</td>
+                      <td className="py-3 px-4 text-[#4a554a]">{r.warehouse}</td>
+                      <td className="py-3 px-4 font-extrabold tabular-nums">{r.qty}</td>
+                      <td className="py-3 px-4 tabular-nums">{r.reorder}</td>
+                      <td className="py-3 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                            r.status === 'out_of_stock'
+                              ? 'bg-[#ffdad6]/70 text-[#93000a]'
+                              : 'bg-[#e8f5e9] text-[#1b5e20]'
+                          }`}
+                        >
+                          {r.status.replace('_', ' ')}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'purchases' && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -630,29 +958,143 @@ export function ReportsModule({
                   <th className="py-3 px-4 font-extrabold">PO Number</th>
                   <th className="py-3 px-4 font-extrabold">Supplier</th>
                   <th className="py-3 px-4 font-extrabold">Freight</th>
+                  <th className="py-3 px-4 font-extrabold">ETA / Arrived</th>
                   <th className="py-3 px-4 font-extrabold">Status</th>
-                  <th className="py-3 px-4 font-extrabold text-right">Total Landed</th>
+                  <th className="py-3 px-4 font-extrabold text-right">
+                    {isOwner ? 'Total Landed' : 'Units Ordered'}
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6ebe6]">
-                {scopedPos.map((po) => (
-                  <tr key={po.id}>
-                    <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{po.poNumber}</td>
-                    <td className="py-3 px-4 font-bold">{po.supplierName}</td>
-                    <td className="py-3 px-4 uppercase text-[10px]">{po.freightMethod.replace('_', ' ')}</td>
-                    <td className="py-3 px-4 uppercase text-[10px] font-bold">{po.status.replace('_', ' ')}</td>
-                    <td className="py-3 px-4 text-right font-extrabold tabular-nums">
-                      {currency} {po.totalLkr.toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {scopedPos
+                  .filter(
+                    (po) =>
+                      !q ||
+                      po.poNumber.toLowerCase().includes(q) ||
+                      po.supplierName.toLowerCase().includes(q)
+                  )
+                  .map((po) => (
+                    <tr key={po.id}>
+                      <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{po.poNumber}</td>
+                      <td className="py-3 px-4 font-bold">{po.supplierName}</td>
+                      <td className="py-3 px-4 uppercase text-[10px]">{po.freightMethod.replace('_', ' ')}</td>
+                      <td className="py-3 px-4 text-[11px] text-[#4a554a]">
+                        {po.expectedArrivalDate || 'TBD'}
+                        {po.actualArrivalDate ? ` (Arr: ${po.actualArrivalDate})` : ''}
+                      </td>
+                      <td className="py-3 px-4 uppercase text-[10px] font-bold">{po.status.replace('_', ' ')}</td>
+                      <td className="py-3 px-4 text-right font-extrabold tabular-nums">
+                        {isOwner
+                          ? `${currency} ${po.totalLkr.toLocaleString()}`
+                          : `${po.items.reduce((s, i) => s + (i.quantityOrdered || 0), 0)} units`}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {reportTab === 'suppliers' && (
+      {activeTab === 'delivery' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            {reportData.byOrderStatus.map((st) => (
+              <div key={st.status} className="bg-white rounded-xl border border-[#e6ebe6] p-3 text-xs">
+                <div className="text-[10px] font-bold uppercase text-[#4a554a]">
+                  {st.status.replace(/_/g, ' ')}
+                </div>
+                <div className="text-lg font-extrabold text-[#1b5e20] tabular-nums">{st.count}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-[#e6ebe6] flex justify-between text-xs">
+              <span className="font-bold">Delivery Status &amp; Sri Lankan District Demand</span>
+              <span className="text-[#4a554a]">{scopedReturns.length} return(s) in range</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                  <tr>
+                    <th className="py-3 px-4 font-extrabold">District</th>
+                    <th className="py-3 px-4 font-extrabold">Total Orders</th>
+                    <th className="py-3 px-4 font-extrabold">Delivered</th>
+                    <th className="py-3 px-4 font-extrabold">Active Orders</th>
+                    <th className="py-3 px-4 font-extrabold text-right">Order Volume</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#e6ebe6]">
+                  {reportData.districts
+                    .filter((d) => !q || d.district.toLowerCase().includes(q))
+                    .map((d) => (
+                      <tr key={d.district}>
+                        <td className="py-3 px-4 font-bold">{d.district}</td>
+                        <td className="py-3 px-4 tabular-nums">{d.count}</td>
+                        <td className="py-3 px-4 text-[#1b5e20] font-bold tabular-nums">{d.delivered}</td>
+                        <td className="py-3 px-4 tabular-nums">{d.active}</td>
+                        <td className="py-3 px-4 text-right font-extrabold text-[#1b5e20] tabular-nums">
+                          {currency} {d.total.toLocaleString()}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'customers' && (
+        <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-[#e6ebe6] flex justify-between text-xs">
+            <span className="font-bold">Customer Activity &amp; Repeat Order Report</span>
+            <span className="text-[#4a554a]">{reportData.customerActivity.length} customers</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                <tr>
+                  <th className="py-3 px-4 font-extrabold">Customer</th>
+                  <th className="py-3 px-4 font-extrabold">Location</th>
+                  <th className="py-3 px-4 font-extrabold">Lifetime Orders</th>
+                  <th className="py-3 px-4 font-extrabold">Orders in Window</th>
+                  <th className="py-3 px-4 font-extrabold">Loyalty Tier</th>
+                  <th className="py-3 px-4 font-extrabold text-right">Last Order</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#e6ebe6]">
+                {reportData.customerActivity
+                  .filter(
+                    (c) =>
+                      !q ||
+                      c.name.toLowerCase().includes(q) ||
+                      c.phone.toLowerCase().includes(q) ||
+                      c.district.toLowerCase().includes(q)
+                  )
+                  .map((c) => (
+                    <tr key={c.id}>
+                      <td className="py-3 px-4">
+                        <div className="font-bold">{c.name}</div>
+                        <div className="text-[11px] text-[#4a554a]">{c.phone}</div>
+                      </td>
+                      <td className="py-3 px-4 text-[#4a554a]">{c.city}, {c.district}</td>
+                      <td className="py-3 px-4 font-bold tabular-nums">{c.totalOrders}</td>
+                      <td className="py-3 px-4 font-bold text-[#1b5e20] tabular-nums">{c.ordersInWindow}</td>
+                      <td className="py-3 px-4 uppercase text-[10px] font-bold">{c.loyaltyTier}</td>
+                      <td className="py-3 px-4 text-right text-[11px] text-[#717a6d]">
+                        {c.lastOrderAt ? c.lastOrderAt.slice(0, 10) : 'Recorded'}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'suppliers' && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -660,30 +1102,41 @@ export function ReportsModule({
                 <tr>
                   <th className="py-3 px-4 font-extrabold">Supplier</th>
                   <th className="py-3 px-4 font-extrabold">Country</th>
+                  <th className="py-3 px-4 font-extrabold">Lead Time</th>
                   <th className="py-3 px-4 font-extrabold">PO Count</th>
                   <th className="py-3 px-4 font-extrabold">Open POs</th>
-                  <th className="py-3 px-4 font-extrabold text-right">Purchase Total</th>
+                  {isOwner && <th className="py-3 px-4 font-extrabold text-right">Purchase Total</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6ebe6]">
-                {reportData.supplierStats.map((s) => (
-                  <tr key={s.id}>
-                    <td className="py-3 px-4 font-bold">{s.companyName}</td>
-                    <td className="py-3 px-4">{s.country}</td>
-                    <td className="py-3 px-4 tabular-nums">{s.poCount}</td>
-                    <td className="py-3 px-4 tabular-nums">{s.openPos}</td>
-                    <td className="py-3 px-4 text-right font-extrabold text-[#1b5e20] tabular-nums">
-                      {currency} {s.totalSpend.toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
+                {reportData.supplierStats
+                  .filter(
+                    (s) =>
+                      !q ||
+                      s.companyName.toLowerCase().includes(q) ||
+                      s.country.toLowerCase().includes(q)
+                  )
+                  .map((s) => (
+                    <tr key={s.id}>
+                      <td className="py-3 px-4 font-bold">{s.companyName}</td>
+                      <td className="py-3 px-4">{s.country}</td>
+                      <td className="py-3 px-4 tabular-nums">{s.leadTimeDays} days</td>
+                      <td className="py-3 px-4 tabular-nums">{s.poCount}</td>
+                      <td className="py-3 px-4 tabular-nums">{s.openPos}</td>
+                      {isOwner && (
+                        <td className="py-3 px-4 text-right font-extrabold text-[#1b5e20] tabular-nums">
+                          {currency} {s.totalSpend.toLocaleString()}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
         </div>
       )}
 
-      {reportTab === 'expenses' && (
+      {activeTab === 'expenses' && isOwner && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="p-4 border-b border-[#e6ebe6] flex justify-between text-xs">
             <span className="font-bold">Expenses by Category</span>
@@ -716,28 +1169,32 @@ export function ReportsModule({
         </div>
       )}
 
-      {reportTab === 'profit' && (
+      {activeTab === 'profit' && isOwner && (
         <div className="bg-white rounded-2xl border border-[#a5d6a7] p-6 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-[#e6ebe6] pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e6ebe6] pb-3">
             <div>
               <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#1b5e20]">
                 Profit &amp; Margin Statement (Strict Verified Accounting)
               </h3>
               <p className="text-xs text-[#4a554a]">
-                Calculated only from recorded order revenue, verified unit cost COGS, and logged operating expenses.
+                Recognizes only delivered order revenue minus refunded returns, verified unit cost COGS, and logged operating expenses.
               </p>
+            </div>
+            <div className="text-xs font-bold text-[#4a554a] tabular-nums">
+              Active Pipeline: {currency} {reportData.profitSummary.pipelineSales.toLocaleString()} &middot; Refunds Deducted: {currency}{' '}
+              {reportData.profitSummary.refundedTotal.toLocaleString()}
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6]">
-              <div className="font-bold text-[#4a554a]">Gross Sales Revenue</div>
+              <div className="font-bold text-[#4a554a]">Delivered Revenue (Recognized)</div>
               <div className="text-xl font-extrabold text-[#171c18] tabular-nums mt-1">
                 {currency} {reportData.profitSummary.grossSales.toLocaleString()}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6]">
-              <div className="font-bold text-[#4a554a]">Verified COGS</div>
+              <div className="font-bold text-[#4a554a]">Verified COGS (Delivered)</div>
               <div className="text-xl font-extrabold text-[#171c18] tabular-nums mt-1">
                 {reportData.profitSummary.cogsTotal !== null
                   ? `${currency} ${reportData.profitSummary.cogsTotal.toLocaleString()}`

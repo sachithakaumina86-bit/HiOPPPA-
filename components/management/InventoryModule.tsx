@@ -79,6 +79,7 @@ export function InventoryModule({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const isOwner = role === 'owner';
   const canEdit = hasPermission('inventory', 'edit');
   const canExport = hasPermission('inventory', 'export');
 
@@ -304,21 +305,15 @@ export function InventoryModule({
 
   const handleExportStock = () => {
     if (!canExport) return;
-    exportToSafeCsv(
-      `hioppa-inventory-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['SKU', 'Product', 'Stock Qty', 'Reorder Level', 'Unit Cost (LKR)', 'Selling Price (LKR)', 'Status', 'Warehouse', 'Batch'],
-      mergedStock.filtered.map((r) => [
-        r.sku,
-        r.name,
-        r.qty,
-        r.reorder,
-        r.unitCost,
-        r.sellPrice,
-        r.status,
-        r.warehouse,
-        r.batchCode,
-      ])
+    const headers = isOwner
+      ? ['SKU', 'Product', 'Stock Qty', 'Reorder Level', 'Unit Cost (LKR)', 'Selling Price (LKR)', 'Status', 'Warehouse', 'Batch']
+      : ['SKU', 'Product', 'Stock Qty', 'Reorder Level', 'Selling Price (LKR)', 'Status', 'Warehouse', 'Batch'];
+    const rows = mergedStock.filtered.map((r) =>
+      isOwner
+        ? [r.sku, r.name, r.qty, r.reorder, r.unitCost, r.sellPrice, r.status, r.warehouse, r.batchCode]
+        : [r.sku, r.name, r.qty, r.reorder, r.sellPrice, r.status, r.warehouse, r.batchCode]
     );
+    exportToSafeCsv(`hioppa-inventory-${new Date().toISOString().slice(0, 10)}.csv`, headers, rows);
   };
 
   return (
@@ -379,17 +374,31 @@ export function InventoryModule({
           </div>
           <div className="text-[10px] text-[#717a6d]">At current selling prices</div>
         </div>
-        <div className="bg-white rounded-2xl border border-[#e6ebe6] p-4 shadow-xs space-y-1">
-          <div className="text-[11px] font-bold uppercase text-[#4a554a]">Recorded Cost Basis</div>
-          <div className="text-lg font-extrabold text-[#171c18] tabular-nums">
-            {currency} {inventoryStats.verifiedCostBasis.toLocaleString()}
+        {isOwner ? (
+          <div className="bg-white rounded-2xl border border-[#e6ebe6] p-4 shadow-xs space-y-1">
+            <div className="text-[11px] font-bold uppercase text-[#4a554a]">Recorded Cost Basis</div>
+            <div className="text-lg font-extrabold text-[#171c18] tabular-nums">
+              {currency} {inventoryStats.verifiedCostBasis.toLocaleString()}
+            </div>
+            <div className="text-[10px] text-[#717a6d]">
+              {inventoryStats.missingCostSkus > 0
+                ? `${inventoryStats.missingCostSkus} SKU(s) cost not set`
+                : 'All in-stock SKUs priced'}
+            </div>
           </div>
-          <div className="text-[10px] text-[#717a6d]">
-            {inventoryStats.missingCostSkus > 0
-              ? `${inventoryStats.missingCostSkus} SKU(s) cost not set`
-              : 'All in-stock SKUs priced'}
+        ) : (
+          <div className="bg-white rounded-2xl border border-[#e6ebe6] p-4 shadow-xs space-y-1">
+            <div className="text-[11px] font-bold uppercase text-[#4a554a]">Recent Stock Updates</div>
+            <div className="text-lg font-extrabold text-[#171c18] tabular-nums">
+              {movements.length}
+            </div>
+            <div className="text-[10px] text-[#717a6d]">
+              {movements[0]?.createdAt
+                ? `Last: ${formatTimestamp(movements[0].createdAt)}`
+                : 'Movement ledger entries'}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Controls Bar */}
@@ -488,7 +497,7 @@ export function InventoryModule({
                     <th className="py-3 px-4 font-extrabold">Product</th>
                     <th className="py-3 px-4 font-extrabold">In Stock</th>
                     <th className="py-3 px-4 font-extrabold">Reorder</th>
-                    <th className="py-3 px-4 font-extrabold">Unit Cost</th>
+                    {isOwner && <th className="py-3 px-4 font-extrabold">Unit Cost</th>}
                     <th className="py-3 px-4 font-extrabold">Retail Price</th>
                     <th className="py-3 px-4 font-extrabold">Health</th>
                     <th className="py-3 px-4 font-extrabold text-right">Actions</th>
@@ -507,15 +516,17 @@ export function InventoryModule({
                       </td>
                       <td className="py-3 px-4 font-extrabold text-sm tabular-nums">{row.qty}</td>
                       <td className="py-3 px-4 text-[#4a554a] tabular-nums">{row.reorder}</td>
-                      <td className="py-3 px-4 tabular-nums">
-                        {row.unitCost > 0 ? (
-                          <span className="font-bold text-[#171c18]">
-                            {currency} {row.unitCost.toLocaleString()}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-[#717a6d]">Cost not set</span>
-                        )}
-                      </td>
+                      {isOwner && (
+                        <td className="py-3 px-4 tabular-nums">
+                          {row.unitCost > 0 ? (
+                            <span className="font-bold text-[#171c18]">
+                              {currency} {row.unitCost.toLocaleString()}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-[#717a6d]">Cost not set</span>
+                          )}
+                        </td>
+                      )}
                       <td className="py-3 px-4 font-bold text-[#171c18] tabular-nums">
                         {currency} {row.sellPrice.toLocaleString()}
                       </td>
@@ -541,7 +552,7 @@ export function InventoryModule({
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] font-bold text-[11px]"
                             >
                               <Pencil className="w-3 h-3" />
-                              <span>Cost</span>
+                              <span>{isOwner ? 'Cost' : 'Threshold'}</span>
                             </button>
                             <button
                               type="button"
@@ -662,16 +673,18 @@ export function InventoryModule({
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 />
               </div>
-              <div>
-                <label className="font-bold block mb-1">Unit Cost (LKR)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={unitCostInput}
-                  onChange={(e) => setUnitCostInput(Number(e.target.value) || 0)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
+              {isOwner && (
+                <div>
+                  <label className="font-bold block mb-1">Unit Cost (LKR)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={unitCostInput}
+                    onChange={(e) => setUnitCostInput(Number(e.target.value) || 0)}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+              )}
               <div>
                 <label className="font-bold block mb-1">Reorder Alert Level</label>
                 <input
@@ -749,7 +762,9 @@ export function InventoryModule({
           >
             <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
               <div>
-                <h3 className="text-base font-extrabold text-[#171c18]">Update Unit Cost &amp; Threshold</h3>
+                <h3 className="text-base font-extrabold text-[#171c18]">
+                  {isOwner ? 'Update Unit Cost & Threshold' : 'Update Warehouse & Reorder Threshold'}
+                </h3>
                 <p className="text-xs text-[#4a554a]">{metaTarget.productName}</p>
               </div>
               <button type="button" onClick={() => setMetaTarget(null)}>
@@ -757,21 +772,23 @@ export function InventoryModule({
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="font-bold block mb-1">Verified Unit Cost (LKR)</label>
-                <input
-                  type="number"
-                  min={0}
-                  required
-                  value={metaTarget.unitCostLkr}
-                  onChange={(e) =>
-                    setMetaTarget((prev) =>
-                      prev ? { ...prev, unitCostLkr: Number(e.target.value) || 0 } : null
-                    )
-                  }
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
+              {isOwner && (
+                <div>
+                  <label className="font-bold block mb-1">Verified Unit Cost (LKR)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={metaTarget.unitCostLkr}
+                    onChange={(e) =>
+                      setMetaTarget((prev) =>
+                        prev ? { ...prev, unitCostLkr: Number(e.target.value) || 0 } : null
+                      )
+                    }
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+              )}
               <div>
                 <label className="font-bold block mb-1">Reorder Alert Level</label>
                 <input

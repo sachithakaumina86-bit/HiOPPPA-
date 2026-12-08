@@ -75,7 +75,13 @@ export function OrdersModule({
   const { products, websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
 
-  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>(() => {
+    if (typeof window === 'undefined') return 'all';
+    const param = new URLSearchParams(window.location.search).get('status');
+    return param && STATUS_OPTIONS.includes(param as OrderStatus)
+      ? (param as OrderStatus)
+      : 'all';
+  });
   const [dateRange, setDateRange] = useState<DateRangeValue>(() => {
     const today = formatIsoDate(new Date());
     return { preset: 'all', startDate: today, endDate: today };
@@ -101,11 +107,13 @@ export function OrdersModule({
   const [draftLines, setDraftLines] = useState<{ productId: string; quantity: number }[]>([]);
   const [creating, setCreating] = useState(false);
 
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const canCreate = hasPermission('orders', 'create');
   const canEdit = hasPermission('orders', 'edit');
+  const canApprovePayment = role === 'owner' || hasPermission('orders', 'approve');
   const canExport = hasPermission('orders', 'export');
 
   const actor: ManagementActor | null = user && role
@@ -144,8 +152,7 @@ export function OrdersModule({
     setError(null);
   };
 
-  const handleSaveOrderUpdate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const commitOrderUpdate = async () => {
     if (!selectedOrder || !actor || !canEdit || savingEdit) return;
     setSavingEdit(true);
     setError(null);
@@ -155,18 +162,29 @@ export function OrdersModule({
         {
           order: selectedOrder,
           orderStatus: editStatus,
-          paymentStatus: editPaymentStatus,
+          paymentStatus: canApprovePayment ? editPaymentStatus : selectedOrder.paymentStatus,
           internalNotes: editNotes,
         },
         actor
       );
       setNotice(`Updated order ${selectedOrder.orderId} (${editStatus.replace(/_/g, ' ')}).`);
+      setConfirmCancelOpen(false);
       setSelectedOrder(null);
     } catch (err) {
       setError(toSafeUserMessage(err, 'Unable to update order.'));
     } finally {
       setSavingEdit(false);
     }
+  };
+
+  const handleSaveOrderUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedOrder || !actor || !canEdit || savingEdit) return;
+    if (editStatus === 'cancelled' && selectedOrder.orderStatus !== 'cancelled') {
+      setConfirmCancelOpen(true);
+      return;
+    }
+    await commitOrderUpdate();
   };
 
   const handleAddDraftLine = () => {
@@ -608,9 +626,10 @@ export function OrdersModule({
                       Payment Status
                     </label>
                     <select
-                      value={editPaymentStatus}
+                      value={canApprovePayment ? editPaymentStatus : selectedOrder.paymentStatus}
+                      disabled={!canApprovePayment}
                       onChange={(e) => setEditPaymentStatus(e.target.value as PaymentStatus)}
-                      className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs font-semibold"
+                      className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs font-semibold disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       {PAYMENT_STATUS_OPTIONS.map((ps) => (
                         <option key={ps} value={ps}>
@@ -618,6 +637,11 @@ export function OrdersModule({
                         </option>
                       ))}
                     </select>
+                    {!canApprovePayment && (
+                      <p className="text-[10px] text-[#717a6d] mt-1">
+                        Payment approval is restricted to Owner / orders.approve permission.
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -879,6 +903,36 @@ export function OrdersModule({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Order Cancellation Confirmation Modal */}
+      {confirmCancelOpen && selectedOrder && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setConfirmCancelOpen(false)} />
+          <div className="relative z-10 bg-white rounded-2xl border border-[#ba1a1a]/30 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-[#171c18]">Confirm Order Cancellation</h3>
+            <p className="text-xs text-[#4a554a]">
+              Are you sure you want to mark order <strong className="font-mono text-[#171c18]">{selectedOrder.orderId}</strong> for{' '}
+              <strong>{selectedOrder.customerName}</strong> as <strong>CANCELLED</strong>? This updates fulfillment status and records an audit entry.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCancelOpen(false)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold text-[#4a554a]"
+              >
+                Keep Active
+              </button>
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => void commitOrderUpdate()}
+                className="px-4 py-2 rounded-lg bg-[#ba1a1a] hover:bg-[#93000a] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60"
+              >
+                {savingEdit ? 'Cancelling...' : 'Confirm Cancel Order'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

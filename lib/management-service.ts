@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -11,6 +12,8 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { logAdminActivity, normalizeDoc, stripUndefined, toSafeId } from './cms-service';
@@ -28,6 +31,7 @@ import {
   AuditLogRecord,
   AvailabilityStatus,
   BusinessSettings,
+  ContentChangeRequest,
   CouponRecord,
   CustomerRecord,
   ExpenseRecord,
@@ -122,6 +126,175 @@ export function subscribeManagementCollection<T extends object>(
       );
     }
   );
+}
+
+export function subscribeOwnAuditLogs(
+  uid: string,
+  callback: (items: AuditLogRecord[]) => void,
+  onError?: (message: string) => void
+): () => void {
+  if (!uid) {
+    callback([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'auditLogs'),
+    where('actorUid', '==', uid),
+    where('actorRole', '==', 'director'),
+    limit(200)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => normalizeDoc<AuditLogRecord>(d.data(), d.id))
+        .filter(
+          (log) =>
+            log.module !== 'finance' &&
+            log.module !== 'users' &&
+            log.module !== 'businessSettings'
+        )
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      callback(items);
+    },
+    (err) => {
+      onError?.(toSafeUserMessage(err, 'Unable to load activity history.'));
+    }
+  );
+}
+
+export function subscribeContentRequests(
+  role: WorkspaceRole,
+  uid: string,
+  callback: (items: ContentChangeRequest[]) => void,
+  onError?: (message: string) => void
+): () => void {
+  const q =
+    role === 'owner'
+      ? query(collection(db, 'contentRequests'), orderBy('createdAt', 'desc'), limit(120))
+      : query(
+          collection(db, 'contentRequests'),
+          where('requestedByUid', '==', uid),
+          limit(120)
+        );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => normalizeDoc<ContentChangeRequest>(d.data(), d.id))
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      callback(items);
+    },
+    (err) => {
+      onError?.(toSafeUserMessage(err, 'Unable to load website coordination requests.'));
+    }
+  );
+}
+
+export async function submitContentChangeRequest(
+  params: {
+    requestType: ContentChangeRequest['requestType'];
+    targetEntityId?: string;
+    title: string;
+    summary: string;
+    proposedChanges: string;
+  },
+  actor: ManagementActor & { name?: string }
+): Promise<void> {
+  const cleanTitle = sanitizeSingleLine(params.title, 160);
+  const cleanSummary = sanitizeSingleLine(params.summary, 400);
+  const cleanChanges = sanitizePlainText(params.proposedChanges, 2000);
+  if (cleanTitle.length < 3) throw new Error('Request title is required (min 3 characters).');
+  if (cleanSummary.length < 5) throw new Error('Summary is required (min 5 characters).');
+  if (cleanChanges.length < 5) throw new Error('Proposed changes detail is required.');
+
+  const id = `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const reqRef = doc(db, 'contentRequests', id);
+
+  try {
+    await setDoc(
+      reqRef,
+      stripUndefined({
+        id,
+        requestType: params.requestType,
+        targetEntityId: params.targetEntityId ? sanitizeSingleLine(params.targetEntityId, 128) : undefined,
+        title: cleanTitle,
+        summary: cleanSummary,
+        proposedChanges: cleanChanges,
+        status: 'pending_owner_approval' as const,
+        requestedByUid: actor.uid,
+        requestedByEmail: sanitizeSingleLine(actor.email, 160),
+        requestedByName: sanitizeSingleLine(actor.name || actor.email, 120),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    await createSystemNotification({
+      title: 'Director Content Approval Request',
+      message: `${actor.name || actor.email} submitted "${cleanTitle}" (${params.requestType.replace(/_/g, ' ')}) for Owner approval.`,
+      category: 'system',
+      severity: 'info',
+      targetRole: 'owner',
+      linkHref: '/owner/coordination',
+    });
+
+    await writeAuditLog({
+      actor,
+      module: 'coordination',
+      action: 'create',
+      entityType: 'contentRequests',
+      entityId: id,
+      summary: `Submitted website content coordination request "${cleanTitle}" for Owner review.`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `contentRequests/${id}`);
+  }
+}
+
+export async function reviewContentChangeRequest(
+  params: {
+    request: ContentChangeRequest;
+    decision: 'approved' | 'rejected';
+    reviewNote: string;
+  },
+  actor: ManagementActor
+): Promise<void> {
+  if (actor.role !== 'owner') {
+    throw new Error('Only the business Owner can approve or reject website content requests.');
+  }
+  const safeId = toSafeId(params.request.id, 'req');
+  const cleanNote = sanitizePlainText(params.reviewNote || '', 600);
+  try {
+    await updateDoc(doc(db, 'contentRequests', safeId), {
+      status: params.decision,
+      ownerReviewNote: cleanNote,
+      reviewedByEmail: actor.email,
+      updatedAt: serverTimestamp(),
+    });
+
+    await createSystemNotification({
+      title: `Content Request ${params.decision === 'approved' ? 'Approved' : 'Rejected'}`,
+      message: `Owner reviewed "${params.request.title}": ${params.decision}${cleanNote ? ` — ${cleanNote}` : ''}.`,
+      category: 'system',
+      severity: params.decision === 'approved' ? 'info' : 'warning',
+      targetRole: 'director',
+      linkHref: '/director/coordination',
+    });
+
+    await writeAuditLog({
+      actor,
+      module: 'coordination',
+      action: params.decision,
+      entityType: 'contentRequests',
+      entityId: safeId,
+      summary: `Owner ${params.decision} Director content request "${params.request.title}".`,
+      previousValues: `status=${params.request.status}`,
+      updatedValues: `status=${params.decision}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `contentRequests/${safeId}`);
+  }
 }
 
 export function subscribeBusinessSettings(
@@ -415,10 +588,10 @@ export async function adjustInventoryStock(params: {
         currentStock: nextFinalStock,
         reservedStock: invData?.reservedStock ?? 0,
         reorderLevel,
-        unitCostLkr: Math.max(
-          0,
-          Math.round(params.unitCostLkr ?? invData?.unitCostLkr ?? 0)
-        ),
+        unitCostLkr:
+          actor.role === 'owner'
+            ? Math.max(0, Math.round(params.unitCostLkr ?? invData?.unitCostLkr ?? 0))
+            : Math.max(0, Math.round(invData?.unitCostLkr ?? 0)),
         sellingPriceLkr: Math.max(
           0,
           Math.round(prodData?.priceLkr ?? invData?.sellingPriceLkr ?? params.product?.priceLkr ?? 0)
@@ -511,6 +684,10 @@ export async function updateInventoryItemMeta(
   const { invStatus } = computeStockStatus(Math.max(0, Math.round(item.currentStock)), reorder);
   try {
     const snap = await getDoc(refDoc);
+    const existingCost = snap.exists() ? Math.max(0, Math.round(snap.data().unitCostLkr || 0)) : 0;
+    const resolvedUnitCost =
+      actor.role === 'owner' ? Math.max(0, Math.round(item.unitCostLkr || 0)) : existingCost;
+
     await setDoc(
       refDoc,
       stripUndefined({
@@ -520,7 +697,7 @@ export async function updateInventoryItemMeta(
         productName: sanitizeSingleLine(item.productName, 200),
         currentStock: Math.max(0, Math.round(item.currentStock)),
         reorderLevel: reorder,
-        unitCostLkr: Math.max(0, Math.round(item.unitCostLkr || 0)),
+        unitCostLkr: resolvedUnitCost,
         sellingPriceLkr: Math.max(0, Math.round(item.sellingPriceLkr || 0)),
         warehouseLocation: sanitizeSingleLine(item.warehouseLocation, 120) || 'Matara Main Warehouse',
         batchCode: sanitizeSingleLine(item.batchCode || '', 80),
@@ -537,12 +714,28 @@ export async function updateInventoryItemMeta(
       action: 'update',
       entityType: 'inventory',
       entityId: safeId,
-      summary: `Updated inventory cost/threshold for ${item.productName} (cost: Rs. ${Math.round(item.unitCostLkr || 0).toLocaleString()}, reorder: ${reorder}).`,
-      updatedValues: `unitCost=${Math.round(item.unitCostLkr || 0)}, reorder=${reorder}`,
+      summary:
+        actor.role === 'owner'
+          ? `Updated inventory cost/threshold for ${item.productName} (cost: Rs. ${resolvedUnitCost.toLocaleString()}, reorder: ${reorder}).`
+          : `Updated warehouse threshold/batch for ${item.productName} (reorder: ${reorder}, warehouse: ${sanitizeSingleLine(item.warehouseLocation, 80)}).`,
+      updatedValues:
+        actor.role === 'owner'
+          ? `unitCost=${resolvedUnitCost}, reorder=${reorder}`
+          : `reorder=${reorder}, batch=${sanitizeSingleLine(item.batchCode || '', 80)}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `inventory/${safeId}`);
   }
+}
+
+function isActiveStockOrderStatus(status: OrderStatus): boolean {
+  return (
+    status === 'confirmed' ||
+    status === 'processing' ||
+    status === 'ready_for_dispatch' ||
+    status === 'shipped' ||
+    status === 'delivered'
+  );
 }
 
 export async function createManualOrder(params: {
@@ -612,93 +805,239 @@ export async function createManualOrder(params: {
   const total = Math.max(0, subtotal + shippingFee - discount);
   const paymentStatus: PaymentStatus =
     params.paymentMethod === 'cod' ? 'cash_on_delivery' : 'awaiting_transfer';
-
-  const batch = writeBatch(db);
+  const shouldDeduct = params.autoDeductStock !== false;
+  const cleanCoupon = params.couponCode
+    ? sanitizeSingleLine(params.couponCode, 32).toUpperCase()
+    : undefined;
   const nowIso = new Date().toISOString();
-
-  batch.set(doc(db, 'orders', orderId), stripUndefined({
-    orderId,
-    customerId: customerDocId,
-    customerName: cleanName,
-    customerEmail: cleanEmail || 'orderdesk@hioppa.lk',
-    customerPhone: cleanPhone,
-    district: cleanDistrict,
-    city: cleanCity,
-    addressLine: cleanAddress,
-    postalCode: sanitizeSingleLine(params.postalCode || '', 20),
-    deliveryNotes: sanitizePlainText(params.deliveryNotes || '', 500),
-    subtotal,
-    shippingFee,
-    discount,
-    total,
-    paymentMethod: params.paymentMethod,
-    paymentStatus,
-    orderStatus: 'confirmed' as OrderStatus,
-    itemCount,
-    couponCode: params.couponCode ? sanitizeSingleLine(params.couponCode, 32).toUpperCase() : undefined,
-    source: params.source,
-    assignedToUid: actor.uid,
-    assignedToName: actor.email,
-    items: orderItems,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  }));
-
   const txId = `tx_${orderId}`;
-  batch.set(doc(db, 'salesTransactions', txId), {
-    id: txId,
-    orderId,
-    customerName: cleanName,
-    amountLkr: total,
-    paymentMethod: params.paymentMethod,
-    paymentStatus: 'pending',
-    transactionDate: nowIso.slice(0, 10),
-    recordedByEmail: actor.email,
-    createdAt: serverTimestamp(),
-  });
 
-  const existingCustomerSnap = await getDoc(doc(db, 'customers', customerDocId));
-  const prevCust = existingCustomerSnap.exists()
-    ? (existingCustomerSnap.data() as CustomerRecord)
-    : null;
-  const nextTotalOrders = (prevCust?.totalOrders || 0) + 1;
-  const nextTotalSpent = (prevCust?.totalSpentLkr || 0) + total;
+  // Aggregate unique SKUs for atomic stock deduction
+  const aggregatedQty = new Map<string, { product: Product; qty: number }>();
+  if (shouldDeduct) {
+    for (const entry of params.items.slice(0, 50)) {
+      const pid = toSafeId(entry.product.id, 'prod');
+      const qty = Math.max(1, Math.min(99, Math.round(entry.quantity || 1)));
+      const existing = aggregatedQty.get(pid);
+      if (existing) existing.qty += qty;
+      else aggregatedQty.set(pid, { product: entry.product, qty });
+    }
+  }
 
-  batch.set(
-    doc(db, 'customers', customerDocId),
-    stripUndefined({
-      id: customerDocId,
-      name: cleanName,
-      email: cleanEmail || prevCust?.email || 'orderdesk@hioppa.lk',
-      phone: cleanPhone,
-      district: cleanDistrict,
-      city: cleanCity,
-      addressLine: cleanAddress,
-      totalOrders: nextTotalOrders,
-      totalSpentLkr: nextTotalSpent,
-      loyaltyTier: nextTotalSpent >= 75000 ? 'vip' : nextTotalSpent >= 25000 ? 'silver' : 'standard',
-      lastOrderAt: nowIso,
-      createdAt: prevCust?.createdAt || serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    })
-  );
+  const triggeredAlerts: Array<{
+    name: string;
+    sku: string;
+    finalStock: number;
+    status: 'low_stock' | 'out_of_stock';
+  }> = [];
 
   try {
-    await batch.commit();
+    await runTransaction(db, async (tx) => {
+      const custRef = doc(db, 'customers', customerDocId);
+      const existingCustomerSnap = await tx.get(custRef);
 
-    if (params.autoDeductStock !== false) {
-      for (const entry of params.items.slice(0, 25)) {
-        await adjustInventoryStock(
-          {
-            product: entry.product,
+      const stockSnapshots: Array<{
+        pid: string;
+        qtyToDeduct: number;
+        fallbackProd: Product;
+        invRef: ReturnType<typeof doc>;
+        prodRef: ReturnType<typeof doc>;
+        invSnap: Awaited<ReturnType<typeof tx.get>>;
+        prodSnap: Awaited<ReturnType<typeof tx.get>>;
+      }> = [];
+
+      if (shouldDeduct) {
+        for (const [pid, { product, qty }] of aggregatedQty.entries()) {
+          const invRef = doc(db, 'inventory', pid);
+          const prodRef = doc(db, 'products', pid);
+          const [invSnap, prodSnap] = await Promise.all([tx.get(invRef), tx.get(prodRef)]);
+          stockSnapshots.push({
+            pid,
+            qtyToDeduct: qty,
+            fallbackProd: product,
+            invRef,
+            prodRef,
+            invSnap,
+            prodSnap,
+          });
+        }
+      }
+
+      // Compute & validate all stock updates before issuing any writes
+      const pendingStockWrites: Array<() => void> = [];
+      for (const entry of stockSnapshots) {
+        const invData = entry.invSnap.exists() ? (entry.invSnap.data() as InventoryItem) : null;
+        const prodData = entry.prodSnap.exists() ? (entry.prodSnap.data() as Product) : null;
+        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? entry.fallbackProd.stockQuantity ?? 0;
+        const nextFinalStock = prevStock - entry.qtyToDeduct;
+
+        if (prodData?.availabilityStatus !== 'preorder' && nextFinalStock < 0) {
+          throw new Error(
+            `Insufficient stock for "${invData?.productName || prodData?.name || entry.fallbackProd.name}" (available: ${prevStock}, requested: ${entry.qtyToDeduct}).`
+          );
+        }
+
+        const clampedStock = Math.max(0, nextFinalStock);
+        const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
+        const { invStatus, prodStatus } = computeStockStatus(clampedStock, reorderLevel);
+        const resolvedName = invData?.productName || prodData?.name || entry.fallbackProd.name;
+        const resolvedSku = invData?.sku || prodData?.sku || entry.pid.toUpperCase();
+        const movId = `mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+        if (invStatus === 'low_stock' || invStatus === 'out_of_stock') {
+          triggeredAlerts.push({
+            name: resolvedName,
+            sku: resolvedSku,
+            finalStock: clampedStock,
+            status: invStatus,
+          });
+        }
+
+        pendingStockWrites.push(() => {
+          if (entry.invSnap.exists() || actor.role === 'owner') {
+            tx.set(
+              entry.invRef,
+              stripUndefined({
+                id: entry.pid,
+                productId: entry.pid,
+                sku: sanitizeSingleLine(resolvedSku, 64),
+                productName: sanitizeSingleLine(resolvedName, 200),
+                brand: sanitizeSingleLine(invData?.brand || prodData?.brand || entry.fallbackProd.brand || '', 120),
+                category: sanitizeSingleLine(
+                  invData?.category || prodData?.mainCategoryLabel || entry.fallbackProd.mainCategoryLabel || '',
+                  120
+                ),
+                currentStock: clampedStock,
+                reservedStock: invData?.reservedStock ?? 0,
+                reorderLevel,
+                unitCostLkr: Math.max(0, Math.round(invData?.unitCostLkr ?? 0)),
+                sellingPriceLkr: Math.max(
+                  0,
+                  Math.round(prodData?.priceLkr ?? invData?.sellingPriceLkr ?? entry.fallbackProd.priceLkr ?? 0)
+                ),
+                warehouseLocation:
+                  sanitizeSingleLine(invData?.warehouseLocation || 'Matara Main Warehouse', 120) ||
+                  'Matara Main Warehouse',
+                batchCode: sanitizeSingleLine(invData?.batchCode ?? prodData?.lotCode ?? '', 80),
+                expiryDate: sanitizeSingleLine(invData?.expiryDate ?? '', 40),
+                supplierId: invData?.supplierId || '',
+                supplierName: invData?.supplierName || '',
+                status: invStatus,
+                createdAt: entry.invSnap.exists() && invData?.createdAt ? invData.createdAt : serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              }),
+              { merge: false }
+            );
+          }
+
+          if (entry.prodSnap.exists()) {
+            tx.update(entry.prodRef, {
+              stockQuantity: clampedStock,
+              availabilityStatus: prodStatus,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          tx.set(doc(db, 'stockMovements', movId), {
+            id: movId,
+            productId: entry.pid,
+            productName: sanitizeSingleLine(resolvedName, 200),
+            sku: sanitizeSingleLine(resolvedSku, 64),
             movementType: 'order_deduction',
-            quantityDelta: -Math.max(1, Math.round(entry.quantity)),
+            quantityDelta: -entry.qtyToDeduct,
+            previousStock: prevStock,
+            newStock: clampedStock,
             reason: `Order ${orderId} created (${params.source})`,
             referenceId: orderId,
-          },
-          actor
-        ).catch(() => {});
+            actorUid: actor.uid,
+            actorEmail: actor.email,
+            createdAt: serverTimestamp(),
+          });
+        });
       }
+
+      const prevCust = existingCustomerSnap.exists()
+        ? (existingCustomerSnap.data() as CustomerRecord)
+        : null;
+      const nextTotalOrders = (prevCust?.totalOrders || 0) + 1;
+      const nextTotalSpent = (prevCust?.totalSpentLkr || 0) + total;
+
+      tx.set(
+        doc(db, 'orders', orderId),
+        stripUndefined({
+          orderId,
+          customerId: customerDocId,
+          customerName: cleanName,
+          customerEmail: cleanEmail || 'orderdesk@hioppa.lk',
+          customerPhone: cleanPhone,
+          district: cleanDistrict,
+          city: cleanCity,
+          addressLine: cleanAddress,
+          postalCode: sanitizeSingleLine(params.postalCode || '', 20),
+          deliveryNotes: sanitizePlainText(params.deliveryNotes || '', 500),
+          subtotal,
+          shippingFee,
+          discount,
+          total,
+          paymentMethod: params.paymentMethod,
+          paymentStatus,
+          orderStatus: 'confirmed' as OrderStatus,
+          stockDeducted: shouldDeduct,
+          itemCount,
+          couponCode: cleanCoupon,
+          source: params.source,
+          assignedToUid: actor.uid,
+          assignedToName: actor.email,
+          items: orderItems,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      tx.set(doc(db, 'salesTransactions', txId), {
+        id: txId,
+        orderId,
+        customerName: cleanName,
+        amountLkr: total,
+        paymentMethod: params.paymentMethod,
+        paymentStatus: 'pending',
+        transactionDate: nowIso.slice(0, 10),
+        recordedByEmail: actor.email,
+        createdAt: serverTimestamp(),
+      });
+
+      tx.set(
+        custRef,
+        stripUndefined({
+          id: customerDocId,
+          name: cleanName,
+          email: cleanEmail || prevCust?.email || 'orderdesk@hioppa.lk',
+          phone: cleanPhone,
+          district: cleanDistrict,
+          city: cleanCity,
+          addressLine: cleanAddress,
+          totalOrders: nextTotalOrders,
+          totalSpentLkr: nextTotalSpent,
+          loyaltyTier: nextTotalSpent >= 75000 ? 'vip' : nextTotalSpent >= 25000 ? 'silver' : 'standard',
+          lastOrderAt: nowIso,
+          createdAt: prevCust?.createdAt || serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      for (const writeStock of pendingStockWrites) {
+        writeStock();
+      }
+    });
+
+    for (const alert of triggeredAlerts) {
+      await createSystemNotification({
+        title: alert.status === 'out_of_stock' ? 'Out of Stock Alert' : 'Low Stock Alert',
+        message: `${alert.name} (${alert.sku}) is now ${alert.status.replace('_', ' ')} (${alert.finalStock} units remaining).`,
+        category: 'stock',
+        severity: alert.status === 'out_of_stock' ? 'critical' : 'warning',
+        targetRole: 'all',
+      });
     }
 
     await createSystemNotification({
@@ -734,7 +1073,9 @@ export async function createManualOrder(params: {
       paymentMethod: params.paymentMethod,
       paymentStatus,
       orderStatus: 'confirmed',
+      stockDeducted: shouldDeduct,
       itemCount,
+      couponCode: cleanCoupon,
       source: params.source,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -753,67 +1094,260 @@ export async function updateOrderStatusAndNotes(params: {
 }, actor: ManagementActor): Promise<void> {
   const safeId = toSafeId(params.order.orderId, 'order');
   const orderRef = doc(db, 'orders', safeId);
+  const txRef = doc(db, 'salesTransactions', `tx_${safeId}`);
   const cleanNotes = sanitizePlainText(params.internalNotes ?? params.order.internalNotes ?? '', 600);
 
+  const triggeredAlerts: Array<{
+    name: string;
+    sku: string;
+    finalStock: number;
+    status: 'low_stock' | 'out_of_stock';
+  }> = [];
+  let couponCodeToIncrement = '';
+  let previousStatusLog: OrderStatus = params.order.orderStatus;
+
   try {
-    const batch = writeBatch(db);
-    batch.update(orderRef, {
-      orderStatus: params.orderStatus,
-      paymentStatus: params.paymentStatus,
-      internalNotes: cleanNotes,
-      updatedAt: serverTimestamp(),
-    });
+    await runTransaction(db, async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new Error(`Order ${safeId} could not be found.`);
+      }
+      const liveOrder = orderSnap.data() as OrderRecord;
+      previousStatusLog = liveOrder.orderStatus;
 
-    const txRef = doc(db, 'salesTransactions', `tx_${safeId}`);
-    const txPaid =
-      params.orderStatus === 'delivered'
-        ? 'paid'
-        : params.orderStatus === 'cancelled'
-        ? 'refunded'
-        : 'pending';
+      const wasDeducted =
+        typeof liveOrder.stockDeducted === 'boolean'
+          ? liveOrder.stockDeducted
+          : liveOrder.orderStatus !== 'pending' && liveOrder.orderStatus !== 'cancelled';
 
-    batch.set(
-      txRef,
-      {
-        id: `tx_${safeId}`,
-        orderId: safeId,
-        customerName: sanitizeSingleLine(params.order.customerName, 120),
-        amountLkr: Math.max(0, Math.round(params.order.total)),
-        paymentMethod: params.order.paymentMethod,
-        paymentStatus: txPaid,
-        transactionDate: (params.order.createdAt || new Date().toISOString()).slice(0, 10),
-        recordedByEmail: actor.email,
-        createdAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+      const becomingActive = !wasDeducted && isActiveStockOrderStatus(params.orderStatus);
+      const becomingCancelledWithStock = wasDeducted && params.orderStatus === 'cancelled';
+      const stockDeltaDirection = becomingActive ? -1 : becomingCancelledWithStock ? 1 : 0;
+      const nextStockDeducted = becomingActive
+        ? true
+        : becomingCancelledWithStock
+        ? false
+        : wasDeducted;
 
-    await batch.commit();
+      const txSnap = await tx.get(txRef);
 
-    // Auto-upsert customer summary if missing
-    if (params.order.customerPhone || params.order.customerEmail) {
-      const custId = toSafeId(
-        params.order.customerPhone.replace(/\D/g, '') || params.order.customerEmail,
-        'cust'
+      const hasCustInfo = Boolean(liveOrder.customerPhone || liveOrder.customerEmail);
+      const custId = hasCustInfo
+        ? toSafeId(
+            (liveOrder.customerPhone || '').replace(/\D/g, '') || liveOrder.customerEmail || '',
+            'cust'
+          )
+        : '';
+      const custRef = custId ? doc(db, 'customers', custId) : null;
+      const custSnap = custRef ? await tx.get(custRef) : null;
+
+      // Aggregate unique productIds if a stock transition is required
+      const aggregatedItems = new Map<string, { name: string; qty: number }>();
+      if (stockDeltaDirection !== 0 && Array.isArray(liveOrder.items)) {
+        for (const item of liveOrder.items.slice(0, 50)) {
+          if (!item.productId) continue;
+          const pid = toSafeId(item.productId, 'prod');
+          const qty = Math.max(1, Math.round(item.quantity || 1));
+          const prev = aggregatedItems.get(pid);
+          if (prev) prev.qty += qty;
+          else aggregatedItems.set(pid, { name: item.productName || pid, qty });
+        }
+      }
+
+      const itemSnaps: Array<{
+        pid: string;
+        qty: number;
+        fallbackName: string;
+        invRef: ReturnType<typeof doc>;
+        prodRef: ReturnType<typeof doc>;
+        invSnap: Awaited<ReturnType<typeof tx.get>>;
+        prodSnap: Awaited<ReturnType<typeof tx.get>>;
+      }> = [];
+
+      if (stockDeltaDirection !== 0) {
+        for (const [pid, meta] of aggregatedItems.entries()) {
+          const invRef = doc(db, 'inventory', pid);
+          const prodRef = doc(db, 'products', pid);
+          const [invSnap, prodSnap] = await Promise.all([tx.get(invRef), tx.get(prodRef)]);
+          itemSnaps.push({
+            pid,
+            qty: meta.qty,
+            fallbackName: meta.name,
+            invRef,
+            prodRef,
+            invSnap,
+            prodSnap,
+          });
+        }
+      }
+
+      const pendingStockWrites: Array<() => void> = [];
+      for (const entry of itemSnaps) {
+        const invData = entry.invSnap.exists() ? (entry.invSnap.data() as InventoryItem) : null;
+        const prodData = entry.prodSnap.exists() ? (entry.prodSnap.data() as Product) : null;
+        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? 0;
+        const delta = stockDeltaDirection * entry.qty;
+        const nextStockRaw = prevStock + delta;
+
+        if (stockDeltaDirection < 0 && prodData?.availabilityStatus !== 'preorder' && nextStockRaw < 0) {
+          throw new Error(
+            `Insufficient stock for "${invData?.productName || prodData?.name || entry.fallbackName}" (available: ${prevStock}, needed: ${entry.qty}).`
+          );
+        }
+
+        const clampedStock = Math.max(0, nextStockRaw);
+        const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
+        const { invStatus, prodStatus } = computeStockStatus(clampedStock, reorderLevel);
+        const resolvedName = invData?.productName || prodData?.name || entry.fallbackName;
+        const resolvedSku = invData?.sku || prodData?.sku || entry.pid.toUpperCase();
+        const movId = `mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+        if (stockDeltaDirection < 0 && (invStatus === 'low_stock' || invStatus === 'out_of_stock')) {
+          triggeredAlerts.push({
+            name: resolvedName,
+            sku: resolvedSku,
+            finalStock: clampedStock,
+            status: invStatus,
+          });
+        }
+
+        pendingStockWrites.push(() => {
+          if (entry.invSnap.exists()) {
+            tx.update(entry.invRef, {
+              currentStock: clampedStock,
+              status: invStatus,
+              updatedAt: serverTimestamp(),
+            });
+          } else if (actor.role === 'owner' && prodData) {
+            tx.set(
+              entry.invRef,
+              stripUndefined({
+                id: entry.pid,
+                productId: entry.pid,
+                sku: sanitizeSingleLine(resolvedSku, 64),
+                productName: sanitizeSingleLine(resolvedName, 200),
+                brand: sanitizeSingleLine(prodData.brand || '', 120),
+                category: sanitizeSingleLine(prodData.mainCategoryLabel || prodData.mainCategory || '', 120),
+                currentStock: clampedStock,
+                reservedStock: 0,
+                reorderLevel,
+                unitCostLkr: 0,
+                sellingPriceLkr: Math.max(0, Math.round(prodData.priceLkr || 0)),
+                warehouseLocation: 'Matara Main Warehouse',
+                batchCode: sanitizeSingleLine(prodData.lotCode || '', 80),
+                status: invStatus,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              })
+            );
+          }
+
+          if (entry.prodSnap.exists()) {
+            tx.update(entry.prodRef, {
+              stockQuantity: clampedStock,
+              availabilityStatus: prodStatus,
+              updatedAt: serverTimestamp(),
+            });
+          }
+
+          tx.set(doc(db, 'stockMovements', movId), {
+            id: movId,
+            productId: entry.pid,
+            productName: sanitizeSingleLine(resolvedName, 200),
+            sku: sanitizeSingleLine(resolvedSku, 64),
+            movementType: stockDeltaDirection < 0 ? 'order_deduction' : 'return_restock',
+            quantityDelta: delta,
+            previousStock: prevStock,
+            newStock: clampedStock,
+            reason:
+              stockDeltaDirection < 0
+                ? `Order ${safeId} confirmed/fulfilled (${params.orderStatus})`
+                : `Order ${safeId} cancelled — stock restored`,
+            referenceId: safeId,
+            actorUid: actor.uid,
+            actorEmail: actor.email,
+            createdAt: serverTimestamp(),
+          });
+        });
+      }
+
+      if (becomingActive && liveOrder.couponCode) {
+        couponCodeToIncrement = liveOrder.couponCode.trim().toUpperCase();
+      }
+
+      tx.update(orderRef, {
+        orderStatus: params.orderStatus,
+        paymentStatus: params.paymentStatus,
+        internalNotes: cleanNotes,
+        stockDeducted: nextStockDeducted,
+        updatedAt: serverTimestamp(),
+      });
+
+      const txPaid =
+        params.orderStatus === 'delivered'
+          ? 'paid'
+          : params.orderStatus === 'cancelled'
+          ? 'refunded'
+          : 'pending';
+
+      const createdAtVal =
+        txSnap.exists() && txSnap.data()?.createdAt ? txSnap.data().createdAt : serverTimestamp();
+
+      tx.set(
+        txRef,
+        {
+          id: `tx_${safeId}`,
+          orderId: safeId,
+          customerName: sanitizeSingleLine(liveOrder.customerName, 120),
+          amountLkr: Math.max(0, Math.round(liveOrder.total)),
+          paymentMethod: liveOrder.paymentMethod,
+          paymentStatus: txPaid,
+          transactionDate: (params.order.createdAt || new Date().toISOString()).slice(0, 10),
+          recordedByEmail: actor.email,
+          createdAt: createdAtVal,
+        },
+        { merge: true }
       );
-      const custSnap = await getDoc(doc(db, 'customers', custId));
-      if (!custSnap.exists()) {
-        await setDoc(doc(db, 'customers', custId), {
+
+      if (custRef && custSnap && !custSnap.exists()) {
+        tx.set(custRef, {
           id: custId,
-          name: sanitizeSingleLine(params.order.customerName, 120),
-          email: sanitizeSingleLine(params.order.customerEmail, 160),
-          phone: sanitizePhone(params.order.customerPhone),
-          district: sanitizeSingleLine(params.order.district, 60),
-          city: sanitizeSingleLine(params.order.city, 80),
-          addressLine: sanitizeSingleLine(params.order.addressLine, 300),
+          name: sanitizeSingleLine(liveOrder.customerName, 120),
+          email: sanitizeSingleLine(liveOrder.customerEmail || '', 160),
+          phone: sanitizePhone(liveOrder.customerPhone || ''),
+          district: sanitizeSingleLine(liveOrder.district || 'Colombo', 60),
+          city: sanitizeSingleLine(liveOrder.city || 'Colombo', 80),
+          addressLine: sanitizeSingleLine(liveOrder.addressLine || '', 300),
           totalOrders: 1,
-          totalSpentLkr: Math.max(0, Math.round(params.order.total)),
-          loyaltyTier: params.order.total >= 75000 ? 'vip' : 'standard',
+          totalSpentLkr: Math.max(0, Math.round(liveOrder.total)),
+          loyaltyTier: liveOrder.total >= 75000 ? 'vip' : 'standard',
           lastOrderAt: new Date().toISOString(),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        }).catch(() => {});
+        });
       }
+
+      for (const writeStock of pendingStockWrites) {
+        writeStock();
+      }
+    });
+
+    // Best-effort coupon usage counter increment on first confirmation (guarded against Director without coupons.edit)
+    if (couponCodeToIncrement) {
+      await updateDoc(doc(db, 'coupons', toSafeId(couponCodeToIncrement, 'cp')), {
+        usedCount: increment(1),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+    }
+
+    for (const alert of triggeredAlerts) {
+      await createSystemNotification({
+        title: alert.status === 'out_of_stock' ? 'Out of Stock Alert' : 'Low Stock Alert',
+        message: `${alert.name} (${alert.sku}) is now ${alert.status.replace('_', ' ')} (${alert.finalStock} units remaining).`,
+        category: 'stock',
+        severity: alert.status === 'out_of_stock' ? 'critical' : 'warning',
+        targetRole: 'all',
+      });
     }
 
     await writeAuditLog({
@@ -822,8 +1356,8 @@ export async function updateOrderStatusAndNotes(params: {
       action: 'update',
       entityType: 'orders',
       entityId: safeId,
-      summary: `Updated order ${safeId} status from "${params.order.orderStatus}" to "${params.orderStatus}" (payment: ${params.paymentStatus}).`,
-      previousValues: `status=${params.order.orderStatus}, payment=${params.order.paymentStatus}`,
+      summary: `Updated order ${safeId} status from "${previousStatusLog}" to "${params.orderStatus}" (payment: ${params.paymentStatus}).`,
+      previousValues: `status=${previousStatusLog}, payment=${params.order.paymentStatus}`,
       updatedValues: `status=${params.orderStatus}, payment=${params.paymentStatus}`,
     });
   } catch (err) {
@@ -922,6 +1456,7 @@ export async function savePurchaseOrder(
       supplierName: sanitizeSingleLine(po.supplierName, 140),
       status: po.status,
       expectedArrivalDate: sanitizeSingleLine(po.expectedArrivalDate || '', 40),
+      actualArrivalDate: sanitizeSingleLine(po.actualArrivalDate || '', 40),
       freightMethod: po.freightMethod,
       subtotalLkr,
       shippingCostLkr,
@@ -940,7 +1475,7 @@ export async function savePurchaseOrder(
       action: snap.exists() ? 'update' : 'create',
       entityType: 'purchaseOrders',
       entityId: safeId,
-      summary: `${snap.exists() ? 'Updated' : 'Created'} Purchase Order ${po.poNumber} (Rs. ${(subtotalLkr + shippingCostLkr).toLocaleString()}).`,
+      summary: `${snap.exists() ? 'Updated' : 'Created'} Purchase Order ${po.poNumber} (${items.length} line(s), status: ${po.status}).`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `purchaseOrders/${safeId}`);
@@ -949,14 +1484,16 @@ export async function savePurchaseOrder(
 
 export async function receivePurchaseOrder(
   po: PurchaseOrder,
-  actor: ManagementActor
+  actor: ManagementActor,
+  actualArrivalDate?: string
 ): Promise<void> {
   if (po.status === 'received' || po.status === 'cancelled') {
     return;
   }
 
   const poRef = doc(db, 'purchaseOrders', po.id);
-  let itemsToStock: PurchaseOrder['items'] = [];
+  const resolvedArrival =
+    sanitizeSingleLine(actualArrivalDate || '', 40) || new Date().toISOString().slice(0, 10);
 
   try {
     await runTransaction(db, async (tx) => {
@@ -969,10 +1506,44 @@ export async function receivePurchaseOrder(
         throw new Error(`Purchase Order ${livePo.poNumber} has already been ${livePo.status}.`);
       }
 
-      itemsToStock = (livePo.items || []).map((item) => ({
-        ...item,
-        remaining: Math.max(0, item.quantityOrdered - (item.quantityReceived || 0)),
-      })).filter((it) => it.remaining > 0);
+      // Aggregate remaining inbound units by unique productId
+      const aggregatedInbound = new Map<
+        string,
+        { productName: string; sku: string; remaining: number; unitCostLkr: number }
+      >();
+      for (const item of livePo.items || []) {
+        const remaining = Math.max(0, item.quantityOrdered - (item.quantityReceived || 0));
+        if (remaining <= 0 || !item.productId) continue;
+        const pid = toSafeId(item.productId, 'prod');
+        const prev = aggregatedInbound.get(pid);
+        if (prev) {
+          prev.remaining += remaining;
+          if (item.unitCostLkr > 0) prev.unitCostLkr = item.unitCostLkr;
+        } else {
+          aggregatedInbound.set(pid, {
+            productName: item.productName,
+            sku: item.sku,
+            remaining,
+            unitCostLkr: Math.max(0, Math.round(item.unitCostLkr || 0)),
+          });
+        }
+      }
+
+      const itemSnaps: Array<{
+        pid: string;
+        meta: { productName: string; sku: string; remaining: number; unitCostLkr: number };
+        invRef: ReturnType<typeof doc>;
+        prodRef: ReturnType<typeof doc>;
+        invSnap: Awaited<ReturnType<typeof tx.get>>;
+        prodSnap: Awaited<ReturnType<typeof tx.get>>;
+      }> = [];
+
+      for (const [pid, meta] of aggregatedInbound.entries()) {
+        const invRef = doc(db, 'inventory', pid);
+        const prodRef = doc(db, 'products', pid);
+        const [invSnap, prodSnap] = await Promise.all([tx.get(invRef), tx.get(prodRef)]);
+        itemSnaps.push({ pid, meta, invRef, prodRef, invSnap, prodSnap });
+      }
 
       const nextItems = (livePo.items || []).map((item) => ({
         ...item,
@@ -982,32 +1553,85 @@ export async function receivePurchaseOrder(
       tx.update(poRef, {
         items: nextItems,
         status: 'received',
+        actualArrivalDate: resolvedArrival,
         updatedAt: serverTimestamp(),
       });
-    });
 
-    for (const item of itemsToStock) {
-      const remaining = Math.max(0, item.quantityOrdered - (item.quantityReceived || 0));
-      if (remaining > 0) {
-        await adjustInventoryStock(
-          {
-            product: {
-              id: item.productId,
-              name: item.productName,
-              sku: item.sku,
-              priceLkr: Math.round(item.unitCostLkr * 1.4),
-              stockQuantity: 0,
-            } as Product,
-            movementType: 'stock_in',
-            quantityDelta: remaining,
-            reason: `Received Purchase Order ${po.poNumber}`,
-            unitCostLkr: item.unitCostLkr,
-            referenceId: po.id,
-          },
-          actor
-        );
+      for (const entry of itemSnaps) {
+        const invData = entry.invSnap.exists() ? (entry.invSnap.data() as InventoryItem) : null;
+        const prodData = entry.prodSnap.exists() ? (entry.prodSnap.data() as Product) : null;
+        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? 0;
+        const nextStock = Math.max(0, prevStock + entry.meta.remaining);
+        const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
+        const { invStatus, prodStatus } = computeStockStatus(nextStock, reorderLevel);
+        const resolvedName = invData?.productName || prodData?.name || entry.meta.productName;
+        const resolvedSku = invData?.sku || prodData?.sku || entry.meta.sku || entry.pid.toUpperCase();
+        const movId = `mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+        if (entry.invSnap.exists() || actor.role === 'owner') {
+          tx.set(
+            entry.invRef,
+            stripUndefined({
+              id: entry.pid,
+              productId: entry.pid,
+              sku: sanitizeSingleLine(resolvedSku, 64),
+              productName: sanitizeSingleLine(resolvedName, 200),
+              brand: sanitizeSingleLine(invData?.brand || prodData?.brand || '', 120),
+              category: sanitizeSingleLine(
+                invData?.category || prodData?.mainCategoryLabel || prodData?.mainCategory || '',
+                120
+              ),
+              currentStock: nextStock,
+              reservedStock: invData?.reservedStock ?? 0,
+              reorderLevel,
+              unitCostLkr:
+                actor.role === 'owner'
+                  ? Math.max(0, Math.round(entry.meta.unitCostLkr > 0 ? entry.meta.unitCostLkr : invData?.unitCostLkr ?? 0))
+                  : Math.max(0, Math.round(invData?.unitCostLkr ?? 0)),
+              sellingPriceLkr: Math.max(
+                0,
+                Math.round(prodData?.priceLkr ?? invData?.sellingPriceLkr ?? 0)
+              ),
+              warehouseLocation:
+                sanitizeSingleLine(invData?.warehouseLocation || 'Matara Main Warehouse', 120) ||
+                'Matara Main Warehouse',
+              batchCode: sanitizeSingleLine(invData?.batchCode ?? prodData?.lotCode ?? '', 80),
+              expiryDate: sanitizeSingleLine(invData?.expiryDate ?? '', 40),
+              supplierId: livePo.supplierId || invData?.supplierId || '',
+              supplierName: livePo.supplierName || invData?.supplierName || '',
+              status: invStatus,
+              createdAt: entry.invSnap.exists() && invData?.createdAt ? invData.createdAt : serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }),
+            { merge: false }
+          );
+        }
+
+        if (entry.prodSnap.exists()) {
+          tx.update(entry.prodRef, {
+            stockQuantity: nextStock,
+            availabilityStatus: prodStatus,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        tx.set(doc(db, 'stockMovements', movId), {
+          id: movId,
+          productId: entry.pid,
+          productName: sanitizeSingleLine(resolvedName, 200),
+          sku: sanitizeSingleLine(resolvedSku, 64),
+          movementType: 'stock_in',
+          quantityDelta: entry.meta.remaining,
+          previousStock: prevStock,
+          newStock: nextStock,
+          reason: `Received Purchase Order ${livePo.poNumber}`,
+          referenceId: livePo.id,
+          actorUid: actor.uid,
+          actorEmail: actor.email,
+          createdAt: serverTimestamp(),
+        });
       }
-    }
+    });
 
     await writeAuditLog({
       actor,
@@ -1073,55 +1697,164 @@ export async function saveReturnRecord(
 ): Promise<void> {
   const safeId = toSafeId(ret.id, 'ret');
   const refDoc = doc(db, 'returns', safeId);
+  let existed = false;
+
   try {
-    const snap = await getDoc(refDoc);
-    const prevStatus = snap.exists() ? (snap.data().status as ReturnRecord['status']) : null;
-    await setDoc(refDoc, stripUndefined({
-      id: safeId,
-      orderId: sanitizeSingleLine(ret.orderId, 80),
-      customerName: sanitizeSingleLine(ret.customerName, 120),
-      customerPhone: sanitizePhone(ret.customerPhone),
-      productId: sanitizeSingleLine(ret.productId, 128),
-      productName: sanitizeSingleLine(ret.productName, 200),
-      quantity: Math.max(1, Math.min(500, Math.round(ret.quantity || 1))),
-      refundAmountLkr: Math.max(0, Math.round(ret.refundAmountLkr || 0)),
-      reason: sanitizeSingleLine(ret.reason, 300),
-      restockInventory: Boolean(ret.restockInventory),
-      status: ret.status,
-      resolutionNotes: sanitizePlainText(ret.resolutionNotes || '', 400),
-      handledByEmail: actor.email,
-      createdAt: snap.exists() ? snap.data().createdAt || serverTimestamp() : serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    }));
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(refDoc);
+      existed = snap.exists();
+      const prevStatus = snap.exists() ? (snap.data().status as ReturnRecord['status']) : null;
+      const becomingApproved =
+        (ret.status === 'approved' || ret.status === 'refunded') &&
+        prevStatus !== 'approved' &&
+        prevStatus !== 'refunded';
 
-    const becomingApproved =
-      (ret.status === 'approved' || ret.status === 'refunded') &&
-      prevStatus !== 'approved' &&
-      prevStatus !== 'refunded';
+      const pid = ret.productId ? toSafeId(ret.productId, 'prod') : '';
+      const shouldRestock = Boolean(becomingApproved && ret.restockInventory && pid);
+      const invRef = pid ? doc(db, 'inventory', pid) : null;
+      const prodRef = pid ? doc(db, 'products', pid) : null;
 
-    if (becomingApproved && ret.restockInventory && ret.productId) {
-      await adjustInventoryStock(
-        {
-          product: { id: ret.productId, name: ret.productName } as Product,
+      const [invSnap, prodSnap] =
+        shouldRestock && invRef && prodRef
+          ? await Promise.all([tx.get(invRef), tx.get(prodRef)])
+          : [null, null];
+
+      tx.set(
+        refDoc,
+        stripUndefined({
+          id: safeId,
+          orderId: sanitizeSingleLine(ret.orderId, 80),
+          customerName: sanitizeSingleLine(ret.customerName, 120),
+          customerPhone: sanitizePhone(ret.customerPhone),
+          productId: sanitizeSingleLine(ret.productId, 128),
+          productName: sanitizeSingleLine(ret.productName, 200),
+          quantity: Math.max(1, Math.min(500, Math.round(ret.quantity || 1))),
+          refundAmountLkr: Math.max(0, Math.round(ret.refundAmountLkr || 0)),
+          reason: sanitizeSingleLine(ret.reason, 300),
+          restockInventory: Boolean(ret.restockInventory),
+          status: ret.status,
+          operationalRecommendation: ret.operationalRecommendation,
+          operationalNotes: ret.operationalNotes ? sanitizePlainText(ret.operationalNotes, 500) : undefined,
+          resolutionNotes: sanitizePlainText(ret.resolutionNotes || '', 400),
+          handledByEmail: actor.email,
+          createdAt: snap.exists() ? snap.data().createdAt || serverTimestamp() : serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      if (shouldRestock && invRef && prodRef) {
+        const invData = invSnap && invSnap.exists() ? (invSnap.data() as InventoryItem) : null;
+        const prodData = prodSnap && prodSnap.exists() ? (prodSnap.data() as Product) : null;
+        const qtyDelta = Math.max(1, Math.round(ret.quantity || 1));
+        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? 0;
+        const nextStock = Math.max(0, prevStock + qtyDelta);
+        const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
+        const { invStatus, prodStatus } = computeStockStatus(nextStock, reorderLevel);
+        const resolvedName = invData?.productName || prodData?.name || ret.productName || pid;
+        const resolvedSku = invData?.sku || prodData?.sku || pid.toUpperCase();
+        const movId = `mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+        if (invSnap && invSnap.exists()) {
+          tx.update(invRef, {
+            currentStock: nextStock,
+            status: invStatus,
+            updatedAt: serverTimestamp(),
+          });
+        } else if (actor.role === 'owner' && prodData) {
+          tx.set(
+            invRef,
+            stripUndefined({
+              id: pid,
+              productId: pid,
+              sku: sanitizeSingleLine(resolvedSku, 64),
+              productName: sanitizeSingleLine(resolvedName, 200),
+              brand: sanitizeSingleLine(prodData.brand || '', 120),
+              category: sanitizeSingleLine(prodData.mainCategoryLabel || prodData.mainCategory || '', 120),
+              currentStock: nextStock,
+              reservedStock: 0,
+              reorderLevel,
+              unitCostLkr: 0,
+              sellingPriceLkr: Math.max(0, Math.round(prodData.priceLkr || 0)),
+              warehouseLocation: 'Matara Main Warehouse',
+              status: invStatus,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+
+        if (prodSnap && prodSnap.exists()) {
+          tx.update(prodRef, {
+            stockQuantity: nextStock,
+            availabilityStatus: prodStatus,
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        tx.set(doc(db, 'stockMovements', movId), {
+          id: movId,
+          productId: pid,
+          productName: sanitizeSingleLine(resolvedName, 200),
+          sku: sanitizeSingleLine(resolvedSku, 64),
           movementType: 'return_restock',
-          quantityDelta: Math.max(1, Math.round(ret.quantity)),
+          quantityDelta: qtyDelta,
+          previousStock: prevStock,
+          newStock: nextStock,
           reason: `Return ${safeId} restocked from order ${ret.orderId}`,
           referenceId: safeId,
-        },
-        actor
-      ).catch(() => {});
-    }
+          actorUid: actor.uid,
+          actorEmail: actor.email,
+          createdAt: serverTimestamp(),
+        });
+      }
+    });
 
     await writeAuditLog({
       actor,
       module: 'returns',
-      action: snap.exists() ? 'update' : 'create',
+      action: existed ? 'update' : 'create',
       entityType: 'returns',
       entityId: safeId,
       summary: `Return ${safeId} for order ${ret.orderId} set to "${ret.status}".`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `returns/${safeId}`);
+  }
+}
+
+export async function submitReturnOperationalReview(
+  params: {
+    returnRecord: ReturnRecord;
+    recommendation: NonNullable<ReturnRecord['operationalRecommendation']>;
+    operationalNotes: string;
+    resolutionNotes?: string;
+  },
+  actor: ManagementActor
+): Promise<void> {
+  const safeId = toSafeId(params.returnRecord.id, 'ret');
+  const cleanOpNotes = sanitizePlainText(params.operationalNotes, 500);
+  const cleanResNotes = sanitizePlainText(
+    params.resolutionNotes ?? params.returnRecord.resolutionNotes ?? '',
+    400
+  );
+  try {
+    await updateDoc(doc(db, 'returns', safeId), {
+      operationalRecommendation: params.recommendation,
+      operationalNotes: cleanOpNotes,
+      resolutionNotes: cleanResNotes,
+      handledByEmail: actor.email,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog({
+      actor,
+      module: 'returns',
+      action: 'review',
+      entityType: 'returns',
+      entityId: safeId,
+      summary: `Submitted operational review (${params.recommendation.replace(/_/g, ' ')}) on return ${safeId} for order ${params.returnRecord.orderId}.`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `returns/${safeId}`);
   }
 }
 

@@ -72,6 +72,8 @@ export interface WhatsAppOrderPayload {
   district: string;
   postalCode?: string;
   deliveryNotes?: string;
+  couponCode?: string;
+  discount?: number;
   paymentMethod: 'cod' | 'bank_transfer';
   subtotal: number;
   shippingFee: number;
@@ -115,6 +117,11 @@ export function buildWhatsAppOrderMessage(order: WhatsAppOrderPayload): string {
     ...itemLines,
     '',
     `Subtotal: ${formatLkr(order.subtotal)}`,
+    ...(order.discount && order.discount > 0
+      ? [
+          `Promo Discount${order.couponCode ? ` (${order.couponCode})` : ''}: -${formatLkr(order.discount)}`,
+        ]
+      : []),
     `Courier Fee: ${order.shippingFee === 0 ? 'FREE' : formatLkr(order.shippingFee)}`,
     `*Total Payable: ${formatLkr(order.total)}*`,
   ];

@@ -68,15 +68,22 @@ export function SuppliersPurchasesModule({
   const [poStatus, setPoStatus] = useState<PurchaseOrder['status']>('ordered');
   const [poFreight, setPoFreight] = useState<PurchaseOrder['freightMethod']>('air_freight');
   const [poExpectedDate, setPoExpectedDate] = useState('');
+  const [poActualDate, setPoActualDate] = useState('');
   const [poShippingCost, setPoShippingCost] = useState(0);
   const [poItems, setPoItems] = useState<PurchaseOrderItem[]>([]);
   const [savingPo, setSavingPo] = useState(false);
   const [receivingPoId, setReceivingPoId] = useState<string | null>(null);
+  const [confirmPoAction, setConfirmPoAction] = useState<{
+    type: 'receive' | 'cancel';
+    po: PurchaseOrder;
+    actualArrivalDate: string;
+  } | null>(null);
 
   const actor: ManagementActor | null = user && role
     ? { uid: user.uid, email: user.email || 'staff', role }
     : null;
 
+  const isOwner = role === 'owner';
   const canCreateSup = hasPermission('suppliers', 'create');
   const canEditSup = hasPermission('suppliers', 'edit');
   const canDeleteSup = hasPermission('suppliers', 'delete');
@@ -175,12 +182,13 @@ export function SuppliersPurchasesModule({
   const openNewPo = () => {
     const firstSup = suppliers[0];
     const firstProd = products[0];
-    const initialCost = firstProd ? unitCostByProductId.get(firstProd.id) ?? 0 : 0;
+    const initialCost = isOwner && firstProd ? unitCostByProductId.get(firstProd.id) ?? 0 : 0;
     setEditingPo(null);
     setPoSupplierId(firstSup?.id || 'direct-seoul');
     setPoStatus('ordered');
     setPoFreight('air_freight');
     setPoExpectedDate(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    setPoActualDate('');
     setPoShippingCost(0);
     setPoItems(
       firstProd
@@ -206,6 +214,7 @@ export function SuppliersPurchasesModule({
     setPoStatus(po.status);
     setPoFreight(po.freightMethod);
     setPoExpectedDate(po.expectedArrivalDate || '');
+    setPoActualDate(po.actualArrivalDate || '');
     setPoShippingCost(po.shippingCostLkr || 0);
     setPoItems(po.items.map((it) => ({ ...it })));
     setPoModalOpen(true);
@@ -219,6 +228,7 @@ export function SuppliersPurchasesModule({
     try {
       const sup = suppliers.find((s) => s.id === poSupplierId);
       const poNumber = editingPo?.poNumber || createPurchaseOrderNumber();
+      const effectiveShippingCost = isOwner ? poShippingCost : editingPo?.shippingCostLkr || 0;
       const subtotalLkr = poItems.reduce((s, i) => s + i.quantityOrdered * i.unitCostLkr, 0);
       await savePurchaseOrder(
         {
@@ -228,10 +238,11 @@ export function SuppliersPurchasesModule({
           supplierName: sup?.companyName || editingPo?.supplierName || 'Seoul Authorized Trade Partner',
           status: editingPo ? poStatus : 'ordered',
           expectedArrivalDate: poExpectedDate,
+          actualArrivalDate: poActualDate,
           freightMethod: poFreight,
           subtotalLkr,
-          shippingCostLkr: poShippingCost,
-          totalLkr: subtotalLkr + poShippingCost,
+          shippingCostLkr: effectiveShippingCost,
+          totalLkr: subtotalLkr + effectiveShippingCost,
           items: poItems,
         },
         actor
@@ -245,13 +256,14 @@ export function SuppliersPurchasesModule({
     }
   };
 
-  const handleReceivePo = async (po: PurchaseOrder) => {
+  const handleReceivePo = async (po: PurchaseOrder, actualDate?: string) => {
     if (!actor || !canApprovePo || receivingPoId) return;
     setReceivingPoId(po.id);
     setError(null);
     try {
-      await receivePurchaseOrder(po, actor);
+      await receivePurchaseOrder(po, actor, actualDate);
       setNotice(`Received ${po.poNumber} and added inbound quantities to warehouse stock.`);
+      setConfirmPoAction(null);
     } catch (err) {
       setError(toSafeUserMessage(err, 'Unable to receive Purchase Order.'));
     } finally {
@@ -265,6 +277,7 @@ export function SuppliersPurchasesModule({
     try {
       await savePurchaseOrder({ ...po, status: 'cancelled' }, actor);
       setNotice(`Cancelled Purchase Order ${po.poNumber}.`);
+      setConfirmPoAction(null);
     } catch (err) {
       setError(toSafeUserMessage(err, 'Unable to cancel Purchase Order.'));
     }
@@ -399,9 +412,11 @@ export function SuppliersPurchasesModule({
                       <span className="text-[#4a554a]">
                         <strong>{stat.totalPos}</strong> PO(s) ({stat.openPos} open)
                       </span>
-                      <span className="font-extrabold text-[#1b5e20] tabular-nums">
-                        {currency} {stat.totalSpend.toLocaleString()}
-                      </span>
+                      {isOwner && (
+                        <span className="font-extrabold text-[#1b5e20] tabular-nums">
+                          {currency} {stat.totalSpend.toLocaleString()}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -455,75 +470,96 @@ export function SuppliersPurchasesModule({
                   <tr>
                     <th className="py-3 px-4 font-extrabold">PO Number</th>
                     <th className="py-3 px-4 font-extrabold">Supplier</th>
-                    <th className="py-3 px-4 font-extrabold">Freight &amp; ETA</th>
+                    <th className="py-3 px-4 font-extrabold">Freight &amp; Dates</th>
                     <th className="py-3 px-4 font-extrabold">SKUs</th>
-                    <th className="py-3 px-4 font-extrabold">Total Landed</th>
+                    <th className="py-3 px-4 font-extrabold">{isOwner ? 'Total Landed' : 'Total Units'}</th>
                     <th className="py-3 px-4 font-extrabold">Status</th>
                     <th className="py-3 px-4 font-extrabold text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#e6ebe6]">
-                  {visiblePurchaseOrders.map((po) => (
-                    <tr key={po.id} className="hover:bg-[#f5f7f5]/60">
-                      <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{po.poNumber}</td>
-                      <td className="py-3 px-4 font-semibold">{po.supplierName}</td>
-                      <td className="py-3 px-4 text-[11px] text-[#4a554a]">
-                        <div className="uppercase">{po.freightMethod.replace('_', ' ')}</div>
-                        {po.expectedArrivalDate && (
-                          <div className="text-[10px] text-[#717a6d]">ETA: {po.expectedArrivalDate}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">{po.items.length} line(s)</td>
-                      <td className="py-3 px-4 font-extrabold tabular-nums">
-                        {currency} {po.totalLkr.toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            po.status === 'cancelled'
-                              ? 'bg-[#ffdad6]/70 text-[#93000a]'
-                              : po.status === 'received'
-                              ? 'bg-[#1b5e20] text-white'
-                              : 'bg-[#e8f5e9] text-[#1b5e20]'
-                          }`}
-                        >
-                          {po.status.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                        {canEditPo && (po.status === 'draft' || po.status === 'ordered') && (
-                          <button
-                            type="button"
-                            onClick={() => openEditPo(po)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] text-[11px] font-bold"
+                  {visiblePurchaseOrders.map((po) => {
+                    const totalUnits = po.items.reduce((sum, item) => sum + (item.quantityOrdered || 0), 0);
+                    return (
+                      <tr key={po.id} className="hover:bg-[#f5f7f5]/60">
+                        <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{po.poNumber}</td>
+                        <td className="py-3 px-4 font-semibold">{po.supplierName}</td>
+                        <td className="py-3 px-4 text-[11px] text-[#4a554a]">
+                          <div className="uppercase">{po.freightMethod.replace('_', ' ')}</div>
+                          {po.expectedArrivalDate && (
+                            <div className="text-[10px] text-[#717a6d]">ETA: {po.expectedArrivalDate}</div>
+                          )}
+                          {po.actualArrivalDate && (
+                            <div className="text-[10px] font-bold text-[#1b5e20]">
+                              Arrived: {po.actualArrivalDate}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">{po.items.length} line(s)</td>
+                        <td className="py-3 px-4 font-extrabold tabular-nums">
+                          {isOwner ? `${currency} ${po.totalLkr.toLocaleString()}` : `${totalUnits} units`}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              po.status === 'cancelled'
+                                ? 'bg-[#ffdad6]/70 text-[#93000a]'
+                                : po.status === 'received'
+                                ? 'bg-[#1b5e20] text-white'
+                                : 'bg-[#e8f5e9] text-[#1b5e20]'
+                            }`}
                           >
-                            <Pencil className="w-3 h-3" />
-                            <span>Edit</span>
-                          </button>
-                        )}
-                        {canEditPo && (po.status === 'draft' || po.status === 'ordered') && (
-                          <button
-                            type="button"
-                            onClick={() => void handleCancelPo(po)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] text-[#ba1a1a] hover:bg-[#ffdad6]/40 text-[11px] font-bold"
-                          >
-                            Cancel
-                          </button>
-                        )}
-                        {canApprovePo && (po.status === 'ordered' || po.status === 'partially_received') && (
-                          <button
-                            type="button"
-                            disabled={receivingPoId === po.id}
-                            onClick={() => void handleReceivePo(po)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold disabled:opacity-60"
-                          >
-                            <PackageCheck className="w-3.5 h-3.5" />
-                            <span>{receivingPoId === po.id ? 'Receiving...' : 'Receive Stock'}</span>
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                            {po.status.replace('_', ' ')}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                          {canEditPo && (po.status === 'draft' || po.status === 'ordered') && (
+                            <button
+                              type="button"
+                              onClick={() => openEditPo(po)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] text-[11px] font-bold"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          {canEditPo && (po.status === 'draft' || po.status === 'ordered') && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmPoAction({
+                                  type: 'cancel',
+                                  po,
+                                  actualArrivalDate: po.actualArrivalDate || '',
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] text-[#ba1a1a] hover:bg-[#ffdad6]/40 text-[11px] font-bold"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                          {canApprovePo && (po.status === 'ordered' || po.status === 'partially_received') && (
+                            <button
+                              type="button"
+                              disabled={receivingPoId === po.id}
+                              onClick={() =>
+                                setConfirmPoAction({
+                                  type: 'receive',
+                                  po,
+                                  actualArrivalDate:
+                                    po.actualArrivalDate || new Date().toISOString().slice(0, 10),
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold disabled:opacity-60"
+                            >
+                              <PackageCheck className="w-3.5 h-3.5" />
+                              <span>{receivingPoId === po.id ? 'Receiving...' : 'Receive Stock'}</span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -709,26 +745,39 @@ export function SuppliersPurchasesModule({
                 />
               </div>
               <div>
-                <label className="font-bold block mb-1">Freight &amp; Customs Cost (LKR)</label>
+                <label className="font-bold block mb-1">Actual Arrival Date</label>
                 <input
-                  type="number"
-                  min={0}
-                  value={poShippingCost}
-                  onChange={(e) => setPoShippingCost(Number(e.target.value) || 0)}
+                  type="date"
+                  value={poActualDate}
+                  onChange={(e) => setPoActualDate(e.target.value)}
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 />
               </div>
+              {isOwner && (
+                <div>
+                  <label className="font-bold block mb-1">Freight &amp; Customs Cost (LKR)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={poShippingCost}
+                    onChange={(e) => setPoShippingCost(Number(e.target.value) || 0)}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-extrabold uppercase text-[#171c18]">Line Items (Enter Actual Unit Cost)</span>
+                <span className="font-extrabold uppercase text-[#171c18]">
+                  {isOwner ? 'Line Items (Enter Actual Unit Cost)' : 'Inbound Line Items & Quantities'}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
                     const first = products[0];
                     if (!first) return;
-                    const knownCost = unitCostByProductId.get(first.id) ?? 0;
+                    const knownCost = isOwner ? unitCostByProductId.get(first.id) ?? 0 : 0;
                     setPoItems((prev) => [
                       ...prev,
                       {
@@ -755,7 +804,7 @@ export function SuppliersPurchasesModule({
                     onChange={(e) => {
                       const prod = products.find((p) => p.id === e.target.value);
                       if (!prod) return;
-                      const knownCost = unitCostByProductId.get(prod.id) ?? 0;
+                      const knownCost = isOwner ? unitCostByProductId.get(prod.id) ?? 0 : 0;
                       setPoItems((prev) =>
                         prev.map((row, i) =>
                           i === idx
@@ -770,7 +819,7 @@ export function SuppliersPurchasesModule({
                         )
                       );
                     }}
-                    className="col-span-6 h-9 px-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                    className={`${isOwner ? 'col-span-6' : 'col-span-9'} h-9 px-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]`}
                   >
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -794,22 +843,24 @@ export function SuppliersPurchasesModule({
                     placeholder="Qty"
                     className="col-span-2 h-9 px-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                   />
-                  <input
-                    type="number"
-                    min={0}
-                    value={it.unitCostLkr}
-                    onChange={(e) =>
-                      setPoItems((prev) =>
-                        prev.map((row, i) =>
-                          i === idx
-                            ? { ...row, unitCostLkr: Math.max(0, Number(e.target.value) || 0) }
-                            : row
+                  {isOwner && (
+                    <input
+                      type="number"
+                      min={0}
+                      value={it.unitCostLkr}
+                      onChange={(e) =>
+                        setPoItems((prev) =>
+                          prev.map((row, i) =>
+                            i === idx
+                              ? { ...row, unitCostLkr: Math.max(0, Number(e.target.value) || 0) }
+                              : row
+                          )
                         )
-                      )
-                    }
-                    placeholder="Unit Cost"
-                    className="col-span-3 h-9 px-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                  />
+                      }
+                      placeholder="Unit Cost"
+                      className="col-span-3 h-9 px-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => setPoItems((prev) => prev.filter((_, i) => i !== idx))}
@@ -838,6 +889,83 @@ export function SuppliersPurchasesModule({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Confirm PO Receive / Cancel Modal */}
+      {confirmPoAction && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setConfirmPoAction(null)} />
+          <div className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4">
+            <h3 className="text-base font-extrabold text-[#171c18]">
+              {confirmPoAction.type === 'receive'
+                ? `Receive Inbound Stock (${confirmPoAction.po.poNumber})`
+                : `Cancel Purchase Order (${confirmPoAction.po.poNumber})`}
+            </h3>
+            {confirmPoAction.type === 'receive' ? (
+              <div className="space-y-3 text-xs">
+                <p className="text-[#4a554a]">
+                  Confirm inbound receipt from <strong>{confirmPoAction.po.supplierName}</strong>. This marks the PO as received and adds{' '}
+                  <strong>
+                    {confirmPoAction.po.items.reduce(
+                      (s, it) => s + Math.max(0, it.quantityOrdered - (it.quantityReceived || 0)),
+                      0
+                    )}{' '}
+                    units
+                  </strong>{' '}
+                  to Matara warehouse stock.
+                </p>
+                <div>
+                  <label className="font-bold block mb-1">Actual Arrival Date</label>
+                  <input
+                    type="date"
+                    value={confirmPoAction.actualArrivalDate}
+                    onChange={(e) =>
+                      setConfirmPoAction((prev) =>
+                        prev ? { ...prev, actualArrivalDate: e.target.value } : null
+                      )
+                    }
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-[#4a554a]">
+                Are you sure you want to cancel Purchase Order{' '}
+                <strong className="font-mono text-[#171c18]">{confirmPoAction.po.poNumber}</strong>? Cancelled purchase orders cannot be received into stock.
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setConfirmPoAction(null)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold text-[#4a554a]"
+              >
+                Back
+              </button>
+              {confirmPoAction.type === 'receive' ? (
+                <button
+                  type="button"
+                  disabled={receivingPoId === confirmPoAction.po.id}
+                  onClick={() =>
+                    void handleReceivePo(confirmPoAction.po, confirmPoAction.actualArrivalDate)
+                  }
+                  className="px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60"
+                >
+                  {receivingPoId === confirmPoAction.po.id ? 'Receiving...' : 'Confirm & Add Stock'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleCancelPo(confirmPoAction.po)}
+                  className="px-4 py-2 rounded-lg bg-[#ba1a1a] hover:bg-[#93000a] text-white text-xs font-bold uppercase tracking-wider"
+                >
+                  Confirm Cancel PO
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

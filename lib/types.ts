@@ -509,6 +509,7 @@ export interface OrderRecord {
   itemCount: number;
   couponCode?: string;
   source?: 'website' | 'manual' | 'whatsapp';
+  stockDeducted?: boolean;
   internalNotes?: string;
   assignedToUid?: string;
   assignedToName?: string;
@@ -639,6 +640,7 @@ export interface PurchaseOrder {
   supplierName: string;
   status: 'draft' | 'ordered' | 'partially_received' | 'received' | 'cancelled';
   expectedArrivalDate?: string;
+  actualArrivalDate?: string;
   freightMethod: 'air_freight' | 'sea_freight' | 'local';
   subtotalLkr: number;
   shippingCostLkr: number;
@@ -723,8 +725,27 @@ export interface ReturnRecord {
   reason: string;
   restockInventory: boolean;
   status: 'requested' | 'approved' | 'rejected' | 'refunded';
+  operationalRecommendation?: 'approve_return' | 'reject_return' | 'restock_only' | 'needs_inspection';
+  operationalNotes?: string;
   resolutionNotes?: string;
   handledByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ContentChangeRequest {
+  id: string;
+  requestType: 'product_update' | 'new_product' | 'promotion_request' | 'website_content';
+  targetEntityId?: string;
+  title: string;
+  summary: string;
+  proposedChanges: string;
+  status: 'pending_owner_approval' | 'approved' | 'rejected';
+  ownerReviewNote?: string;
+  requestedByUid: string;
+  requestedByEmail: string;
+  requestedByName: string;
+  reviewedByEmail?: string;
   createdAt?: string;
   updatedAt?: string;
 }

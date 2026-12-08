@@ -646,6 +646,7 @@
         "itemCount": { "type": "number" },
         "couponCode": { "type": "string" },
         "source": { "type": "string", "enum": ["website", "manual", "whatsapp"] },
+        "stockDeducted": { "type": "boolean" },
         "internalNotes": { "type": "string" },
         "assignedToUid": { "type": "string" },
         "assignedToName": { "type": "string" },
@@ -735,6 +736,7 @@
         "supplierName": { "type": "string" },
         "status": { "type": "string", "enum": ["draft", "ordered", "partially_received", "received", "cancelled"] },
         "expectedArrivalDate": { "type": "string" },
+        "actualArrivalDate": { "type": "string" },
         "freightMethod": { "type": "string", "enum": ["air_freight", "sea_freight", "local"] },
         "subtotalLkr": { "type": "number" },
         "shippingCostLkr": { "type": "number" },
@@ -843,12 +845,36 @@
         "reason": { "type": "string" },
         "restockInventory": { "type": "boolean" },
         "status": { "type": "string", "enum": ["requested", "approved", "rejected", "refunded"] },
+        "operationalRecommendation": { "type": "string", "enum": ["approve_return", "reject_return", "restock_only", "needs_inspection"] },
+        "operationalNotes": { "type": "string" },
         "resolutionNotes": { "type": "string" },
         "handledByEmail": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "orderId", "customerName", "productId", "productName", "quantity", "refundAmountLkr", "reason", "restockInventory", "status", "createdAt", "updatedAt"]
+    },
+    "ContentRequest": {
+      "title": "ContentRequest",
+      "description": "Director-submitted catalog, promotion, or website content change request awaiting Owner review",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "requestType": { "type": "string", "enum": ["product_update", "new_product", "promotion_request", "website_content"] },
+        "targetEntityId": { "type": "string" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "proposedChanges": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending_owner_approval", "approved", "rejected"] },
+        "ownerReviewNote": { "type": "string" },
+        "requestedByUid": { "type": "string" },
+        "requestedByEmail": { "type": "string" },
+        "requestedByName": { "type": "string" },
+        "reviewedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "requestType", "title", "summary", "proposedChanges", "status", "requestedByUid", "requestedByEmail", "requestedByName", "createdAt", "updatedAt"]
     },
     "CouponRecord": {
       "title": "CouponRecord",
@@ -1068,6 +1094,10 @@
     "/auditLogs/{logId}": {
       "schema": "AuditLogRecord",
       "description": "Cross-workspace immutable audit log"
+    },
+    "/contentRequests/{requestId}": {
+      "schema": "ContentRequest",
+      "description": "Director content and promotion change requests for Owner approval"
     },
     "/businessSettings/{docId}": {
       "schema": "BusinessSettings",

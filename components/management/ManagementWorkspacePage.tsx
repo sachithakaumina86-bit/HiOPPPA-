@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from 'react';
 import { PermissionGuard } from '@/components/admin/AdminGuard';
 import { CatalogOperationsModule } from '@/components/management/CatalogOperationsModule';
+import { ContentCoordinationModule } from '@/components/management/ContentCoordinationModule';
 import { CustomersModule } from '@/components/management/CustomersModule';
+import { DirectorActivityView } from '@/components/management/DirectorActivityView';
 import { FinanceModule } from '@/components/management/FinanceModule';
 import { InventoryModule } from '@/components/management/InventoryModule';
 import { OrdersModule } from '@/components/management/OrdersModule';
@@ -24,10 +26,15 @@ import {
   WorkspaceShell,
 } from '@/components/management/WorkspaceShell';
 import { useAdminAuth } from '@/lib/admin-auth';
-import { subscribeManagementCollection } from '@/lib/management-service';
+import {
+  subscribeContentRequests,
+  subscribeManagementCollection,
+  subscribeOwnAuditLogs,
+} from '@/lib/management-service';
 import {
   ActivityLogEntry,
   AuditLogRecord,
+  ContentChangeRequest,
   CouponRecord,
   CustomerRecord,
   DirectorModuleKey,
@@ -113,15 +120,25 @@ const SECTION_META: Record<
     title: 'Coupons & Promo Codes',
     subtitle: 'Live checkout discount codes validated server-side during order placement.',
   },
+  coordination: {
+    moduleKey: 'dashboard',
+    title: 'Website Content & Promotion Coordination',
+    subtitle: 'Coordinate storefront catalog changes, promo campaigns, and Owner Website CMS approvals.',
+  },
   reports: {
     moduleKey: 'reports',
     title: 'Operational Reports & Analytics',
-    subtitle: 'District demand, payment channel mix, and retail stock valuation.',
+    subtitle: 'Daily/weekly/monthly order trends, low-stock lists, delivery districts, and customer metrics.',
   },
   notifications: {
     moduleKey: 'notifications',
     title: 'System Notifications Center',
     subtitle: 'Real-time order, low-stock, and operational workflow alerts.',
+  },
+  activity: {
+    moduleKey: 'dashboard',
+    title: 'My Operational Activity History',
+    subtitle: 'Immutable audit trail of actions performed under your Director account.',
   },
   finance: {
     moduleKey: 'finance',
@@ -152,7 +169,7 @@ export function ManagementWorkspacePage({
   workspaceType: WorkspaceRole;
   section: WorkspaceSectionSlug;
 }) {
-  const { role, hasPermission } = useAdminAuth();
+  const { user, role, hasPermission } = useAdminAuth();
   const meta = SECTION_META[section] || SECTION_META.overview;
   const backHref = workspaceType === 'owner' ? '/owner' : '/director';
 
@@ -170,6 +187,7 @@ export function ManagementWorkspacePage({
   const [transactions, setTransactions] = useState<SalesTransaction[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([]);
+  const [contentRequests, setContentRequests] = useState<ContentChangeRequest[]>([]);
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -260,6 +278,14 @@ export function ManagementWorkspacePage({
       );
     }
 
+    if (role && user?.uid) {
+      unsubs.push(subscribeContentRequests(role, user.uid, setContentRequests));
+    }
+
+    if (role === 'director' && user?.uid) {
+      unsubs.push(subscribeOwnAuditLogs(user.uid, setAuditLogs));
+    }
+
     if (role === 'owner') {
       unsubs.push(
         subscribeManagementCollection<ExpenseRecord>('expenses', setExpenses, {
@@ -290,7 +316,7 @@ export function ManagementWorkspacePage({
     return () => {
       unsubs.forEach((fn) => fn());
     };
-  }, [hasPermission, role, workspaceType]);
+  }, [hasPermission, role, user?.uid, workspaceType]);
 
   const renderSection = () => {
     switch (section) {
@@ -300,6 +326,7 @@ export function ManagementWorkspacePage({
             workspaceType={workspaceType}
             orders={orders}
             inventory={inventory}
+            movements={movements}
             customers={customers}
             returnsList={returnsList}
             expenses={expenses}
@@ -359,6 +386,8 @@ export function ManagementWorkspacePage({
             orders={orders}
           />
         );
+      case 'coordination':
+        return <ContentCoordinationModule requests={contentRequests} />;
       case 'reports':
         return (
           <ReportsModule
@@ -366,6 +395,7 @@ export function ManagementWorkspacePage({
             inventory={inventory}
             purchaseOrders={purchaseOrders}
             suppliers={suppliers}
+            customers={customers}
             expenses={expenses}
             returnsList={returnsList}
             transactions={transactions}
@@ -382,6 +412,8 @@ export function ManagementWorkspacePage({
             returnsList={returnsList}
           />
         );
+      case 'activity':
+        return <DirectorActivityView ownAuditLogs={auditLogs} movements={movements} />;
       case 'finance':
         return (
           <FinanceModule
@@ -406,6 +438,7 @@ export function ManagementWorkspacePage({
             workspaceType={workspaceType}
             orders={orders}
             inventory={inventory}
+            movements={movements}
             customers={customers}
             returnsList={returnsList}
             expenses={expenses}

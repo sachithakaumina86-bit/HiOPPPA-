@@ -10,9 +10,12 @@ import {
   Bell,
   Boxes,
   Building2,
+  ChevronDown,
   ClipboardCheck,
+  Clock,
   DollarSign,
   ExternalLink,
+  FileCheck2,
   FolderTree,
   Globe,
   Layers,
@@ -57,8 +60,10 @@ export type WorkspaceSectionSlug =
   | 'offers'
   | 'returns'
   | 'coupons'
+  | 'coordination'
   | 'reports'
   | 'notifications'
+  | 'activity'
   | 'finance'
   | 'users'
   | 'settings'
@@ -93,6 +98,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { slug: 'customers', moduleKey: 'customers', label: 'Customers CRM', icon: Users },
       { slug: 'returns', moduleKey: 'returns', label: 'Returns & Refunds', icon: RotateCcw },
       { slug: 'coupons', moduleKey: 'coupons', label: 'Coupons', icon: TicketPercent },
+      { slug: 'coordination', moduleKey: 'dashboard', label: 'Website Coordination', icon: FileCheck2 },
     ],
   },
   {
@@ -100,6 +106,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { slug: 'reports', moduleKey: 'reports', label: 'Reports & Exports', icon: BarChart3 },
       { slug: 'notifications', moduleKey: 'notifications', label: 'Notifications', icon: Bell },
+      { slug: 'activity', moduleKey: 'dashboard', label: 'My Activity History', icon: Clock },
     ],
   },
   {
@@ -133,6 +140,7 @@ export function WorkspaceShell({
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
 
   const basePath = workspaceType === 'owner' ? '/owner' : '/director';
@@ -161,6 +169,9 @@ export function WorkspaceShell({
     return NAV_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter((item) => {
+        if (item.slug === 'activity' && workspaceType === 'owner') {
+          return false;
+        }
         if (workspaceType !== 'owner' && isOwnerOnlyModule(item.moduleKey)) {
           return false;
         }
@@ -419,16 +430,74 @@ export function WorkspaceShell({
                 )}
               </div>
 
-              <div className="hidden md:flex items-center gap-2 pl-2 pr-3 py-1 rounded-full bg-[#f5f7f5] border border-[#e6ebe6]">
-                <span className="w-6 h-6 rounded-full bg-[#1b5e20] text-white text-[10px] font-extrabold flex items-center justify-center uppercase">
-                  {displayName.charAt(0)}
-                </span>
-                <div className="leading-tight max-w-[150px]">
-                  <div className="text-[11px] font-bold text-[#171c18] truncate">
-                    {displayName}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileOpen((p) => !p)}
+                  className="hidden md:flex items-center gap-2 pl-2 pr-3 py-1 rounded-full bg-[#f5f7f5] hover:bg-[#e8f5e9]/70 border border-[#e6ebe6] transition-colors"
+                >
+                  <span className="w-6 h-6 rounded-full bg-[#1b5e20] text-white text-[10px] font-extrabold flex items-center justify-center uppercase">
+                    {displayName.charAt(0)}
+                  </span>
+                  <div className="leading-tight max-w-[140px] text-left">
+                    <div className="text-[11px] font-bold text-[#171c18] truncate">
+                      {displayName}
+                    </div>
+                    <div className="text-[9px] text-[#4a554a] truncate">{user?.email}</div>
                   </div>
-                  <div className="text-[9px] text-[#4a554a] truncate">{user?.email}</div>
-                </div>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#4a554a]" />
+                </button>
+
+                {profileOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-10"
+                      onClick={() => setProfileOpen(false)}
+                    />
+                    <div className="absolute right-0 mt-2 w-60 bg-white rounded-xl border border-[#e6ebe6] shadow-xl z-20 p-3 space-y-2 text-xs">
+                      <div className="pb-2 border-b border-[#e6ebe6]">
+                        <div className="font-extrabold text-[#171c18] truncate">{displayName}</div>
+                        <div className="text-[11px] text-[#4a554a] truncate">{user?.email}</div>
+                        <span className="inline-block mt-1 px-2 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[10px] font-extrabold uppercase">
+                          {workspaceType === 'owner'
+                            ? 'Owner Role'
+                            : `Director${directorProfile?.department ? ` · ${directorProfile.department}` : ''}`}
+                        </span>
+                      </div>
+                      <Link
+                        href={workspaceType === 'owner' ? '/owner/audit-logs' : '/director/activity'}
+                        onClick={() => setProfileOpen(false)}
+                        className="block px-2.5 py-1.5 rounded-lg hover:bg-[#f5f7f5] font-semibold text-[#171c18]"
+                      >
+                        {workspaceType === 'owner' ? 'Complete Audit Logs' : 'My Activity History'}
+                      </Link>
+                      <Link
+                        href={`${basePath}/coordination`}
+                        onClick={() => setProfileOpen(false)}
+                        className="block px-2.5 py-1.5 rounded-lg hover:bg-[#f5f7f5] font-semibold text-[#171c18]"
+                      >
+                        Website Coordination
+                      </Link>
+                      <Link
+                        href="/dashboard-selection"
+                        onClick={() => setProfileOpen(false)}
+                        className="block px-2.5 py-1.5 rounded-lg hover:bg-[#f5f7f5] font-semibold text-[#171c18]"
+                      >
+                        Switch Workspace
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          void handleLogout();
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[#ffdad6]/40 font-bold text-[#ba1a1a]"
+                      >
+                        Sign Out
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>
