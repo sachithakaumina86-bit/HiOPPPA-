@@ -44,7 +44,7 @@ Because this project runs on an AI Studio Google-hosted Starter Tier Firebase pr
 
 - Added strict validators and sanitizers in `/lib/security.ts` (`sanitizePlainText`, `sanitizeSingleLine`, `sanitizePhone`, `isValidEmail`, `isValidPhone`, `isSafeHref`, `toSafeHref`, `isSafeAssetUrl`, `containsMarkupSignature`, `hasAllowedMediaMagicBytes`) across checkout, contact inquiry, newsletter intake, contact number settings, inventory adjustments, suppliers, returns, coupons, and director management.
 - `/app/api/admin/upload` requires an authenticated Owner token, inspects magic bytes rather than trusting MIME extensions alone, blocks SVG/HTML/XML script uploads (`containsMarkupSignature`), and bounds image/video payload sizes.
-- `/app/api/image-proxy` blocks private, loopback (`127.0.0.1`, `localhost`), link-local metadata (`169.254.169.254`), and unapproved hosts to prevent server-side request forgery.
+- `/app/api/image-proxy` enforces protocol (`http`/`https`), port (`80`/`443`), DNS-resolved IP filtering (blocking loopback `127.0.0.1`/`localhost`, RFC1918 private ranges, link-local metadata `169.254.169.254`, and IPv6 ULA/link-local targets), MIME/magic-byte checks, redirect limits (`<= 3`), and payload limits (`<= 8 MB`) to prevent server-side request forgery (public external HTTPS image URLs remain reachable when requested by authorized preview tooling).
 - JSON-LD metadata scripts in `/app/page.tsx` and `/app/product/[slug]/page.tsx` escape `<` characters (`\u003c`), and CSV exports apply spreadsheet formula neutralization (`exportToSafeCsv`).
 
 ## 4. Data Integrity, Anti-Tampering & Firestore Security Rules (`/firestore.rules`)
@@ -89,4 +89,26 @@ All checks below were executed after finalizing Phase 4 code edits, deploying up
 5. **Live Deployed Firestore Rule Enforcement**:
    - Unauthenticated `GET` queries on `/offers`, `/orders`, `/directorProfiles`, `/expenses`, `/payments`, `/auditLogs`, `/businessSettings`, and `/adminUsers` all returned `HTTP 403`.
    - Public `:runQuery` for published `offers` and public `GET /websiteSettings/main` both returned `HTTP 200`.
+
+## Final Pre-Launch Verification Summary
+
+An independent static, runtime, security, and live-rule audit across the four HI OPPA workspaces (Public Storefront, `/admin` Website CMS, `/owner` Owner Workspace, `/director` Director Workspace) confirmed the following state prior to launch:
+
+### Verified Passing Checks
+- **Code Quality & Rules Linting**: `bun run lint`, `npx tsc --noEmit`, and `bunx eslint firestore.rules` all exited `0` (`0` errors; `5` non-blocking lint warnings for `@next/next/no-img-element` on the three login pages, `@next/next/no-page-custom-font` in `app/layout.tsx`, and `@firebase/security-rules/no-open-reads` on `storage.rules`).
+- **Route & Header Coverage (`http://127.0.0.1:3000`)**: Verified `HTTP 200` responses across public storefront routes, `/dashboard-selection`, `/admin*`, `/owner*`, `/director*`, legacy alias redirects (`/owner-dashboard`, `/director-dashboard`), and key visual assets (`/assets/aistudio/hi-oppa-logo_a658686b.png`, `/assets/aistudio/HETL-logo_464041b0.png`, `/assets/hero-korean-campaign.mp4`). Confirmed `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy` headers are served.
+- **No Exposed UI Owner UID or Private Env Leaks**: Verified no workspace page, login screen, or server-rendered HTML document displays or leaks the Owner Firebase UID or `.env` secrets (only `.env.example` exists on disk).
+- **Live Server API Enforcement**:
+  - `POST /api/admin/verify` and `POST /api/admin/upload` reject missing or forged tokens with `HTTP 401`/`403`.
+  - `POST /api/orders/validate` computes authoritative prices, shipping, and coupon rejections on the server (forged `unitPrice: 1` for `hotdak-original-spicy-chicken` returned `HTTP 200` with canonical `unitPrice: 510`, `subtotal: 1020`, `shippingFee: 450`, `total: 1470`; nonexistent/unpublished items rejected with `HTTP 400`).
+  - `POST /api/contact` strips angle-bracket HTML payloads; `GET /api/image-proxy` blocks private/metadata IPs (`HTTP 403`); `GET /api/media/..%2Fsecret` rejects path traversal (`HTTP 400`).
+- **Live Firestore Security Rules (`ai-studio-8f2cd0a3-df2d-4abc-bd43-d50d0c9282cf`)**: Unauthenticated `list` requests across 23 sensitive collections (including `adminUsers`, `directorProfiles`, `workspaceAccess`, `orders`, `inventory`, `stockMovements`, `suppliers`, `purchaseOrders`, `returns`, `customers`, `auditLogs`, `activityLogs`, `contentRequests`, `businessSettings`, `expenses`, `payments`, `salesTransactions`, `notifications`, `contact_messages`, `newsletter_subscribers`, and `coupons`) and unauthenticated tampered writes (`directorProfiles`, `websiteSettings/main`, `orders`) all returned `HTTP 403`.
+
+### Remaining Findings & Boundaries
+1. **Owner UID Present in Client Bundle Constant**: While absent from all rendered UI/DOM/HTML, `OWNER_FIREBASE_UID` is exported from `lib/cms-defaults.ts` and imported in `lib/admin-auth.tsx`, causing webpack to bundle the constant into client JS chunks.
+2. **Static Contact Fallback & Legal Name Consistency**: Live Firestore `contactSettings/main` holds three distinct contact numbers (`077 084 7071`, `+82 10-4075-2996`, `+94 77 084 7071`), whereas the static `COMPANY_INFO` code fallback in `lib/catalog.ts` still defaults both `companyHotline` and `koreanOwnerPhone` to `+94 77 084 7071`. Company entity wording uses `HANGUK ECO TRADE LANKA (PVT) LIMITED` / `(PVT) LTD` rather than `PRIVATE LIMITED`.
+3. **API Rate Limiting & Content-Security-Policy**: Public endpoints (`/api/orders/validate`, `/api/contact`, `/api/newsletter`, `/api/image-proxy`, `/api/admin/verify`) do not implement request throttling, and `CSP`/`X-Frame-Options` headers are absent (`X-Frame-Options` is omitted intentionally for iFrame preview compatibility).
+4. **Director Deactivation Session Handling**: Deactivating a Director immediately blocks API token verification and Firestore access via `firestore.rules`, though open browser tabs without refresh rely on Firestore permission rejection rather than a real-time `onSnapshot` session sign-out listener, and legacy `workspaceAccess/director` is not cleaned up automatically.
+5. **External & Manual Verification Scope**: Authenticated end-to-end browser UI clicks/workflows (Owner CRUD, Director login/deactivation/content requests, responsive viewport checks), Firebase Storage rules deployment (`storage.rules`), production Google OAuth / Authorized Domains checks, and Blaze Billing / IAM configuration could not be executed automatically in this verification environment and remain manual pre-launch steps.
+
 
