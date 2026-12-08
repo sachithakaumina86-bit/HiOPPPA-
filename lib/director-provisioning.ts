@@ -13,6 +13,8 @@ import {
 import {
   collection,
   doc,
+  getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -20,8 +22,10 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { OWNER_EMAIL } from './cms-defaults';
 import { logAdminActivity, normalizeDoc, stripUndefined } from './cms-service';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { sanitizeDirectorPermissions } from './rbac';
@@ -30,10 +34,74 @@ import { DirectorPermissions, DirectorProfile } from './types';
 
 const PROVISIONER_APP_NAME = 'hioppa-director-provisioner';
 
+export type DirectorProvisionErrorCode =
+  | 'VALIDATION_ERROR'
+  | 'OWNER_EMAIL_CONFLICT'
+  | 'PROFILE_ALREADY_EXISTS'
+  | 'AUTH_EMAIL_ALREADY_EXISTS'
+  | 'AUTH_FAILED'
+  | 'PROFILE_WRITE_FAILED';
+
+export class DirectorProvisioningError extends Error {
+  code: DirectorProvisionErrorCode;
+  email?: string;
+  existingProfile?: DirectorProfile;
+
+  constructor(
+    code: DirectorProvisionErrorCode,
+    message: string,
+    opts?: { email?: string; existingProfile?: DirectorProfile }
+  ) {
+    super(message);
+    this.name = 'DirectorProvisioningError';
+    this.code = code;
+    this.email = opts?.email;
+    this.existingProfile = opts?.existingProfile;
+  }
+}
+
+export function validateDirectorPasswordStrength(
+  password: string,
+  confirmPassword?: string
+): string | null {
+  if (!password || password.length < 8) {
+    return 'Password must be at least 8 characters long.';
+  }
+  if (password.length > 128) {
+    return 'Password must not exceed 128 characters.';
+  }
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+    return 'Password must include both letters and numbers.';
+  }
+  if (confirmPassword !== undefined && password !== confirmPassword) {
+    return 'Password and Confirm Password do not match.';
+  }
+  return null;
+}
+
 function getSecondaryAuth() {
   const existing = getApps().find((a) => a.name === PROVISIONER_APP_NAME);
   const secondaryApp = existing || initializeApp(firebaseConfig, PROVISIONER_APP_NAME);
   return getAuth(secondaryApp);
+}
+
+async function findDirectorProfileByEmail(email: string): Promise<DirectorProfile | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+  const q = query(
+    collection(db, 'directorProfiles'),
+    where('email', '==', normalized),
+    limit(1)
+  );
+  const snap = await getDocs(q);
+  if (snap.empty) return null;
+  const first = snap.docs[0];
+  const item = normalizeDoc<DirectorProfile>(first.data(), first.id);
+  return {
+    ...item,
+    uid: item.uid || first.id,
+    permissions: sanitizeDirectorPermissions(item.permissions),
+  };
 }
 
 export function subscribeDirectorProfiles(
@@ -92,6 +160,7 @@ async function writeManagementAuditLog(params: {
 export interface ProvisionDirectorInput {
   email: string;
   password: string;
+  confirmPassword?: string;
   displayName: string;
   phone?: string;
   department?: string;
@@ -106,21 +175,47 @@ export async function provisionDirectorAccount(
   input: ProvisionDirectorInput
 ): Promise<DirectorProfile> {
   const cleanEmail = sanitizeSingleLine(input.email, 160).toLowerCase();
-  const cleanName = sanitizeSingleLine(input.displayName, 120) || 'HI OPPA Director';
+  const cleanName = sanitizeSingleLine(input.displayName, 120);
   const cleanPhone = sanitizePhone(input.phone || '');
   const cleanDept = sanitizeSingleLine(input.department || 'Operations', 80) || 'Operations';
   const cleanNotes = sanitizePlainText(input.notes || '', 400);
 
+  if (!cleanName || cleanName.length < 2) {
+    throw new DirectorProvisioningError(
+      'VALIDATION_ERROR',
+      'Please enter the Director full name (at least 2 characters).'
+    );
+  }
   if (!isValidEmail(cleanEmail)) {
-    throw new Error('Please enter a valid Director email address.');
+    throw new DirectorProvisioningError(
+      'VALIDATION_ERROR',
+      'Please enter a valid Director email address.'
+    );
   }
-  if (!input.password || input.password.length < 8) {
-    throw new Error('Director password must be at least 8 characters long.');
-  }
-  if (!/[A-Za-z]/.test(input.password) || !/\d/.test(input.password)) {
-    throw new Error('Director password must include both letters and numbers.');
+  if (cleanEmail === OWNER_EMAIL.toLowerCase() || cleanEmail === input.actor.email.toLowerCase()) {
+    throw new DirectorProvisioningError(
+      'OWNER_EMAIL_CONFLICT',
+      'The primary Owner email cannot be provisioned as a Director account.',
+      { email: cleanEmail }
+    );
   }
 
+  const passwordIssue = validateDirectorPasswordStrength(input.password, input.confirmPassword);
+  if (passwordIssue) {
+    throw new DirectorProvisioningError('VALIDATION_ERROR', passwordIssue);
+  }
+
+  // Prevent duplicate Director profile creation before calling Auth
+  const existingProfile = await findDirectorProfileByEmail(cleanEmail).catch(() => null);
+  if (existingProfile) {
+    throw new DirectorProvisioningError(
+      'PROFILE_ALREADY_EXISTS',
+      `A Director account profile already exists for ${cleanEmail}. No duplicate profile was created and existing credentials were not altered.`,
+      { email: cleanEmail, existingProfile }
+    );
+  }
+
+  // Secondary isolated Auth instance preserves the active Owner session on primary auth
   const secondaryAuth = getSecondaryAuth();
   await setPersistence(secondaryAuth, inMemoryPersistence);
 
@@ -130,7 +225,19 @@ export async function provisionDirectorAccount(
     createdUid = cred.user.uid;
     await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
   } catch (err) {
-    throw new Error(
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code.includes('auth/email-already-in-use')) {
+      throw new DirectorProvisioningError(
+        'AUTH_EMAIL_ALREADY_EXISTS',
+        `A Firebase Authentication account already exists for ${cleanEmail}. No duplicate account was created and the existing password was not overwritten. Send a password reset email or link the verified existing UID instead.`,
+        { email: cleanEmail }
+      );
+    }
+    throw new DirectorProvisioningError(
+      'AUTH_FAILED',
       toSafeUserMessage(err, 'Could not create Director credentials in Firebase Authentication.')
     );
   } finally {
@@ -159,7 +266,7 @@ export async function provisionDirectorAccount(
 
     await setDoc(doc(db, 'directorProfiles', createdUid), payload, { merge: false });
 
-    // Keep legacy workspaceAccess/director synchronized if active so existing references remain valid
+    // Keep legacy workspaceAccess/director synchronized only when active
     if (active) {
       await setDoc(
         doc(db, 'workspaceAccess', 'director'),
@@ -185,7 +292,7 @@ export async function provisionDirectorAccount(
       action: 'create',
       entityType: 'directorProfiles',
       entityId: createdUid,
-      summary: `Created Director account for ${cleanEmail} (${cleanName}).`,
+      summary: `Created Director account for ${cleanEmail} (${cleanName}, status: ${active ? 'active' : 'inactive'}).`,
     });
 
     return {
@@ -202,7 +309,15 @@ export async function provisionDirectorAccount(
       createdByEmail: input.actor.email,
     };
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `directorProfiles/${createdUid}`);
+    try {
+      handleFirestoreError(err, OperationType.CREATE, `directorProfiles/${createdUid}`);
+    } catch (safeErr) {
+      throw new DirectorProvisioningError(
+        'PROFILE_WRITE_FAILED',
+        `${safeErr instanceof Error ? safeErr.message : 'Unable to save Director profile.'} Firebase credentials were initialized for ${cleanEmail}; verify permissions or link the UID in User Management.`,
+        { email: cleanEmail }
+      );
+    }
   }
 }
 
@@ -223,11 +338,29 @@ export async function linkExistingDirectorProfile(params: {
   if (!/^[a-zA-Z0-9_-]{6,128}$/.test(cleanUid)) {
     throw new Error('Please enter a valid Firebase Authentication UID.');
   }
+  if (cleanUid === params.actor.uid) {
+    throw new Error('The primary Owner UID cannot be assigned as a Director.');
+  }
   if (!isValidEmail(cleanEmail)) {
     throw new Error('Please enter a valid email address.');
   }
+  if (cleanEmail === OWNER_EMAIL.toLowerCase() || cleanEmail === params.actor.email.toLowerCase()) {
+    throw new Error('The primary Owner email cannot be linked as a Director.');
+  }
+
+  const [existingByUid, existingByEmail] = await Promise.all([
+    getDoc(doc(db, 'directorProfiles', cleanUid)).catch(() => null),
+    findDirectorProfileByEmail(cleanEmail).catch(() => null),
+  ]);
+  if (existingByUid?.exists()) {
+    throw new Error('A Director profile already exists for that Firebase User UID.');
+  }
+  if (existingByEmail) {
+    throw new Error(`A Director profile already exists for ${cleanEmail}.`);
+  }
 
   const sanitizedPerms = sanitizeDirectorPermissions(params.permissions);
+  const active = params.active !== false;
   const path = `directorProfiles/${cleanUid}`;
   try {
     await setDoc(
@@ -237,7 +370,7 @@ export async function linkExistingDirectorProfile(params: {
         email: cleanEmail,
         displayName: cleanName,
         role: 'director',
-        active: params.active !== false,
+        active,
         phone: sanitizePhone(params.phone || ''),
         department: sanitizeSingleLine(params.department || 'Operations', 80),
         notes: sanitizePlainText(params.notes || '', 400),
@@ -250,13 +383,28 @@ export async function linkExistingDirectorProfile(params: {
       { merge: false }
     );
 
+    if (active) {
+      await setDoc(
+        doc(db, 'workspaceAccess', 'director'),
+        {
+          id: 'director',
+          role: 'director',
+          email: cleanEmail,
+          displayName: cleanName,
+          active: true,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: false }
+      ).catch(() => {});
+    }
+
     await writeManagementAuditLog({
       actorUid: params.actor.uid,
       actorEmail: params.actor.email,
       action: 'create',
       entityType: 'directorProfiles',
       entityId: cleanUid,
-      summary: `Linked existing Firebase user ${cleanEmail} as Director.`,
+      summary: `Linked existing Firebase user ${cleanEmail} as Director (status: ${active ? 'active' : 'inactive'}).`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -303,6 +451,30 @@ export async function updateDirectorProfile(params: {
       permissions: sanitizedPerms,
       updatedAt: serverTimestamp(),
     });
+
+    // Keep legacy workspaceAccess/director active status synchronized if email matches
+    try {
+      const legacySnap = await getDoc(doc(db, 'workspaceAccess', 'director'));
+      if (legacySnap.exists()) {
+        const legacyEmail = String(legacySnap.data()?.email || '').trim().toLowerCase();
+        if (legacyEmail === existing.email.trim().toLowerCase()) {
+          await setDoc(
+            doc(db, 'workspaceAccess', 'director'),
+            {
+              id: 'director',
+              role: 'director',
+              email: existing.email.trim().toLowerCase(),
+              displayName: nextName,
+              active: nextActive,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: false }
+          ).catch(() => {});
+        }
+      }
+    } catch {
+      // non-fatal legacy sync
+    }
 
     await writeManagementAuditLog({
       actorUid: actor.uid,

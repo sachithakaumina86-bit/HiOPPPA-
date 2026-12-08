@@ -20,18 +20,20 @@ import {
 } from 'lucide-react';
 import { useAdminAuth } from '@/lib/admin-auth';
 import {
+  DirectorProvisioningError,
   linkExistingDirectorProfile,
   provisionDirectorAccount,
   subscribeDirectorProfiles,
   triggerDirectorPasswordReset,
   updateDirectorProfile,
+  validateDirectorPasswordStrength,
 } from '@/lib/director-provisioning';
 import {
   createDefaultDirectorPermissions,
   MODULE_DEFINITIONS,
   sanitizeDirectorPermissions,
 } from '@/lib/rbac';
-import { toSafeUserMessage } from '@/lib/security';
+import { isValidEmail, toSafeUserMessage } from '@/lib/security';
 import {
   DirectorModuleKey,
   DirectorPermissions,
@@ -194,7 +196,9 @@ export function UsersManagementModule() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [newName, setNewName] = useState('');
   const [newDept, setNewDept] = useState('Operations & Logistics');
   const [newPhone, setNewPhone] = useState('');
@@ -204,6 +208,13 @@ export function UsersManagementModule() {
     createDefaultDirectorPermissions()
   );
   const [creating, setCreating] = useState(false);
+  const [createModalError, setCreateModalError] = useState<string | null>(null);
+  const [existingAccountConflict, setExistingAccountConflict] = useState<{
+    email: string;
+    hasProfile: boolean;
+    existingProfile?: DirectorProfile;
+  } | null>(null);
+  const [sendingConflictReset, setSendingConflictReset] = useState(false);
 
   // Edit modal state
   const [editingDirector, setEditingDirector] = useState<DirectorProfile | null>(null);
@@ -215,6 +226,7 @@ export function UsersManagementModule() {
     createDefaultDirectorPermissions()
   );
   const [savingEdit, setSavingEdit] = useState(false);
+  const [editModalError, setEditModalError] = useState<string | null>(null);
 
   // Link existing Firebase user modal
   const [linkOpen, setLinkOpen] = useState(false);
@@ -223,7 +235,12 @@ export function UsersManagementModule() {
   const [linkName, setLinkName] = useState('');
   const [linkDept, setLinkDept] = useState('Operations');
   const [linkPhone, setLinkPhone] = useState('');
+  const [linkActive, setLinkActive] = useState(true);
+  const [linkPerms, setLinkPerms] = useState<DirectorPermissions>(
+    createDefaultDirectorPermissions()
+  );
   const [savingLink, setSavingLink] = useState(false);
+  const [linkModalError, setLinkModalError] = useState<string | null>(null);
 
   const [busyUid, setBusyUid] = useState<string | null>(null);
 
@@ -238,17 +255,77 @@ export function UsersManagementModule() {
 
   const actor = { uid: user.uid, email: user.email || 'hioppa.lk@gmail.com' };
 
+  const clearCreatePasswords = () => {
+    setNewPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+  };
+
+  const resetCreateModal = () => {
+    setCreateOpen(false);
+    setNewEmail('');
+    clearCreatePasswords();
+    setNewName('');
+    setNewDept('Operations & Logistics');
+    setNewPhone('');
+    setNewActive(true);
+    setSendWelcomeReset(false);
+    setNewPerms(createDefaultDirectorPermissions());
+    setCreateModalError(null);
+    setExistingAccountConflict(null);
+  };
+
   const handleCreateDirector = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creating) return;
-    setCreating(true);
+    setCreateModalError(null);
+    setExistingAccountConflict(null);
     setError(null);
     setNotice(null);
+
+    const cleanName = newName.trim();
+    const cleanEmail = newEmail.trim().toLowerCase();
+
+    if (cleanName.length < 2) {
+      setCreateModalError('Please enter the Director full name (at least 2 characters).');
+      return;
+    }
+    if (!isValidEmail(cleanEmail)) {
+      setCreateModalError('Please enter a valid Director email address.');
+      return;
+    }
+
+    const pwdError = validateDirectorPasswordStrength(newPassword, confirmPassword);
+    if (pwdError) {
+      setCreateModalError(pwdError);
+      return;
+    }
+
+    // Pre-check loaded Director roster for existing email before calling Firebase Auth
+    const matchingProfile = directors.find(
+      (d) => d.email.trim().toLowerCase() === cleanEmail
+    );
+    if (matchingProfile) {
+      clearCreatePasswords();
+      setExistingAccountConflict({
+        email: cleanEmail,
+        hasProfile: true,
+        existingProfile: matchingProfile,
+      });
+      setCreateModalError(
+        `A Director account profile already exists for ${cleanEmail}. No duplicate profile was created.`
+      );
+      return;
+    }
+
+    setCreating(true);
     try {
       const created = await provisionDirectorAccount({
-        email: newEmail,
+        email: cleanEmail,
         password: newPassword,
-        displayName: newName,
+        confirmPassword,
+        displayName: cleanName,
         department: newDept,
         phone: newPhone,
         active: newActive,
@@ -256,20 +333,79 @@ export function UsersManagementModule() {
         sendWelcomeResetEmail: sendWelcomeReset,
         actor,
       });
+      clearCreatePasswords();
       setNotice(
-        `Provisioned Director workspace account for ${created.email} (${created.displayName}). They can now sign in at /director/login.`
+        `Provisioned Director account for ${created.email} (${created.displayName}) — status: ${
+          created.active ? 'Active' : 'Inactive'
+        }. Owner session remains active.`
       );
-      setCreateOpen(false);
-      setNewEmail('');
-      setNewPassword('');
-      setNewName('');
-      setNewPhone('');
-      setNewPerms(createDefaultDirectorPermissions());
+      resetCreateModal();
     } catch (err) {
-      setError(toSafeUserMessage(err, 'Unable to create Director account.'));
+      if (err instanceof DirectorProvisioningError) {
+        if (err.code === 'AUTH_EMAIL_ALREADY_EXISTS') {
+          clearCreatePasswords();
+          setExistingAccountConflict({
+            email: err.email || cleanEmail,
+            hasProfile: false,
+          });
+          setCreateModalError(err.message);
+          return;
+        }
+        if (err.code === 'PROFILE_ALREADY_EXISTS') {
+          clearCreatePasswords();
+          setExistingAccountConflict({
+            email: err.email || cleanEmail,
+            hasProfile: true,
+            existingProfile: err.existingProfile,
+          });
+          setCreateModalError(err.message);
+          return;
+        }
+        setCreateModalError(err.message);
+        return;
+      }
+      setCreateModalError(toSafeUserMessage(err, 'Unable to create Director account.'));
     } finally {
       setCreating(false);
     }
+  };
+
+  const handleConflictSendReset = async () => {
+    if (!existingAccountConflict || sendingConflictReset) return;
+    setSendingConflictReset(true);
+    setCreateModalError(null);
+    try {
+      await triggerDirectorPasswordReset(existingAccountConflict.email, actor);
+      setNotice(
+        `Sent Firebase password reset email to ${existingAccountConflict.email}. They can securely set their own new password via the inbox link.`
+      );
+      resetCreateModal();
+    } catch (err) {
+      setCreateModalError(toSafeUserMessage(err, 'Unable to send password reset email.'));
+    } finally {
+      setSendingConflictReset(false);
+    }
+  };
+
+  const handleConflictSwitchToLink = () => {
+    if (!existingAccountConflict) return;
+    const targetEmail = existingAccountConflict.email;
+    const carryName = newName.trim();
+    const carryDept = newDept.trim() || 'Operations';
+    const carryPhone = newPhone.trim();
+    const carryActive = newActive;
+    const carryPerms = sanitizeDirectorPermissions(newPerms);
+
+    resetCreateModal();
+    setLinkUid('');
+    setLinkEmail(targetEmail);
+    setLinkName(carryName);
+    setLinkDept(carryDept);
+    setLinkPhone(carryPhone);
+    setLinkActive(carryActive);
+    setLinkPerms(carryPerms);
+    setLinkModalError(null);
+    setLinkOpen(true);
   };
 
   const openEditModal = (dir: DirectorProfile) => {
@@ -279,6 +415,7 @@ export function UsersManagementModule() {
     setEditPhone(dir.phone || '');
     setEditActive(dir.active);
     setEditPerms(sanitizeDirectorPermissions(dir.permissions));
+    setEditModalError(null);
     setError(null);
   };
 
@@ -286,6 +423,7 @@ export function UsersManagementModule() {
     e.preventDefault();
     if (!editingDirector || savingEdit) return;
     setSavingEdit(true);
+    setEditModalError(null);
     setError(null);
     setNotice(null);
     try {
@@ -299,11 +437,11 @@ export function UsersManagementModule() {
         actor,
       });
       setNotice(
-        `Updated permissions & status for Director ${editingDirector.email}.`
+        `Updated permissions & status (${editActive ? 'Active' : 'Inactive'}) for Director ${editingDirector.email}.`
       );
       setEditingDirector(null);
     } catch (err) {
-      setError(toSafeUserMessage(err, 'Unable to update Director profile.'));
+      setEditModalError(toSafeUserMessage(err, 'Unable to update Director profile.'));
     } finally {
       setSavingEdit(false);
     }
@@ -347,6 +485,7 @@ export function UsersManagementModule() {
     e.preventDefault();
     if (savingLink) return;
     setSavingLink(true);
+    setLinkModalError(null);
     setError(null);
     setNotice(null);
     try {
@@ -356,18 +495,24 @@ export function UsersManagementModule() {
         displayName: linkName,
         department: linkDept,
         phone: linkPhone,
-        active: true,
-        permissions: createDefaultDirectorPermissions(),
+        active: linkActive,
+        permissions: linkPerms,
         actor,
       });
-      setNotice(`Linked existing Firebase Authentication user ${linkEmail} as Director.`);
+      setNotice(
+        `Linked existing Firebase Authentication user ${linkEmail} as Director (status: ${
+          linkActive ? 'Active' : 'Inactive'
+        }).`
+      );
       setLinkOpen(false);
       setLinkUid('');
       setLinkEmail('');
       setLinkName('');
       setLinkPhone('');
+      setLinkActive(true);
+      setLinkPerms(createDefaultDirectorPermissions());
     } catch (err) {
-      setError(toSafeUserMessage(err, 'Unable to link existing Director account.'));
+      setLinkModalError(toSafeUserMessage(err, 'Unable to link existing Director account.'));
     } finally {
       setSavingLink(false);
     }
@@ -422,7 +567,12 @@ export function UsersManagementModule() {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setLinkOpen(true)}
+            onClick={() => {
+              setLinkModalError(null);
+              setLinkActive(true);
+              setLinkPerms(createDefaultDirectorPermissions());
+              setLinkOpen(true);
+            }}
             className="h-9 px-3.5 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold text-[#171c18] inline-flex items-center gap-1.5"
           >
             <Link2 className="w-3.5 h-3.5 text-[#388e3c]" />
@@ -431,7 +581,11 @@ export function UsersManagementModule() {
           <button
             type="button"
             onClick={() => {
+              clearCreatePasswords();
+              setCreateModalError(null);
+              setExistingAccountConflict(null);
               setNewPerms(createDefaultDirectorPermissions());
+              setNewActive(true);
               setCreateOpen(true);
             }}
             className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
@@ -603,9 +757,10 @@ export function UsersManagementModule() {
       {/* Create Director Account Modal */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setCreateOpen(false)} />
+          <div className="fixed inset-0 bg-black/50" onClick={resetCreateModal} />
           <form
             onSubmit={handleCreateDirector}
+            noValidate
             className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-5"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#e6ebe6]">
@@ -614,102 +769,281 @@ export function UsersManagementModule() {
                   Create New Director Workspace Account
                 </h3>
                 <p className="text-xs text-[#4a554a]">
-                  Provisions Firebase Email/Password authentication and Owner-controlled Firestore permissions.
+                  Provisions Firebase Email/Password authentication using an isolated secondary session so your Owner login stays active.
                 </p>
               </div>
-              <button type="button" onClick={() => setCreateOpen(false)}>
+              <button
+                type="button"
+                aria-label="Close create director modal"
+                onClick={resetCreateModal}
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {createModalError && (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs text-[#93000a] space-y-2.5"
+              >
+                <div className="flex items-start gap-2 font-semibold">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{createModalError}</span>
+                </div>
+
+                {existingAccountConflict && (
+                  <div className="pt-2 border-t border-[#ba1a1a]/20 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={sendingConflictReset}
+                      onClick={() => void handleConflictSendReset()}
+                      className="px-3 py-1.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>
+                        {sendingConflictReset
+                          ? 'Sending Reset Link...'
+                          : 'Send Password Reset Email'}
+                      </span>
+                    </button>
+                    {existingAccountConflict.hasProfile &&
+                    existingAccountConflict.existingProfile ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = existingAccountConflict.existingProfile!;
+                          resetCreateModal();
+                          openEditModal(target);
+                        }}
+                        className="px-3 py-1.5 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1.5"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Existing Director Profile</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleConflictSwitchToLink}
+                        className="px-3 py-1.5 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1.5"
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>Link Verified Firebase UID</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
               <div>
-                <label className="font-bold block mb-1">Full Name *</label>
+                <label htmlFor="create-dir-name" className="font-bold block mb-1">
+                  Director Full Name *
+                </label>
                 <input
+                  id="create-dir-name"
                   required
                   value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Minjun Park / Director"
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  onChange={(e) => {
+                    setNewName(e.target.value);
+                    if (createModalError) setCreateModalError(null);
+                  }}
+                  placeholder="Enter director full name"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] focus:outline-none focus:border-[#1b5e20] focus:bg-white"
                 />
               </div>
+
               <div>
-                <label className="font-bold block mb-1">Email Address *</label>
+                <label htmlFor="create-dir-email" className="font-bold block mb-1">
+                  Director Email Address *
+                </label>
                 <div className="relative">
                   <Mail className="w-3.5 h-3.5 text-[#717a6d] absolute left-3 top-2.5" />
                   <input
+                    id="create-dir-email"
                     type="email"
+                    autoComplete="off"
                     required
                     value={newEmail}
-                    onChange={(e) => setNewEmail(e.target.value)}
-                    placeholder="director@hioppa.lk"
-                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                    onChange={(e) => {
+                      setNewEmail(e.target.value);
+                      if (createModalError) setCreateModalError(null);
+                      if (existingAccountConflict) setExistingAccountConflict(null);
+                    }}
+                    placeholder="name@company.com"
+                    className="w-full h-9 pl-8 pr-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] focus:outline-none focus:border-[#1b5e20] focus:bg-white"
                   />
                 </div>
               </div>
+
               <div>
-                <label className="font-bold block mb-1">Initial Password *</label>
+                <label htmlFor="create-dir-password" className="font-bold block mb-1">
+                  Initial Password *
+                </label>
                 <div className="relative">
                   <input
+                    id="create-dir-password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
                     required
                     minLength={8}
                     value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
+                    onChange={(e) => {
+                      setNewPassword(e.target.value);
+                      if (createModalError) setCreateModalError(null);
+                    }}
                     placeholder="Min 8 chars, letters + numbers"
-                    className="w-full h-9 px-3 pr-9 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                    className="w-full h-9 px-3 pr-9 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] focus:outline-none focus:border-[#1b5e20] focus:bg-white"
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? 'Hide initial password' : 'Show initial password'}
                     onClick={() => setShowPassword((p) => !p)}
-                    className="absolute right-2.5 top-2 text-[#717a6d]"
+                    className="absolute right-2.5 top-2 text-[#717a6d] hover:text-[#1b5e20]"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
+
               <div>
-                <label className="font-bold block mb-1">Department</label>
-                <input
-                  value={newDept}
-                  onChange={(e) => setNewDept(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Phone Number</label>
-                <input
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="+94 77 ..."
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-              <div className="flex items-end gap-4 pb-1">
-                <label className="flex items-center gap-2 font-bold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newActive}
-                    onChange={(e) => setNewActive(e.target.checked)}
-                    className="accent-[#1b5e20] w-4 h-4"
-                  />
-                  <span>Active on Creation</span>
+                <label htmlFor="create-dir-confirm-password" className="font-bold block mb-1">
+                  Confirm Password *
                 </label>
-                <label className="flex items-center gap-2 font-bold cursor-pointer">
+                <div className="relative">
+                  <input
+                    id="create-dir-confirm-password"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      if (createModalError) setCreateModalError(null);
+                    }}
+                    placeholder="Re-enter initial password"
+                    className="w-full h-9 px-3 pr-9 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] focus:outline-none focus:border-[#1b5e20] focus:bg-white"
+                  />
+                  <button
+                    type="button"
+                    aria-label={
+                      showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'
+                    }
+                    onClick={() => setShowConfirmPassword((p) => !p)}
+                    className="absolute right-2.5 top-2 text-[#717a6d] hover:text-[#1b5e20]"
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="sm:col-span-2 flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-[11px]">
+                <span
+                  className={`font-semibold ${
+                    newPassword.length >= 8 ? 'text-[#1b5e20]' : 'text-[#717a6d]'
+                  }`}
+                >
+                  {newPassword.length >= 8 ? '✓' : '•'} At least 8 characters
+                </span>
+                <span
+                  className={`font-semibold ${
+                    /[A-Za-z]/.test(newPassword) && /\d/.test(newPassword)
+                      ? 'text-[#1b5e20]'
+                      : 'text-[#717a6d]'
+                  }`}
+                >
+                  {/[A-Za-z]/.test(newPassword) && /\d/.test(newPassword) ? '✓' : '•'} Letters &amp;
+                  numbers
+                </span>
+                <span
+                  className={`font-semibold ${
+                    confirmPassword.length > 0 && newPassword === confirmPassword
+                      ? 'text-[#1b5e20]'
+                      : 'text-[#717a6d]'
+                  }`}
+                >
+                  {confirmPassword.length > 0 && newPassword === confirmPassword ? '✓' : '•'}{' '}
+                  Passwords match
+                </span>
+              </div>
+
+              <div>
+                <label className="font-bold block mb-1">Account Status *</label>
+                <div className="grid grid-cols-2 gap-2 h-9">
+                  <button
+                    type="button"
+                    onClick={() => setNewActive(true)}
+                    className={`rounded-lg border text-xs font-bold transition-colors ${
+                      newActive
+                        ? 'bg-[#1b5e20] border-[#1b5e20] text-white'
+                        : 'bg-[#f5f7f5] border-[#e6ebe6] text-[#4a554a] hover:bg-[#e8f5e9]'
+                    }`}
+                  >
+                    Active
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewActive(false)}
+                    className={`rounded-lg border text-xs font-bold transition-colors ${
+                      !newActive
+                        ? 'bg-[#93000a] border-[#93000a] text-white'
+                        : 'bg-[#f5f7f5] border-[#e6ebe6] text-[#4a554a] hover:bg-[#ffdad6]/40'
+                    }`}
+                  >
+                    Inactive
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label htmlFor="create-dir-dept" className="font-bold block mb-1">
+                    Department
+                  </label>
+                  <input
+                    id="create-dir-dept"
+                    value={newDept}
+                    onChange={(e) => setNewDept(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="create-dir-phone" className="font-bold block mb-1">
+                    Phone Number
+                  </label>
+                  <input
+                    id="create-dir-phone"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    placeholder="+94 77 ..."
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  />
+                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="flex items-center gap-2 font-bold cursor-pointer text-[#171c18]">
                   <input
                     type="checkbox"
                     checked={sendWelcomeReset}
                     onChange={(e) => setSendWelcomeReset(e.target.checked)}
                     className="accent-[#1b5e20] w-4 h-4"
                   />
-                  <span>Send Reset Link</span>
+                  <span>
+                    Send Firebase password reset email after provisioning (allows the Director to set a personal password immediately)
+                  </span>
                 </label>
               </div>
             </div>
 
             <div className="space-y-2">
               <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
-                Granular Module Permissions Matrix
+                Director Permissions Matrix
               </h4>
               <PermissionMatrixEditor value={newPerms} onChange={setNewPerms} />
             </div>
@@ -717,7 +1051,7 @@ export function UsersManagementModule() {
             <div className="flex justify-end gap-2 pt-2 border-t border-[#e6ebe6]">
               <button
                 type="button"
-                onClick={() => setCreateOpen(false)}
+                onClick={resetCreateModal}
                 className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold"
               >
                 Cancel
@@ -754,6 +1088,16 @@ export function UsersManagementModule() {
               </button>
             </div>
 
+            {editModalError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs font-semibold text-[#93000a] flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{editModalError}</span>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div>
                 <label className="font-bold block mb-1">Display Name</label>
@@ -782,15 +1126,33 @@ export function UsersManagementModule() {
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
-              <input
-                type="checkbox"
-                checked={editActive}
-                onChange={(e) => setEditActive(e.target.checked)}
-                className="accent-[#1b5e20] w-4 h-4"
-              />
-              <span>Account Active (uncheck to suspend Director access immediately)</span>
-            </label>
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <span className="font-bold text-[#171c18]">Account Status:</span>
+              <div className="inline-flex rounded-lg border border-[#e6ebe6] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setEditActive(true)}
+                  className={`px-3 py-1.5 text-xs font-bold ${
+                    editActive
+                      ? 'bg-[#1b5e20] text-white'
+                      : 'bg-[#f5f7f5] text-[#4a554a] hover:bg-[#e8f5e9]'
+                  }`}
+                >
+                  Active
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditActive(false)}
+                  className={`px-3 py-1.5 text-xs font-bold ${
+                    !editActive
+                      ? 'bg-[#93000a] text-white'
+                      : 'bg-[#f5f7f5] text-[#4a554a] hover:bg-[#ffdad6]/40'
+                  }`}
+                >
+                  Inactive
+                </button>
+              </div>
+            </div>
 
             <PermissionMatrixEditor value={editPerms} onChange={setEditPerms} />
 
@@ -820,7 +1182,7 @@ export function UsersManagementModule() {
           <div className="fixed inset-0 bg-black/50" onClick={() => setLinkOpen(false)} />
           <form
             onSubmit={handleLinkExisting}
-            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4"
+            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4"
           >
             <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
               <h3 className="text-base font-extrabold text-[#171c18]">
@@ -830,13 +1192,24 @@ export function UsersManagementModule() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-xs text-[#4a554a]">
-              If you already created a Director email user inside Firebase Console &rarr; Authentication,
-              enter their Firebase User UID and matching email to assign Director Workspace permissions.
+            <p className="text-xs text-[#4a554a] leading-relaxed">
+              For an existing Firebase Authentication account without a Director profile, verify the account&apos;s Firebase User UID from{' '}
+              <strong>Firebase Console &rarr; Authentication &rarr; Users</strong> along with the matching email address below. Existing passwords are never modified or overwritten.
             </p>
-            <div className="space-y-3 text-xs">
+
+            {linkModalError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs font-semibold text-[#93000a] flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{linkModalError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="font-bold block mb-1">Firebase User UID *</label>
+                <label className="font-bold block mb-1">Verified Firebase User UID *</label>
                 <input
                   required
                   value={linkUid}
@@ -856,7 +1229,7 @@ export function UsersManagementModule() {
                 />
               </div>
               <div>
-                <label className="font-bold block mb-1">Display Name *</label>
+                <label className="font-bold block mb-1">Director Full Name *</label>
                 <input
                   required
                   value={linkName}
@@ -864,26 +1237,59 @@ export function UsersManagementModule() {
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-bold block mb-1">Department</label>
-                  <input
-                    value={linkDept}
-                    onChange={(e) => setLinkDept(e.target.value)}
-                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold block mb-1">Phone</label>
-                  <input
-                    value={linkPhone}
-                    onChange={(e) => setLinkPhone(e.target.value)}
-                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                  />
+              <div>
+                <label className="font-bold block mb-1">Account Status</label>
+                <div className="grid grid-cols-2 gap-2 h-9">
+                  <button
+                    type="button"
+                    onClick={() => setLinkActive(true)}
+                    className={`rounded-lg border text-xs font-bold ${
+                      linkActive
+                        ? 'bg-[#1b5e20] border-[#1b5e20] text-white'
+                        : 'bg-[#f5f7f5] border-[#e6ebe6] text-[#4a554a]'
+                    }`}
+                  >
+                    Active
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLinkActive(false)}
+                    className={`rounded-lg border text-xs font-bold ${
+                      !linkActive
+                        ? 'bg-[#93000a] border-[#93000a] text-white'
+                        : 'bg-[#f5f7f5] border-[#e6ebe6] text-[#4a554a]'
+                    }`}
+                  >
+                    Inactive
+                  </button>
                 </div>
               </div>
+              <div>
+                <label className="font-bold block mb-1">Department</label>
+                <input
+                  value={linkDept}
+                  onChange={(e) => setLinkDept(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Phone</label>
+                <input
+                  value={linkPhone}
+                  onChange={(e) => setLinkPhone(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
+
+            <div className="space-y-2">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
+                Director Permissions Matrix
+              </h4>
+              <PermissionMatrixEditor value={linkPerms} onChange={setLinkPerms} />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#e6ebe6]">
               <button
                 type="button"
                 onClick={() => setLinkOpen(false)}
@@ -894,7 +1300,7 @@ export function UsersManagementModule() {
               <button
                 type="submit"
                 disabled={savingLink}
-                className="px-5 py-2 rounded-lg bg-[#1b5e20] text-white text-xs font-bold uppercase"
+                className="px-5 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase disabled:opacity-60"
               >
                 {savingLink ? 'Linking...' : 'Assign Director Role'}
               </button>

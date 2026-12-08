@@ -81,6 +81,8 @@ export default function DirectorWorkspaceLoginPage() {
       } else {
         const ok = await signInWithEmail(cleanEmail, password, 'director');
         if (ok) {
+          setPassword('');
+          setShowPassword(false);
           router.replace('/director');
         }
       }
@@ -192,6 +194,8 @@ export default function DirectorWorkspaceLoginPage() {
                       clearAuthError();
                       clearAuthNotice();
                       setValidationError(null);
+                      setPassword('');
+                      setShowPassword(false);
                       setResetSent(false);
                       setResetMode(true);
                     }}
