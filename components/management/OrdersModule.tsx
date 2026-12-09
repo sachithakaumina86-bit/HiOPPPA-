@@ -103,6 +103,7 @@ export function OrdersModule({
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
   const [editStatus, setEditStatus] = useState<OrderStatus>('pending');
   const [editPaymentStatus, setEditPaymentStatus] = useState<PaymentStatus>('pending');
+  const [editShippingFee, setEditShippingFee] = useState<number>(0);
   const [editNotes, setEditNotes] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -176,6 +177,7 @@ export function OrdersModule({
     setSelectedOrder(order);
     setEditStatus(order.orderStatus);
     setEditPaymentStatus(order.paymentStatus);
+    setEditShippingFee(Math.max(0, Math.round(order.shippingFee || 0)));
     setEditNotes(order.internalNotes || '');
     setError(null);
   };
@@ -191,6 +193,7 @@ export function OrdersModule({
           order: selectedOrder,
           orderStatus: editStatus,
           paymentStatus: canApprovePayment ? editPaymentStatus : selectedOrder.paymentStatus,
+          shippingFee: editShippingFee,
           internalNotes: editNotes,
         },
         actor
@@ -695,9 +698,11 @@ export function OrdersModule({
                     </span>
                   </div>
                   <div className="flex justify-between text-[#4a554a]">
-                    <span>Shipping</span>
-                    <span>
-                      {currency} {selectedOrder.shippingFee.toLocaleString()}
+                    <span>Shipping (Weight-Based)</span>
+                    <span className="font-semibold text-[#1b5e20]">
+                      {selectedOrder.shippingFee > 0
+                        ? `${currency} ${selectedOrder.shippingFee.toLocaleString()}`
+                        : 'Pending weight assessment'}
                     </span>
                   </div>
                   {selectedOrder.discount > 0 && (
@@ -759,6 +764,23 @@ export function OrdersModule({
                       </p>
                     )}
                   </div>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-[#171c18] block mb-1">
+                    Assessed Weight-Based Delivery Fee ({currency})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={250000}
+                    value={editShippingFee}
+                    onChange={(e) => setEditShippingFee(Math.max(0, Number(e.target.value) || 0))}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs font-semibold tabular-nums"
+                  />
+                  <p className="text-[10px] text-[#717a6d] mt-1">
+                    Leave at 0 while awaiting parcel weighing; enter weighed courier charge to recalculate Grand Total.
+                  </p>
                 </div>
 
                 <div>

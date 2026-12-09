@@ -212,6 +212,7 @@ export function UsersManagementModule() {
   const [existingAccountConflict, setExistingAccountConflict] = useState<{
     email: string;
     hasProfile: boolean;
+    createdUid?: string;
     existingProfile?: DirectorProfile;
   } | null>(null);
   const [sendingConflictReset, setSendingConflictReset] = useState(false);
@@ -351,6 +352,16 @@ export function UsersManagementModule() {
           setCreateModalError(err.message);
           return;
         }
+        if (err.code === 'PROFILE_WRITE_FAILED') {
+          clearCreatePasswords();
+          setExistingAccountConflict({
+            email: err.email || cleanEmail,
+            hasProfile: false,
+            createdUid: err.createdUid,
+          });
+          setCreateModalError(err.message);
+          return;
+        }
         if (err.code === 'PROFILE_ALREADY_EXISTS') {
           clearCreatePasswords();
           setExistingAccountConflict({
@@ -390,6 +401,7 @@ export function UsersManagementModule() {
   const handleConflictSwitchToLink = () => {
     if (!existingAccountConflict) return;
     const targetEmail = existingAccountConflict.email;
+    const targetUid = existingAccountConflict.createdUid || '';
     const carryName = newName.trim();
     const carryDept = newDept.trim() || 'Operations';
     const carryPhone = newPhone.trim();
@@ -397,7 +409,7 @@ export function UsersManagementModule() {
     const carryPerms = sanitizeDirectorPermissions(newPerms);
 
     resetCreateModal();
-    setLinkUid('');
+    setLinkUid(targetUid);
     setLinkEmail(targetEmail);
     setLinkName(carryName);
     setLinkDept(carryDept);
@@ -827,7 +839,11 @@ export function UsersManagementModule() {
                         className="px-3 py-1.5 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1.5"
                       >
                         <Link2 className="w-3.5 h-3.5" />
-                        <span>Link Verified Firebase UID</span>
+                        <span>
+                          {existingAccountConflict.createdUid
+                            ? 'Link Created User UID'
+                            : 'Link Verified Firebase UID'}
+                        </span>
                       </button>
                     )}
                   </div>

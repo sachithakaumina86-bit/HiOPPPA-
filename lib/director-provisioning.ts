@@ -1,12 +1,11 @@
 'use client';
 
-import { getApp, getApps, initializeApp } from 'firebase/app';
+import { deleteApp, getApp, getApps, initializeApp } from 'firebase/app';
 import {
   createUserWithEmailAndPassword,
-  getAuth,
   inMemoryPersistence,
+  initializeAuth,
   sendPasswordResetEmail,
-  setPersistence,
   signOut,
   updateProfile,
 } from 'firebase/auth';
@@ -45,17 +44,19 @@ export type DirectorProvisionErrorCode =
 export class DirectorProvisioningError extends Error {
   code: DirectorProvisionErrorCode;
   email?: string;
+  createdUid?: string;
   existingProfile?: DirectorProfile;
 
   constructor(
     code: DirectorProvisionErrorCode,
     message: string,
-    opts?: { email?: string; existingProfile?: DirectorProfile }
+    opts?: { email?: string; createdUid?: string; existingProfile?: DirectorProfile }
   ) {
     super(message);
     this.name = 'DirectorProvisioningError';
     this.code = code;
     this.email = opts?.email;
+    this.createdUid = opts?.createdUid;
     this.existingProfile = opts?.existingProfile;
   }
 }
@@ -79,10 +80,48 @@ export function validateDirectorPasswordStrength(
   return null;
 }
 
-function getSecondaryAuth() {
-  const existing = getApps().find((a) => a.name === PROVISIONER_APP_NAME);
-  const secondaryApp = existing || initializeApp(firebaseConfig, PROVISIONER_APP_NAME);
-  return getAuth(secondaryApp);
+async function ensureActiveOwnerSession(expectedOwnerEmail?: string): Promise<void> {
+  const current = auth.currentUser;
+  if (!current) {
+    throw new DirectorProvisioningError(
+      'AUTH_FAILED',
+      'No active primary Owner Firebase session was found. Please sign out and sign back in as Owner before managing Director accounts.'
+    );
+  }
+  const activeEmail = (current.email || '').trim().toLowerCase();
+  if (activeEmail !== OWNER_EMAIL.toLowerCase()) {
+    throw new DirectorProvisioningError(
+      'AUTH_FAILED',
+      `Primary Firebase session is signed in as ${activeEmail || 'an unauthorized user'} instead of ${OWNER_EMAIL}. Please sign in as Owner.`
+    );
+  }
+  if (expectedOwnerEmail && expectedOwnerEmail.trim().toLowerCase() !== activeEmail) {
+    throw new DirectorProvisioningError(
+      'AUTH_FAILED',
+      'Active Firebase Owner session does not match the current workspace actor. Please refresh and sign in again.'
+    );
+  }
+  await current.getIdToken();
+}
+
+async function withIsolatedSecondaryAuth<T>(
+  runner: (secondaryAuth: ReturnType<typeof initializeAuth>) => Promise<T>
+): Promise<T> {
+  const uniqueName = `${PROVISIONER_APP_NAME}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const existingDefault = getApps().find((a) => a.name === PROVISIONER_APP_NAME);
+  if (existingDefault) {
+    await deleteApp(existingDefault).catch(() => {});
+  }
+  const secondaryApp = initializeApp(firebaseConfig, uniqueName);
+  const secondaryAuth = initializeAuth(secondaryApp, {
+    persistence: inMemoryPersistence,
+  });
+  try {
+    return await runner(secondaryAuth);
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+    await deleteApp(secondaryApp).catch(() => {});
+  }
 }
 
 async function findDirectorProfileByEmail(email: string): Promise<DirectorProfile | null> {
@@ -205,6 +244,8 @@ export async function provisionDirectorAccount(
     throw new DirectorProvisioningError('VALIDATION_ERROR', passwordIssue);
   }
 
+  await ensureActiveOwnerSession(input.actor.email);
+
   // Prevent duplicate Director profile creation before calling Auth
   const existingProfile = await findDirectorProfileByEmail(cleanEmail).catch(() => null);
   if (existingProfile) {
@@ -215,15 +256,14 @@ export async function provisionDirectorAccount(
     );
   }
 
-  // Secondary isolated Auth instance preserves the active Owner session on primary auth
-  const secondaryAuth = getSecondaryAuth();
-  await setPersistence(secondaryAuth, inMemoryPersistence);
-
+  // Secondary isolated Auth instance with strict in-memory persistence preserves the primary Owner session
   let createdUid = '';
   try {
-    const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, input.password);
-    createdUid = cred.user.uid;
-    await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+    await withIsolatedSecondaryAuth(async (secondaryAuth) => {
+      const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, input.password);
+      createdUid = cred.user.uid;
+      await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+    });
   } catch (err) {
     const code =
       typeof err === 'object' && err !== null && 'code' in err
@@ -240,15 +280,16 @@ export async function provisionDirectorAccount(
       'AUTH_FAILED',
       toSafeUserMessage(err, 'Could not create Director credentials in Firebase Authentication.')
     );
-  } finally {
-    await signOut(secondaryAuth).catch(() => {});
   }
+
+  // Re-verify primary Owner session before performing Owner-only Firestore writes
+  await ensureActiveOwnerSession(input.actor.email);
 
   const sanitizedPerms = sanitizeDirectorPermissions(input.permissions);
   const active = input.active !== false;
 
   try {
-    const payload = stripUndefined({
+    const cleanedFields = stripUndefined({
       uid: createdUid,
       email: cleanEmail,
       displayName: cleanName,
@@ -258,13 +299,19 @@ export async function provisionDirectorAccount(
       department: cleanDept,
       notes: cleanNotes,
       permissions: sanitizedPerms,
-      createdByUid: input.actor.uid,
-      createdByEmail: input.actor.email,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      createdByUid: auth.currentUser?.uid || input.actor.uid,
+      createdByEmail: auth.currentUser?.email || input.actor.email,
     });
 
-    await setDoc(doc(db, 'directorProfiles', createdUid), payload, { merge: false });
+    await setDoc(
+      doc(db, 'directorProfiles', createdUid),
+      {
+        ...cleanedFields,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: false }
+    );
 
     // Keep legacy workspaceAccess/director synchronized only when active
     if (active) {
@@ -287,8 +334,8 @@ export async function provisionDirectorAccount(
     }
 
     await writeManagementAuditLog({
-      actorUid: input.actor.uid,
-      actorEmail: input.actor.email,
+      actorUid: auth.currentUser?.uid || input.actor.uid,
+      actorEmail: auth.currentUser?.email || input.actor.email,
       action: 'create',
       entityType: 'directorProfiles',
       entityId: createdUid,
@@ -305,8 +352,8 @@ export async function provisionDirectorAccount(
       department: cleanDept,
       notes: cleanNotes,
       permissions: sanitizedPerms,
-      createdByUid: input.actor.uid,
-      createdByEmail: input.actor.email,
+      createdByUid: auth.currentUser?.uid || input.actor.uid,
+      createdByEmail: auth.currentUser?.email || input.actor.email,
     };
   } catch (err) {
     try {
@@ -314,8 +361,8 @@ export async function provisionDirectorAccount(
     } catch (safeErr) {
       throw new DirectorProvisioningError(
         'PROFILE_WRITE_FAILED',
-        `${safeErr instanceof Error ? safeErr.message : 'Unable to save Director profile.'} Firebase credentials were initialized for ${cleanEmail}; verify permissions or link the UID in User Management.`,
-        { email: cleanEmail }
+        `${safeErr instanceof Error ? safeErr.message : 'Unable to save Director profile.'} Firebase credentials were initialized for ${cleanEmail} (UID: ${createdUid}); verify permissions or link the UID in User Management.`,
+        { email: cleanEmail, createdUid }
       );
     }
   }
@@ -359,27 +406,32 @@ export async function linkExistingDirectorProfile(params: {
     throw new Error(`A Director profile already exists for ${cleanEmail}.`);
   }
 
+  await ensureActiveOwnerSession(params.actor.email);
+
   const sanitizedPerms = sanitizeDirectorPermissions(params.permissions);
   const active = params.active !== false;
   const path = `directorProfiles/${cleanUid}`;
   try {
+    const cleanedFields = stripUndefined({
+      uid: cleanUid,
+      email: cleanEmail,
+      displayName: cleanName,
+      role: 'director' as const,
+      active,
+      phone: sanitizePhone(params.phone || ''),
+      department: sanitizeSingleLine(params.department || 'Operations', 80),
+      notes: sanitizePlainText(params.notes || '', 400),
+      permissions: sanitizedPerms,
+      createdByUid: auth.currentUser?.uid || params.actor.uid,
+      createdByEmail: auth.currentUser?.email || params.actor.email,
+    });
     await setDoc(
       doc(db, 'directorProfiles', cleanUid),
-      stripUndefined({
-        uid: cleanUid,
-        email: cleanEmail,
-        displayName: cleanName,
-        role: 'director',
-        active,
-        phone: sanitizePhone(params.phone || ''),
-        department: sanitizeSingleLine(params.department || 'Operations', 80),
-        notes: sanitizePlainText(params.notes || '', 400),
-        permissions: sanitizedPerms,
-        createdByUid: params.actor.uid,
-        createdByEmail: params.actor.email,
+      {
+        ...cleanedFields,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      }),
+      },
       { merge: false }
     );
 
@@ -399,8 +451,8 @@ export async function linkExistingDirectorProfile(params: {
     }
 
     await writeManagementAuditLog({
-      actorUid: params.actor.uid,
-      actorEmail: params.actor.email,
+      actorUid: auth.currentUser?.uid || params.actor.uid,
+      actorEmail: auth.currentUser?.email || params.actor.email,
       action: 'create',
       entityType: 'directorProfiles',
       entityId: cleanUid,
@@ -421,6 +473,7 @@ export async function updateDirectorProfile(params: {
   permissions?: DirectorPermissions;
   actor: { uid: string; email: string };
 }): Promise<void> {
+  await ensureActiveOwnerSession(params.actor.email);
   const { existing, actor } = params;
   const sanitizedPerms = sanitizeDirectorPermissions(
     params.permissions ?? existing.permissions
@@ -493,6 +546,7 @@ export async function triggerDirectorPasswordReset(
   email: string,
   actor: { uid: string; email: string }
 ): Promise<void> {
+  await ensureActiveOwnerSession(actor.email);
   const cleanEmail = sanitizeSingleLine(email, 160).toLowerCase();
   if (!isValidEmail(cleanEmail)) {
     throw new Error('Valid email address required.');

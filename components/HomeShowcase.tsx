@@ -969,6 +969,21 @@ export function HomeShowcase() {
                             ? `${contactSettings.officeAddress} (${contactSettings.city}, ${contactSettings.province}).`
                             : card.description}
                         </p>
+                        {!isHeadquartersCard &&
+                          card.highlights &&
+                          card.highlights.length > 0 && (
+                            <div className="mt-2.5 space-y-1 text-[11px]">
+                              {card.highlights.map((highlight, hIdx) => (
+                                <div
+                                  key={`${card.id}-hl-${hIdx}`}
+                                  className="flex items-center gap-1.5 font-semibold text-[#1b5e20]"
+                                >
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  <span>{highlight}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         {isHeadquartersCard && (
                           <div className="mt-2.5 space-y-1.5 text-[11px]">
                             {resolvedContactNumbers.map((entry) => {

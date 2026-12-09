@@ -48,7 +48,6 @@ interface OrderValidateBody {
 }
 
 const recentIdempotencyCache = new Map<string, { timestamp: number; payload: unknown }>();
-const WESTERN_DISTRICTS = ['Colombo', 'Gampaha', 'Kalutara'];
 
 function pruneIdempotencyCache() {
   const now = Date.now();
@@ -414,16 +413,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    let shippingFee = calculateShippingLkr(subtotal, district);
-    if (websiteSettings) {
-      if (subtotal <= 0) {
-        shippingFee = 0;
-      } else {
-        const standard = websiteSettings.standardShippingFeeLkr ?? 450;
-        const outstation = websiteSettings.outstationShippingFeeLkr ?? 600;
-        shippingFee = WESTERN_DISTRICTS.includes(district) ? standard : outstation;
-      }
-    }
+    const shippingFee = calculateShippingLkr(subtotal, district);
 
     let discount = 0;
     let appliedCouponCode = '';

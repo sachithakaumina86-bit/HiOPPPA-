@@ -32,7 +32,7 @@ import { StoreImage } from '@/components/StoreImage';
 import { useStore } from '@/components/StoreContext';
 
 export default function CheckoutPage() {
-  const { contactSettings, footerSettings, calculateShipping } = useCms();
+  const { contactSettings, footerSettings, calculateShipping, websiteSettings } = useCms();
   const { hydratedCart, cartCount, cartSubtotal, emptyCart, showToast } = useStore();
 
   const [customerName, setCustomerName] = useState('');
@@ -335,7 +335,7 @@ export default function CheckoutPage() {
                 </span>
               </p>
               <p className="text-[#4a554a] tabular-nums">
-                Total Payable:{' '}
+                Items Payable:{' '}
                 <strong className="text-base text-[#1b5e20]">
                   {formatLkr(confirmedOrder.total)}
                 </strong>
@@ -345,6 +345,14 @@ export default function CheckoutPage() {
                     {confirmedOrder.couponCode ? ` • ${confirmedOrder.couponCode}` : ''})
                   </span>
                 )}
+              </p>
+              <p className="text-[11px] text-[#4a554a]">
+                Courier Fee:{' '}
+                <strong className="text-[#1b5e20]">
+                  {confirmedOrder.shippingFee > 0
+                    ? formatLkr(confirmedOrder.shippingFee)
+                    : 'Determined based on product weight after weighing & assessment.'}
+                </strong>
               </p>
             </div>
           </div>
@@ -924,16 +932,25 @@ export default function CheckoutPage() {
                     <span className="font-bold">-{formatLkr(activeDiscount)}</span>
                   </div>
                 )}
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[#4a554a]">Courier Fee ({district})</span>
-                  <span className="font-bold text-[#1b5e20]">
-                    {shippingFee === 0 ? 'FREE' : formatLkr(shippingFee)}
+                  <span className="font-bold text-xs text-[#1b5e20] text-right">
+                    {shippingFee === 0 ? 'Assessed by weight' : formatLkr(shippingFee)}
                   </span>
                 </div>
+                <p className="text-[11px] text-[#4a554a] pt-1 leading-relaxed">
+                  {websiteSettings.weightBasedDeliveryNote ||
+                    'Delivery fees are determined based on the weight of the products after parcel packing and assessment.'}
+                </p>
               </div>
 
               <div className="flex items-center justify-between tabular-nums">
-                <span className="text-base font-bold text-[#171c18]">Total Payable</span>
+                <div>
+                  <span className="text-base font-bold text-[#171c18] block">Items Total</span>
+                  <span className="text-[11px] text-[#717a6d]">
+                    + weight-based courier charge
+                  </span>
+                </div>
                 <span className="text-2xl font-extrabold text-[#1b5e20]">
                   {formatLkr(orderTotal)}
                 </span>

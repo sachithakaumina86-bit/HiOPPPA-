@@ -234,29 +234,14 @@ export function BusinessSettingsView() {
               3. Order Fulfillment &amp; Shipping
             </h3>
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="font-bold block mb-1">Colombo Standard Fee (LKR)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.standardShippingLkr}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, standardShippingLkr: Number(e.target.value) || 0 }))
-                  }
-                  className="w-full h-10 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Outstation Islandwide Fee (LKR)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.outstationShippingLkr}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, outstationShippingLkr: Number(e.target.value) || 0 }))
-                  }
-                  className="w-full h-10 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
+              <div className="col-span-2 p-3.5 rounded-xl bg-[#f0f5ee] border border-[#a5d6a7]/70 space-y-1">
+                <div className="text-xs font-extrabold text-[#1b5e20]">
+                  Weight-Based Post-Order Delivery Assessment Active
+                </div>
+                <p className="text-[11px] text-[#4a554a] leading-relaxed">
+                  Fixed Colombo and Outstation fees are disabled. Delivery charges are calculated from
+                  product weight after orders are packed and weighed.
+                </p>
               </div>
               <div className="col-span-2">
                 <label className="font-bold block mb-1">Target Dispatch SLA (Hours)</label>

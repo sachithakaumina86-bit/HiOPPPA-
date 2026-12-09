@@ -83,8 +83,8 @@ export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
   defaultDateRangePreset: 'last_30_days',
   defaultChartGranularity: 'daily',
   fiscalYearStartMonth: 1,
-  standardShippingLkr: SHIPPING_CONFIG.standardDeliveryFeeLkr,
-  outstationShippingLkr: SHIPPING_CONFIG.outstationDeliveryFeeLkr,
+  standardShippingLkr: 0,
+  outstationShippingLkr: 0,
 };
 
 function computeStockStatus(qty: number, reorderLevel: number): {
@@ -443,8 +443,8 @@ export async function saveBusinessSettings(
     defaultDateRangePreset: settings.defaultDateRangePreset || 'last_30_days',
     defaultChartGranularity: settings.defaultChartGranularity || 'daily',
     fiscalYearStartMonth: Math.max(1, Math.min(12, Math.round(Number(settings.fiscalYearStartMonth) || 1))),
-    standardShippingLkr: Math.max(0, Math.min(100000, Math.round(Number(settings.standardShippingLkr) || 0))),
-    outstationShippingLkr: Math.max(0, Math.min(100000, Math.round(Number(settings.outstationShippingLkr) || 0))),
+    standardShippingLkr: 0,
+    outstationShippingLkr: 0,
     updatedByEmail: actor.email,
     updatedAt: serverTimestamp(),
   });
@@ -458,11 +458,11 @@ export async function saveBusinessSettings(
       action: 'update',
       entityType: 'businessSettings',
       entityId: 'main',
-      summary: `Updated corporate business settings (low stock threshold: ${payload.lowStockThreshold}).`,
+      summary: `Updated corporate business settings (low stock threshold: ${payload.lowStockThreshold}, weight-based delivery active).`,
       previousValues: prevData
-        ? `threshold=${prevData.lowStockThreshold}, shipping=${prevData.standardShippingLkr}/${prevData.outstationShippingLkr}`
+        ? `threshold=${prevData.lowStockThreshold}, delivery=weight-based`
         : undefined,
-      updatedValues: `threshold=${payload.lowStockThreshold}, shipping=${payload.standardShippingLkr}/${payload.outstationShippingLkr}`,
+      updatedValues: `threshold=${payload.lowStockThreshold}, delivery=weight-based`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'businessSettings/main');
@@ -853,12 +853,7 @@ export async function createManualOrder(params: {
 
   const shippingFee = Math.max(
     0,
-    Math.round(
-      params.shippingFeeLkr ??
-        (cleanDistrict === 'Colombo' || cleanDistrict === 'Gampaha' || cleanDistrict === 'Kalutara'
-          ? SHIPPING_CONFIG.standardDeliveryFeeLkr
-          : SHIPPING_CONFIG.outstationDeliveryFeeLkr)
-    )
+    Math.round(params.shippingFeeLkr ?? SHIPPING_CONFIG.standardDeliveryFeeLkr)
   );
   const discount = Math.max(0, Math.min(subtotal, Math.round(params.discountLkr || 0)));
   const total = Math.max(0, subtotal + shippingFee - discount);
@@ -1149,6 +1144,7 @@ export async function updateOrderStatusAndNotes(params: {
   order: OrderRecord;
   orderStatus: OrderStatus;
   paymentStatus: PaymentStatus;
+  shippingFee?: number;
   internalNotes?: string;
 }, actor: ManagementActor): Promise<void> {
   const safeId = toSafeId(params.order.orderId, 'order');
@@ -1164,6 +1160,8 @@ export async function updateOrderStatusAndNotes(params: {
   }> = [];
   let couponCodeToIncrement = '';
   let previousStatusLog: OrderStatus = params.order.orderStatus;
+  let updatedTotalForAudit = params.order.total;
+  let updatedShippingForAudit = params.order.shippingFee;
 
   try {
     await runTransaction(db, async (tx) => {
@@ -1334,9 +1332,22 @@ export async function updateOrderStatusAndNotes(params: {
         couponCodeToIncrement = liveOrder.couponCode.trim().toUpperCase();
       }
 
+      const nextShippingFee =
+        typeof params.shippingFee === 'number' && Number.isFinite(params.shippingFee)
+          ? Math.max(0, Math.min(250000, Math.round(params.shippingFee)))
+          : Math.max(0, Math.round(liveOrder.shippingFee || 0));
+      const nextTotal = Math.max(
+        0,
+        Math.round((liveOrder.subtotal || 0) + nextShippingFee - (liveOrder.discount || 0))
+      );
+      updatedShippingForAudit = nextShippingFee;
+      updatedTotalForAudit = nextTotal;
+
       tx.update(orderRef, {
         orderStatus: params.orderStatus,
         paymentStatus: params.paymentStatus,
+        shippingFee: nextShippingFee,
+        total: nextTotal,
         internalNotes: cleanNotes,
         stockDeducted: nextStockDeducted,
         updatedAt: serverTimestamp(),
@@ -1358,7 +1369,7 @@ export async function updateOrderStatusAndNotes(params: {
           id: `tx_${safeId}`,
           orderId: safeId,
           customerName: sanitizeSingleLine(liveOrder.customerName, 120),
-          amountLkr: Math.max(0, Math.round(liveOrder.total)),
+          amountLkr: Math.max(0, Math.round(nextTotal)),
           paymentMethod: liveOrder.paymentMethod,
           paymentStatus: txPaid,
           transactionDate: (params.order.createdAt || new Date().toISOString()).slice(0, 10),
@@ -1378,8 +1389,8 @@ export async function updateOrderStatusAndNotes(params: {
           city: sanitizeSingleLine(liveOrder.city || 'Colombo', 80),
           addressLine: sanitizeSingleLine(liveOrder.addressLine || '', 300),
           totalOrders: 1,
-          totalSpentLkr: Math.max(0, Math.round(liveOrder.total)),
-          loyaltyTier: liveOrder.total >= 75000 ? 'vip' : 'standard',
+          totalSpentLkr: Math.max(0, Math.round(nextTotal)),
+          loyaltyTier: nextTotal >= 75000 ? 'vip' : 'standard',
           lastOrderAt: new Date().toISOString(),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -1415,9 +1426,9 @@ export async function updateOrderStatusAndNotes(params: {
       action: 'update',
       entityType: 'orders',
       entityId: safeId,
-      summary: `Updated order ${safeId} status from "${previousStatusLog}" to "${params.orderStatus}" (payment: ${params.paymentStatus}).`,
-      previousValues: `status=${previousStatusLog}, payment=${params.order.paymentStatus}`,
-      updatedValues: `status=${params.orderStatus}, payment=${params.paymentStatus}`,
+      summary: `Updated order ${safeId} status from "${previousStatusLog}" to "${params.orderStatus}" (payment: ${params.paymentStatus}, delivery fee: Rs. ${updatedShippingForAudit.toLocaleString()}, total: Rs. ${updatedTotalForAudit.toLocaleString()}).`,
+      previousValues: `status=${previousStatusLog}, payment=${params.order.paymentStatus}, shipping=${params.order.shippingFee}`,
+      updatedValues: `status=${params.orderStatus}, payment=${params.paymentStatus}, shipping=${updatedShippingForAudit}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `orders/${safeId}`);

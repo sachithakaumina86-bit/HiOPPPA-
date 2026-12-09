@@ -84,8 +84,6 @@ interface CmsContextValue {
 
 const CmsContext = createContext<CmsContextValue | undefined>(undefined);
 
-const WESTERN_DISTRICTS = ['Colombo', 'Gampaha', 'Kalutara'];
-
 const subscribePreviewParam = (cb: () => void) => {
   if (typeof window === 'undefined') return () => {};
   window.addEventListener('popstate', cb);
@@ -297,18 +295,54 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         }
         if (sec.sectionKey === 'trust-benefits') {
           const nextTrustCards = sec.config?.trustCards?.map((card) => {
-            const isLegacyColomboSupport =
-              card.id === 'support' || card.title.trim().toLowerCase() === 'colombo support';
-            if (!isLegacyColomboSupport) return card;
-            const nextDesc =
-              !card.description || card.description.includes('Local care team on WhatsApp')
-                ? `Direct care & dispatch desk at Matara Headquarters on ${contactSettings.whatsappDisplay} & ${contactSettings.email}.`
-                : card.description;
-            return {
-              ...card,
-              title: card.title.trim().toLowerCase() === 'colombo support' ? 'Matara Headquarters' : card.title,
-              description: nextDesc,
-            };
+            const lowerTitle = card.title.trim().toLowerCase();
+            if (card.id === 'support' || lowerTitle === 'colombo support') {
+              const nextDesc =
+                !card.description || card.description.includes('Local care team on WhatsApp')
+                  ? `Direct care & dispatch desk at Matara Headquarters on ${contactSettings.whatsappDisplay} & ${contactSettings.email}.`
+                  : card.description;
+              return {
+                ...card,
+                title: lowerTitle === 'colombo support' ? 'Matara Headquarters' : card.title,
+                description: nextDesc,
+              };
+            }
+            if (card.id === 'genuine' || lowerTitle === '100% genuine origin') {
+              return {
+                ...card,
+                title:
+                  lowerTitle === '100% genuine origin'
+                    ? '100% genuine korion Products'
+                    : card.title,
+                highlights:
+                  card.highlights && card.highlights.length > 0
+                    ? card.highlights
+                    : ['korian Cosmetics', 'Food Items', 'Global Products'],
+              };
+            }
+            if (card.id === 'shielded' || lowerTitle === 'temperature-shielded') {
+              return {
+                ...card,
+                highlights:
+                  card.highlights && card.highlights.length > 0
+                    ? card.highlights
+                    : ['Packed 100% securely', 'No damage', 'Possesses maximum quality'],
+              };
+            }
+            if (card.id === 'delivery' || lowerTitle === 'islandwide delivery') {
+              const hasLegacyFlatDeliveryCopy =
+                !card.description ||
+                card.description.includes('Fast 2–4 day tracked dispatch') ||
+                card.description.includes('Rs. 450') ||
+                card.description.includes('Rs. 600');
+              return {
+                ...card,
+                description: hasLegacyFlatDeliveryCopy
+                  ? 'Determined based on the weight of the products.'
+                  : card.description,
+              };
+            }
+            return card;
           });
           return {
             ...sec,
@@ -346,7 +380,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
   const policies = useMemo(() => {
     const source = fsPolicies && fsPolicies.length > 0 ? fsPolicies : DEFAULT_POLICIES;
-    return [...source].sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
+    return [...source]
+      .map((pol) => {
+        if (
+          (pol.slug === 'shipping-policy' || pol.id === 'shipping-policy') &&
+          (/Rs\.\s*450|Rs\.\s*600|Outstation/i.test(pol.content || '') ||
+            /Rs\.\s*450|Rs\.\s*600/i.test(pol.summary || ''))
+        ) {
+          const defaultShippingPolicy = DEFAULT_POLICIES.find((d) => d.id === 'shipping-policy');
+          return defaultShippingPolicy ? { ...pol, ...defaultShippingPolicy } : pol;
+        }
+        return pol;
+      })
+      .sort((a, b) => (a.displayOrder ?? 999) - (b.displayOrder ?? 999));
   }, [fsPolicies]);
 
   const footerSettings = useMemo(() => {
@@ -410,13 +456,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const calculateShipping = useMemo(
-    () => (subtotal: number, district: string) => {
-      if (subtotal <= 0) return 0;
-      const standard = websiteSettings.standardShippingFeeLkr ?? 450;
-      const outstation = websiteSettings.outstationShippingFeeLkr ?? 600;
-      return WESTERN_DISTRICTS.includes(district) ? standard : outstation;
-    },
-    [websiteSettings.outstationShippingFeeLkr, websiteSettings.standardShippingFeeLkr]
+    () => (_subtotal: number, _district: string) => 0,
+    []
   );
 
   return (

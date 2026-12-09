@@ -406,20 +406,22 @@ export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSection[] = [
       trustCards: [
         {
           id: 'genuine',
-          title: '100% Genuine Origin',
+          title: '100% genuine korion Products',
           description: 'Direct Incheon trade routes and verified customs documentation.',
+          highlights: ['korian Cosmetics', 'Food Items', 'Global Products'],
           iconKey: 'shield',
         },
         {
           id: 'shielded',
           title: 'Temperature-Shielded',
           description: 'Protected air shipping preserving delicate skincare actives and ramyun noodles.',
+          highlights: ['Packed 100% securely', 'No damage', 'Possesses maximum quality'],
           iconKey: 'thermometer',
         },
         {
           id: 'delivery',
           title: 'Islandwide Delivery',
-          description: 'Fast 2–4 day tracked dispatch to Colombo, Kandy, Galle, and all 25 districts.',
+          description: 'Determined based on the weight of the products.',
           iconKey: 'truck',
         },
         {
@@ -584,9 +586,9 @@ export const DEFAULT_POLICIES: WebsitePolicy[] = [
     id: 'shipping-policy',
     slug: 'shipping-policy',
     title: 'Shipping & Delivery Policy',
-    summary: 'Islandwide express courier across all 25 Sri Lankan districts.',
+    summary: 'Islandwide express courier across all 25 Sri Lankan districts with weight-based pricing.',
     content:
-      '- Colombo & Western Province (Colombo, Gampaha, Kalutara): 1–2 business days (Rs. 450).\n- Outstation & All Remaining Districts: 2–4 business days (Rs. 600).\n- Every parcel is packed in heat-insulated protective cartons for delicate clinical serums and authentic ramyun noodles.',
+      '- Islandwide Courier (All 25 Districts): Delivery fees are determined based on the weight of the products in your order.\n- Exact parcel weight is measured during dispatch packing, and the final delivery charge is confirmed via WhatsApp / order dispatch update.\n- Every parcel is packed in heat-insulated protective cartons for delicate clinical serums and authentic ramyun noodles.',
     displayOrder: 2,
     status: 'published',
   },
@@ -663,8 +665,10 @@ export const DEFAULT_WEBSITE_SETTINGS: WebsiteSettings = {
   newsletterHeading: 'STAY IN THE LOOP',
   newsletterDescription:
     'Discover new Korean arrivals, spicy ramyun drops, seasonal restocks, and exclusive flash deals before anyone else in Sri Lanka.',
-  standardShippingFeeLkr: SHIPPING_CONFIG.standardDeliveryFeeLkr,
-  outstationShippingFeeLkr: SHIPPING_CONFIG.outstationDeliveryFeeLkr,
+  standardShippingFeeLkr: 0,
+  outstationShippingFeeLkr: 0,
+  weightBasedDeliveryNote:
+    'Islandwide delivery fees are determined based on the weight of the products and confirmed upon parcel weighing & dispatch.',
   gaMeasurementId: '',
   holidaySnowEnabled: true,
   holidaySnowIntensity: 45,

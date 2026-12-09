@@ -596,13 +596,16 @@ export function OverviewContentManager({
             id: 'main',
             websiteName: w.websiteName.trim() || 'HI OPPA',
             logoUrl: w.logoUrl.trim() || DEFAULT_WEBSITE_SETTINGS.logoUrl,
-            standardShippingFeeLkr: Math.max(0, Number(w.standardShippingFeeLkr ?? 450)),
-            outstationShippingFeeLkr: Math.max(0, Number(w.outstationShippingFeeLkr ?? 600)),
+            standardShippingFeeLkr: 0,
+            outstationShippingFeeLkr: 0,
+            weightBasedDeliveryNote:
+              w.weightBasedDeliveryNote?.trim() ||
+              'Islandwide delivery fees are determined based on the weight of the products and confirmed upon parcel weighing & dispatch.',
             catalogInitialized: true,
           },
           actor
         );
-        onNotify('Saved storefront branding, announcement, and delivery pricing.');
+        onNotify('Saved storefront branding, announcement, and weight-based delivery policy.');
       } else if (editModal.kind === 'contact') {
         const ct = editModal.data;
         const numbers = getResolvedContactNumbers(ct);
@@ -1351,7 +1354,7 @@ export function OverviewContentManager({
               <div className="flex items-center gap-2">
                 <Globe className="w-4 h-4 text-[#1b5e20]" />
                 <h3 className="text-sm font-extrabold text-[#171c18]">
-                  Storefront Logos, Copy &amp; Delivery Rates
+                  Storefront Logos, Copy &amp; Delivery Policy
                 </h3>
               </div>
               <button
@@ -1421,16 +1424,14 @@ export function OverviewContentManager({
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2 py-1 border-b border-[#e6ebe6]">
-                <span className="text-[#4a554a] font-semibold">Colombo / Western Shipping</span>
-                <span className="text-[#1b5e20] font-extrabold tabular-nums">
-                  {formatLkr(websiteSettings.standardShippingFeeLkr ?? 450)}
+                <span className="text-[#4a554a] font-semibold">Islandwide Delivery Fee Mode</span>
+                <span className="text-[#1b5e20] font-extrabold">
+                  Determined by Product Weight
                 </span>
               </div>
-              <div className="flex items-center justify-between gap-2 py-1">
-                <span className="text-[#4a554a] font-semibold">Outstation Delivery Fee</span>
-                <span className="text-[#1b5e20] font-extrabold tabular-nums">
-                  {formatLkr(websiteSettings.outstationShippingFeeLkr ?? 600)}
-                </span>
+              <div className="py-1 text-[11px] text-[#4a554a]">
+                {websiteSettings.weightBasedDeliveryNote ||
+                  'Delivery fees are determined based on the weight of the products and confirmed upon weighing & dispatch.'}
               </div>
             </div>
           </div>
@@ -1547,7 +1548,7 @@ export function OverviewContentManager({
                   : editModal.kind === 'collection'
                   ? `Edit Collection: ${editModal.data.title}`
                   : editModal.kind === 'website'
-                  ? 'Edit Storefront Branding, Announcement & Delivery Rates'
+                  ? 'Edit Storefront Branding, Announcement & Delivery Policy'
                   : 'Edit Contact & Checkout Bank Accounts'}
               </h3>
               <button
@@ -2334,45 +2335,30 @@ export function OverviewContentManager({
                         className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"
                       />
                     </div>
-                    <div>
+                    <div className="sm:col-span-2">
                       <label className="font-bold block mb-1">
-                        Colombo / Western Delivery Fee (LKR)
+                        Weight-Based Delivery Policy Note
                       </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editModal.data.standardShippingFeeLkr ?? 450}
+                      <textarea
+                        rows={2}
+                        value={
+                          editModal.data.weightBasedDeliveryNote ||
+                          'Islandwide delivery fees are determined based on the weight of the products and confirmed upon parcel weighing & dispatch.'
+                        }
                         onChange={(e) =>
                           setEditModal({
                             kind: 'website',
                             data: {
                               ...editModal.data,
-                              standardShippingFeeLkr: Number(e.target.value),
+                              weightBasedDeliveryNote: e.target.value,
                             },
                           })
                         }
-                        className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 tabular-nums"
+                        className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"
                       />
-                    </div>
-                    <div>
-                      <label className="font-bold block mb-1">
-                        Outstation Delivery Fee (LKR)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={editModal.data.outstationShippingFeeLkr ?? 600}
-                        onChange={(e) =>
-                          setEditModal({
-                            kind: 'website',
-                            data: {
-                              ...editModal.data,
-                              outstationShippingFeeLkr: Number(e.target.value),
-                            },
-                          })
-                        }
-                        className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 tabular-nums"
-                      />
+                      <p className="text-[11px] text-[#4a554a] mt-1">
+                        Delivery fees are calculated dynamically from ordered product weight after placement rather than fixed location rates.
+                      </p>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">

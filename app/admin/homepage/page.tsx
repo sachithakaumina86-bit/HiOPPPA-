@@ -74,11 +74,51 @@ function HomepageBuilderContent() {
                 ...sec,
                 config: {
                   ...sec.config,
-                  trustCards: sec.config.trustCards.map((card) =>
-                    card.title.trim().toLowerCase() === 'colombo support'
-                      ? { ...card, title: 'Matara Headquarters' }
-                      : card
-                  ),
+                  trustCards: sec.config.trustCards.map((card) => {
+                    const lowerTitle = card.title.trim().toLowerCase();
+                    if (card.id === 'support' || lowerTitle === 'colombo support') {
+                      return {
+                        ...card,
+                        title: lowerTitle === 'colombo support' ? 'Matara Headquarters' : card.title,
+                      };
+                    }
+                    if (card.id === 'genuine' || lowerTitle === '100% genuine origin') {
+                      return {
+                        ...card,
+                        title:
+                          lowerTitle === '100% genuine origin'
+                            ? '100% genuine korion Products'
+                            : card.title,
+                        highlights:
+                          card.highlights && card.highlights.length > 0
+                            ? card.highlights
+                            : ['korian Cosmetics', 'Food Items', 'Global Products'],
+                      };
+                    }
+                    if (card.id === 'shielded' || lowerTitle === 'temperature-shielded') {
+                      return {
+                        ...card,
+                        highlights:
+                          card.highlights && card.highlights.length > 0
+                            ? card.highlights
+                            : ['Packed 100% securely', 'No damage', 'Possesses maximum quality'],
+                      };
+                    }
+                    if (card.id === 'delivery' || lowerTitle === 'islandwide delivery') {
+                      const hasLegacyCopy =
+                        !card.description ||
+                        card.description.includes('Fast 2–4 day tracked dispatch') ||
+                        card.description.includes('Rs. 450') ||
+                        card.description.includes('Rs. 600');
+                      return {
+                        ...card,
+                        description: hasLegacyCopy
+                          ? 'Determined based on the weight of the products.'
+                          : card.description,
+                      };
+                    }
+                    return card;
+                  }),
                 },
               };
             }
@@ -774,6 +814,31 @@ function HomepageBuilderContent() {
                           placeholder="Card description"
                           className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5"
                         />
+                        {card.id !== 'support' && card.iconKey !== 'headphones' && (
+                          <div>
+                            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#1b5e20] mb-1">
+                              Green Highlights (one per line)
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={(card.highlights || []).join('\n')}
+                              onChange={(e) => {
+                                const nextCards = [...(editing.config.trustCards || [])];
+                                const lines = e.target.value
+                                  .split('\n')
+                                  .map((item) => item.trim())
+                                  .filter(Boolean);
+                                nextCards[cIdx] = { ...card, highlights: lines };
+                                setEditing({
+                                  ...editing,
+                                  config: { ...editing.config, trustCards: nextCards },
+                                });
+                              }}
+                              placeholder="One green highlight per line"
+                              className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5 text-[11px]"
+                            />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>

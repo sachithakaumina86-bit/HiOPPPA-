@@ -83,13 +83,24 @@ export function toSafeId(input: string, fallbackPrefix = 'item'): string {
   return cleaned || `${fallbackPrefix}_${Date.now()}`;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object') return false;
+  if (value instanceof Timestamp || value instanceof Date) return false;
+  // Firestore FieldValue sentinels (e.g. serverTimestamp(), increment()) carry non-Object prototypes
+  // or internal _methodName markers — preserve them intact for Firestore SDK serialization.
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return false;
+  if ('_methodName' in value) return false;
+  return true;
+}
+
 export function stripUndefined<T>(value: T): T {
   if (Array.isArray(value)) {
     return value.map((item) => stripUndefined(item)) as unknown as T;
   }
-  if (value && typeof value === 'object' && !(value instanceof Timestamp)) {
+  if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(value)) {
       if (v !== undefined) {
         out[k] = stripUndefined(v);
       }

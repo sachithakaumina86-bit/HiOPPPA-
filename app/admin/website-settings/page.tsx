@@ -56,8 +56,11 @@ function WebsiteSettingsContent() {
           logoUrl: form.logoUrl.trim() || '/assets/aistudio/hi-oppa-logo_a658686b.png',
           currencyCode: form.currencyCode.trim() || 'LKR',
           currencySymbol: form.currencySymbol.trim() || 'Rs.',
-          standardShippingFeeLkr: Math.max(0, Number(form.standardShippingFeeLkr ?? 450)),
-          outstationShippingFeeLkr: Math.max(0, Number(form.outstationShippingFeeLkr ?? 600)),
+          standardShippingFeeLkr: 0,
+          outstationShippingFeeLkr: 0,
+          weightBasedDeliveryNote:
+            form.weightBasedDeliveryNote?.trim() ||
+            'Islandwide delivery fees are determined based on the weight of the products and confirmed upon parcel weighing & dispatch.',
         },
         actor
       );
@@ -283,46 +286,40 @@ function WebsiteSettingsContent() {
           </section>
 
           <section className="bg-white rounded-2xl border border-[#e6ebe6] p-6 shadow-xs space-y-4">
-            <div className="flex items-center gap-2 pb-2 border-b border-[#e6ebe6]">
-              <Truck className="w-4 h-4 text-[#1b5e20]" />
-              <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#171c18]">
-                Islandwide Delivery Fees &amp; Analytics
-              </h2>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="font-bold block mb-1">
-                  Colombo / Western Province Fee ({form.currencyCode})
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.standardShippingFeeLkr ?? 450}
-                  onChange={(e) =>
-                    updateForm({ standardShippingFeeLkr: Number(e.target.value) })
-                  }
-                  className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 tabular-nums"
-                />
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#e6ebe6]">
+              <div className="flex items-center gap-2">
+                <Truck className="w-4 h-4 text-[#1b5e20]" />
+                <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#171c18]">
+                  Islandwide Delivery Fees &amp; Analytics
+                </h2>
               </div>
-              <div>
-                <label className="font-bold block mb-1">
-                  Outstation Districts Fee ({form.currencyCode})
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.outstationShippingFeeLkr ?? 600}
-                  onChange={(e) =>
-                    updateForm({ outstationShippingFeeLkr: Number(e.target.value) })
-                  }
-                  className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 tabular-nums"
-                />
-              </div>
+              <span className="px-2.5 py-0.5 rounded bg-[#e8f5e9] border border-[#a5d6a7] text-[#1b5e20] text-[10px] font-extrabold uppercase tracking-wider">
+                Weight-Based Pricing
+              </span>
             </div>
-            <p className="text-[11px] text-[#4a554a]">
-              Checkout delivery totals and WhatsApp order summaries update immediately when you save
-              these Sri Lankan courier rates.
-            </p>
+            <div className="p-3.5 rounded-xl bg-[#f0f5ee] border border-[#a5d6a7]/70 space-y-1.5">
+              <p className="text-xs font-extrabold text-[#1b5e20]">
+                Delivery charges are determined based on the weight of the products
+              </p>
+              <p className="text-[11px] text-[#4a554a] leading-relaxed">
+                Fixed Colombo/Western Province vs Outstation shipping rates are disabled. Courier charges
+                are assessed based on total parcel weight after order placement and parcel packing.
+              </p>
+            </div>
+            <div>
+              <label className="font-bold block mb-1">
+                Weight-Based Delivery Policy Note (Shown at Cart &amp; Checkout)
+              </label>
+              <textarea
+                rows={2}
+                value={
+                  form.weightBasedDeliveryNote ||
+                  'Islandwide delivery fees are determined based on the weight of the products and confirmed upon parcel weighing & dispatch.'
+                }
+                onChange={(e) => updateForm({ weightBasedDeliveryNote: e.target.value })}
+                className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2"
+              />
+            </div>
             <div className="pt-2 border-t border-[#e6ebe6]">
               <label className="font-bold block mb-1">Google Analytics Measurement ID (Optional)</label>
               <input

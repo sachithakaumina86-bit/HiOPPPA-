@@ -216,6 +216,7 @@ export interface TrustBenefitCard {
   id: string;
   title: string;
   description: string;
+  highlights?: string[];
   iconKey: 'shield' | 'thermometer' | 'truck' | 'headphones';
 }
 
@@ -412,6 +413,7 @@ export interface WebsiteSettings {
   newsletterDescription?: string;
   standardShippingFeeLkr?: number;
   outstationShippingFeeLkr?: number;
+  weightBasedDeliveryNote?: string;
   gaMeasurementId?: string;
   catalogInitialized?: boolean;
   holidaySnowEnabled?: boolean;

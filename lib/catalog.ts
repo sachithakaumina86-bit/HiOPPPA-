@@ -122,8 +122,14 @@ export function buildWhatsAppOrderMessage(order: WhatsAppOrderPayload): string {
           `Promo Discount${order.couponCode ? ` (${order.couponCode})` : ''}: -${formatLkr(order.discount)}`,
         ]
       : []),
-    `Courier Fee: ${order.shippingFee === 0 ? 'FREE' : formatLkr(order.shippingFee)}`,
-    `*Total Payable: ${formatLkr(order.total)}*`,
+    `Courier Fee: ${
+      order.shippingFee > 0
+        ? formatLkr(order.shippingFee)
+        : 'Determined based on product weight'
+    }`,
+    `*Total Payable: ${formatLkr(order.total)}${
+      order.shippingFee === 0 ? ' (+ weight-based courier fee)' : ''
+    }*`,
   ];
 
   return lines.join('\n');
@@ -152,9 +158,10 @@ export const BANK_TRANSFER_PLACEHOLDER = {
 };
 
 export const SHIPPING_CONFIG = {
-  standardDeliveryFeeLkr: 450, // Configurable placeholder standard domestic courier rate
-  outstationDeliveryFeeLkr: 600,
-  westernDistricts: ['Colombo', 'Gampaha', 'Kalutara'],
+  pricingMode: 'weight_based' as const,
+  standardDeliveryFeeLkr: 0,
+  outstationDeliveryFeeLkr: 0,
+  weightBasedNotice: 'Determined based on the weight of the products.',
 };
 
 export const SRI_LANKA_DISTRICTS: string[] = [
@@ -185,13 +192,8 @@ export const SRI_LANKA_DISTRICTS: string[] = [
   'Kegalle',
 ];
 
-export function calculateShippingLkr(subtotalLkr: number, district: string): number {
-  if (subtotalLkr <= 0) {
-    return 0;
-  }
-  return SHIPPING_CONFIG.westernDistricts.includes(district)
-    ? SHIPPING_CONFIG.standardDeliveryFeeLkr
-    : SHIPPING_CONFIG.outstationDeliveryFeeLkr;
+export function calculateShippingLkr(_subtotalLkr: number, _district?: string): number {
+  return 0;
 }
 
 export function formatLkr(amount: number): string {

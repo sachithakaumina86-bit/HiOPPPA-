@@ -218,29 +218,30 @@ export default function CartPage() {
                 Order Summary
               </h2>
 
-              <div>
-                <label
-                  htmlFor="cart-district-select"
-                  className="block text-[11px] font-bold uppercase tracking-wider text-[#4a554a] mb-1.5"
-                >
-                  Delivery District Estimator (Sri Lanka)
-                </label>
-                <select
-                  id="cart-district-select"
-                  value={estimateDistrict}
-                  onChange={(e) => setEstimateDistrict(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-[#e2e8e2] bg-[#f5f7f5] text-xs font-semibold text-[#171c18] focus:outline-none focus:border-[#1b5e20]"
-                >
-                  {SRI_LANKA_DISTRICTS.map((district) => (
-                    <option key={district} value={district}>
-                      {district} District
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-[#717a6d] mt-1.5">
-                  Domestic courier rates: Western Province Rs.{' '}
-                  {websiteSettings.standardShippingFeeLkr ?? 450}, Outstation Rs.{' '}
-                  {websiteSettings.outstationShippingFeeLkr ?? 600}.
+              <div className="p-3.5 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2] space-y-2">
+                <div>
+                  <label
+                    htmlFor="cart-district-select"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-[#4a554a] mb-1.5"
+                  >
+                    Delivery Coverage (All 25 Districts)
+                  </label>
+                  <select
+                    id="cart-district-select"
+                    value={estimateDistrict}
+                    onChange={(e) => setEstimateDistrict(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-lg border border-[#e2e8e2] bg-white text-xs font-semibold text-[#171c18] focus:outline-none focus:border-[#1b5e20]"
+                  >
+                    {SRI_LANKA_DISTRICTS.map((district) => (
+                      <option key={district} value={district}>
+                        {district} District
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <p className="text-[11px] text-[#4a554a] leading-relaxed">
+                  {websiteSettings.weightBasedDeliveryNote ||
+                    'Delivery fees are determined based on the weight of the products and confirmed once your parcel is weighed for dispatch.'}
                 </p>
               </div>
 
@@ -249,16 +250,19 @@ export default function CartPage() {
                   <span className="text-[#4a554a]">Subtotal ({cartCount} items)</span>
                   <span className="font-bold text-[#171c18]">{formatLkr(cartSubtotal)}</span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#4a554a]">Estimated Delivery ({estimateDistrict})</span>
-                  <span className="font-bold text-[#1b5e20]">
-                    {estimatedShipping === 0 ? 'FREE' : formatLkr(estimatedShipping)}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[#4a554a]">Islandwide Delivery ({estimateDistrict})</span>
+                  <span className="font-bold text-xs text-[#1b5e20] text-right">
+                    {estimatedShipping === 0 ? 'Based on product weight' : formatLkr(estimatedShipping)}
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center justify-between tabular-nums">
-                <span className="text-base font-bold text-[#171c18]">Estimated Total</span>
+                <div>
+                  <span className="text-base font-bold text-[#171c18] block">Items Total</span>
+                  <span className="text-[11px] text-[#717a6d]">+ weight-based delivery fee</span>
+                </div>
                 <span className="text-2xl font-extrabold text-[#1b5e20]">
                   {formatLkr(estimatedTotal)}
                 </span>

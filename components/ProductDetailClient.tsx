@@ -797,8 +797,8 @@ export function ProductDetailClient({
                   <h4 className="text-sm font-bold text-[#171c18] uppercase">
                     Islandwide Sri Lanka Delivery
                   </h4>
-                  <p>• Colombo &amp; Suburbs: 1 – 2 business days via prompt express courier.</p>
-                  <p>• Outstation / All 25 Districts: 2 – 4 business days.</p>
+                  <p>• Express Courier Dispatch across all 25 Sri Lankan districts.</p>
+                  <p>• Delivery Fees: Determined based on the weight of the products in your order.</p>
                 </div>
                 <div className="space-y-2">
                   <h4 className="text-sm font-bold text-[#171c18] uppercase">
