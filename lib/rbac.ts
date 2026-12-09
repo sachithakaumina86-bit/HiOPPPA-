@@ -73,6 +73,14 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     supportsExport: true,
   },
   {
+    key: 'pricing',
+    label: 'Pricing & Tiers (Wholesale / Bulk / Special)',
+    description: 'View or manage private wholesale rates, bulk quantity tiers, and special customer quotations.',
+    group: 'Catalog & Pricing',
+    ownerOnly: false,
+    supportsExport: true,
+  },
+  {
     key: 'categories',
     label: 'Categories',
     description: 'Organize product categories across K-Beauty, K-Food, and Lifestyle.',
@@ -206,6 +214,7 @@ export function createDefaultDirectorPermissions(): DirectorPermissions {
     purchaseOrders: { view: true, create: true, edit: true, delete: false, approve: false },
     customers: { view: true, create: true, edit: true, delete: false, export: false },
     products: { view: true, create: false, edit: true, delete: false, export: true },
+    pricing: { ...NO_ACCESS },
     categories: { view: true, create: false, edit: false, delete: false },
     brands: { view: true, create: false, edit: false, delete: false },
     collections: { view: true, create: false, edit: false, delete: false },

@@ -27,6 +27,7 @@ import {
   sanitizeSingleLine,
   toSafeUserMessage,
 } from './security';
+import { resolveAuthorizedProductUnitPrice } from './pricing-utils';
 import {
   AuditLogRecord,
   AvailabilityStatus,
@@ -43,10 +44,13 @@ import {
   PaymentMethod,
   PaymentRecord,
   PaymentStatus,
+  PricingType,
   Product,
+  ProductPricingConfig,
   PurchaseOrder,
   ReturnRecord,
   SalesTransaction,
+  SpecialQuotationPrice,
   StockMovement,
   SupplierRecord,
   WorkspaceRole,
@@ -749,7 +753,12 @@ export async function createManualOrder(params: {
   deliveryNotes?: string;
   paymentMethod: PaymentMethod;
   source: 'manual' | 'whatsapp';
-  items: { product: Product; quantity: number }[];
+  items: {
+    product: Product;
+    quantity: number;
+    pricingType?: PricingType;
+    specialQuotationId?: string;
+  }[];
   discountLkr?: number;
   shippingFeeLkr?: number;
   couponCode?: string;
@@ -771,25 +780,75 @@ export async function createManualOrder(params: {
   const orderId = `HO-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
   const customerDocId = toSafeId(cleanPhone.replace(/\D/g, '') || cleanEmail || cleanName, 'cust');
 
+  // Preload authorized pricing records for any non-retail order lines
+  const pricingCache = new Map<string, ProductPricingConfig | null>();
+  const specialQuoteCache = new Map<string, SpecialQuotationPrice | null>();
+  for (const entry of params.items.slice(0, 50)) {
+    const pType = entry.pricingType || 'retail';
+    if (pType === 'wholesale' || pType === 'bulk') {
+      const pid = toSafeId(entry.product.id, 'prod');
+      if (!pricingCache.has(pid)) {
+        const snap = await getDoc(doc(db, 'productPricing', pid));
+        pricingCache.set(pid, snap.exists() ? (snap.data() as ProductPricingConfig) : null);
+      }
+    }
+    if (pType === 'special_quotation' && entry.specialQuotationId) {
+      const qid = toSafeId(entry.specialQuotationId, 'sq');
+      if (!specialQuoteCache.has(qid)) {
+        const snap = await getDoc(doc(db, 'specialQuotations', qid));
+        specialQuoteCache.set(qid, snap.exists() ? (snap.data() as SpecialQuotationPrice) : null);
+      }
+    }
+  }
+
   let subtotal = 0;
   let itemCount = 0;
   const orderItems: OrderItem[] = params.items.slice(0, 50).map((entry, idx) => {
-    const qty = Math.max(1, Math.min(99, Math.round(entry.quantity || 1)));
-    const unitPrice = Math.max(0, Math.round(entry.product.priceLkr));
-    const lineTotal = unitPrice * qty;
-    subtotal += lineTotal;
+    const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
+    const pType: PricingType = entry.pricingType || 'retail';
+    const pid = toSafeId(entry.product.id, 'prod');
+    const quoteObj = entry.specialQuotationId
+      ? specialQuoteCache.get(toSafeId(entry.specialQuotationId, 'sq')) || undefined
+      : undefined;
+
+    const resolved = resolveAuthorizedProductUnitPrice({
+      product: entry.product,
+      productPricing: pricingCache.get(pid) || null,
+      specialQuotations: quoteObj ? [quoteObj] : [],
+      requestedPricingType: pType,
+      quantity: qty,
+      specialQuotationId: entry.specialQuotationId,
+      customerId: customerDocId,
+      customerEmail: cleanEmail,
+      customerPhone: cleanPhone,
+      allowNonRetailPrices: true,
+    });
+
+    if (!resolved.ok) {
+      throw new Error(resolved.error);
+    }
+
+    subtotal += resolved.lineTotalLkr;
     itemCount += qty;
-    return {
+    return stripUndefined({
       id: `${orderId}_item_${idx + 1}`,
       orderId,
       customerId: customerDocId,
       productId: entry.product.id,
       productName: sanitizeSingleLine(entry.product.name, 200),
       variantLabel: sanitizeSingleLine(entry.product.packSummary || 'Standard', 120),
-      unitPrice,
+      unitPrice: resolved.unitPriceLkr,
       quantity: qty,
-      lineTotal,
-    };
+      lineTotal: resolved.lineTotalLkr,
+      pricingType: resolved.pricingType,
+      pricingTierLabel: sanitizeSingleLine(resolved.tierLabel, 120),
+      specialQuotationId: resolved.specialQuotationId,
+      eligibilityRef: resolved.eligibilityRef
+        ? sanitizeSingleLine(resolved.eligibilityRef, 120)
+        : undefined,
+      listUnitPriceLkr: resolved.listUnitPriceLkr,
+      discountAppliedLkr: resolved.discountAppliedLkr,
+    });
   });
 
   const shippingFee = Math.max(
@@ -817,7 +876,7 @@ export async function createManualOrder(params: {
   if (shouldDeduct) {
     for (const entry of params.items.slice(0, 50)) {
       const pid = toSafeId(entry.product.id, 'prod');
-      const qty = Math.max(1, Math.min(99, Math.round(entry.quantity || 1)));
+      const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
       const existing = aggregatedQty.get(pid);
       if (existing) existing.qty += qty;
       else aggregatedQty.set(pid, { product: entry.product, qty });

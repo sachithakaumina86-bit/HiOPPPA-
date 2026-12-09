@@ -29,6 +29,11 @@ import {
   ManagementActor,
   updateOrderStatusAndNotes,
 } from '@/lib/management-service';
+import {
+  formatPricingTypeLabel,
+  isSpecialQuotationCurrentlyValid,
+  resolveAuthorizedProductUnitPrice,
+} from '@/lib/pricing-utils';
 import { toSafeUserMessage } from '@/lib/security';
 import {
   AuditLogRecord,
@@ -36,6 +41,9 @@ import {
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
+  PricingType,
+  ProductPricingConfig,
+  SpecialQuotationPrice,
 } from '@/lib/types';
 
 const STATUS_OPTIONS: OrderStatus[] = [
@@ -67,13 +75,18 @@ const DATE_PRESETS: { key: DateFilterPreset; label: string }[] = [
 export function OrdersModule({
   orders,
   auditLogs = [],
+  productPricingConfigs = [],
+  specialQuotations = [],
 }: {
   orders: OrderRecord[];
   auditLogs?: AuditLogRecord[];
+  productPricingConfigs?: ProductPricingConfig[];
+  specialQuotations?: SpecialQuotationPrice[];
 }) {
   const { user, role, hasPermission } = useAdminAuth();
   const { products, websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
+  const canUseTieredPricing = role === 'owner' || hasPermission('pricing', 'view');
 
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>(() => {
     if (typeof window === 'undefined') return 'all';
@@ -104,12 +117,27 @@ export function OrdersModule({
   const [newSource, setNewSource] = useState<'manual' | 'whatsapp'>('whatsapp');
   const [newNotes, setNewNotes] = useState('');
   const [newDiscount, setNewDiscount] = useState(0);
-  const [draftLines, setDraftLines] = useState<{ productId: string; quantity: number }[]>([]);
+  const [draftLines, setDraftLines] = useState<
+    {
+      productId: string;
+      quantity: number;
+      pricingType: PricingType;
+      specialQuotationId?: string;
+    }[]
+  >([]);
   const [creating, setCreating] = useState(false);
 
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const pricingConfigMap = useMemo(() => {
+    const map = new Map<string, ProductPricingConfig>();
+    for (const cfg of productPricingConfigs) {
+      map.set(cfg.productId || cfg.id, cfg);
+    }
+    return map;
+  }, [productPricingConfigs]);
 
   const canCreate = hasPermission('orders', 'create');
   const canEdit = hasPermission('orders', 'edit');
@@ -190,22 +218,99 @@ export function OrdersModule({
   const handleAddDraftLine = () => {
     const firstProd = products[0];
     if (!firstProd) return;
-    setDraftLines((prev) => [...prev, { productId: firstProd.id, quantity: 1 }]);
+    setDraftLines((prev) => [
+      ...prev,
+      { productId: firstProd.id, quantity: 1, pricingType: 'retail' },
+    ]);
   };
+
+  const draftPreview = useMemo(() => {
+    return draftLines.map((line) => {
+      const prod = products.find((p) => p.id === line.productId);
+      if (!prod) return { ok: false as const, error: 'Product not found.' };
+      const pType: PricingType = canUseTieredPricing ? line.pricingType || 'retail' : 'retail';
+      return resolveAuthorizedProductUnitPrice({
+        product: prod,
+        productPricing: pricingConfigMap.get(prod.id) || null,
+        specialQuotations,
+        requestedPricingType: pType,
+        quantity: line.quantity,
+        specialQuotationId: line.specialQuotationId,
+        customerEmail: newCustomerEmail,
+        customerPhone: newCustomerPhone,
+        allowNonRetailPrices: canUseTieredPricing,
+      });
+    });
+  }, [
+    canUseTieredPricing,
+    draftLines,
+    newCustomerEmail,
+    newCustomerPhone,
+    pricingConfigMap,
+    products,
+    specialQuotations,
+  ]);
 
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!actor || !canCreate || creating) return;
+    if (!actor || !canCreate || creating || !user) return;
     setCreating(true);
     setError(null);
     setNotice(null);
     try {
+      const firstInvalid = draftPreview.find((r) => !r.ok);
+      if (firstInvalid && !firstInvalid.ok) {
+        throw new Error(firstInvalid.error);
+      }
+
       const resolvedItems = draftLines
         .map((line) => {
           const prod = products.find((p) => p.id === line.productId);
-          return prod ? { product: prod, quantity: line.quantity } : null;
+          const pricingType: PricingType = canUseTieredPricing ? line.pricingType || 'retail' : 'retail';
+          return prod
+            ? {
+                product: prod,
+                quantity: line.quantity,
+                pricingType,
+                specialQuotationId:
+                  pricingType === 'special_quotation' ? line.specialQuotationId : undefined,
+              }
+            : null;
         })
-        .filter((x): x is { product: (typeof products)[number]; quantity: number } => Boolean(x));
+        .filter(
+          (
+            x
+          ): x is {
+            product: (typeof products)[number];
+            quantity: number;
+            pricingType: PricingType;
+            specialQuotationId: string | undefined;
+          } => Boolean(x)
+        );
+
+      // Server-side authoritative pricing check before persisting order
+      const idToken = await user.getIdToken();
+      const verifyRes = await fetch('/api/pricing/validate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          customerEmail: newCustomerEmail,
+          customerPhone: newCustomerPhone,
+          items: resolvedItems.map((it) => ({
+            productId: it.product.id,
+            quantity: it.quantity,
+            pricingType: it.pricingType,
+            specialQuotationId: it.specialQuotationId,
+          })),
+        }),
+      });
+      const verifyJson = (await verifyRes.json()) as { validated?: boolean; error?: string };
+      if (!verifyRes.ok || !verifyJson.validated) {
+        throw new Error(verifyJson.error || 'Server pricing validation rejected one or more line items.');
+      }
 
       const created = await createManualOrder(
         {
@@ -346,7 +451,7 @@ export function OrdersModule({
                 type="button"
                 onClick={() => {
                   if (draftLines.length === 0 && products[0]) {
-                    setDraftLines([{ productId: products[0].id, quantity: 1 }]);
+                    setDraftLines([{ productId: products[0].id, quantity: 1, pricingType: 'retail' }]);
                   }
                   setCreateOpen(true);
                 }}
@@ -559,12 +664,23 @@ export function OrdersModule({
               <div className="border border-[#e6ebe6] rounded-xl divide-y divide-[#e6ebe6] text-xs">
                 {(selectedOrder.items || []).map((it) => (
                   <div key={it.id} className="p-3 flex items-center justify-between gap-3">
-                    <div>
-                      <div className="font-bold text-[#171c18]">{it.productName}</div>
+                    <div className="space-y-0.5">
+                      <div className="font-bold text-[#171c18] flex flex-wrap items-center gap-1.5">
+                        <span>{it.productName}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[9px] font-extrabold uppercase">
+                          {formatPricingTypeLabel(it.pricingType)}
+                        </span>
+                      </div>
                       <div className="text-[11px] text-[#4a554a]">
                         {it.variantLabel} &times; {it.quantity} @ {currency}{' '}
                         {it.unitPrice.toLocaleString()}
+                        {it.pricingTierLabel ? ` • ${it.pricingTierLabel}` : ''}
                       </div>
+                      {typeof it.discountAppliedLkr === 'number' && it.discountAppliedLkr > 0 && (
+                        <div className="text-[10px] font-semibold text-[#388e3c]">
+                          Saved {currency} {it.discountAppliedLkr.toLocaleString()} vs retail list price
+                        </div>
+                      )}
                     </div>
                     <div className="font-extrabold text-[#1b5e20] tabular-nums">
                       {currency} {it.lineTotal.toLocaleString()}
@@ -835,46 +951,150 @@ export function OrdersModule({
                   <span>Add SKU</span>
                 </button>
               </div>
-              {draftLines.map((line, idx) => (
-                <div key={idx} className="flex items-center gap-2">
-                  <select
-                    value={line.productId}
-                    onChange={(e) =>
-                      setDraftLines((prev) =>
-                        prev.map((l, i) => (i === idx ? { ...l, productId: e.target.value } : l))
-                      )
-                    }
-                    className="flex-1 h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs"
+              {draftLines.map((line, idx) => {
+                const cfg = pricingConfigMap.get(line.productId);
+                const validQuotesForProduct = specialQuotations.filter(
+                  (q) => q.productId === line.productId && isSpecialQuotationCurrentlyValid(q).valid
+                );
+                const lineStatus = draftPreview[idx];
+
+                return (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-2"
                   >
-                    {products.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({currency} {p.priceLkr.toLocaleString()})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    min={1}
-                    max={99}
-                    value={line.quantity}
-                    onChange={(e) =>
-                      setDraftLines((prev) =>
-                        prev.map((l, i) =>
-                          i === idx ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) } : l
-                        )
-                      )
-                    }
-                    className="w-16 h-9 px-2 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs text-center"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setDraftLines((prev) => prev.filter((_, i) => i !== idx))}
-                    className="p-2 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={line.productId}
+                        onChange={(e) =>
+                          setDraftLines((prev) =>
+                            prev.map((l, i) =>
+                              i === idx
+                                ? {
+                                    ...l,
+                                    productId: e.target.value,
+                                    pricingType: 'retail',
+                                    specialQuotationId: undefined,
+                                  }
+                                : l
+                            )
+                          )
+                        }
+                        className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-white border border-[#e6ebe6] text-xs"
+                      >
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} (Retail {currency} {p.priceLkr.toLocaleString()})
+                          </option>
+                        ))}
+                      </select>
+
+                      {canUseTieredPricing && (
+                        <select
+                          value={line.pricingType}
+                          onChange={(e) => {
+                            const nextType = e.target.value as PricingType;
+                            setDraftLines((prev) =>
+                              prev.map((l, i) =>
+                                i === idx
+                                  ? {
+                                      ...l,
+                                      pricingType: nextType,
+                                      specialQuotationId:
+                                        nextType === 'special_quotation'
+                                          ? validQuotesForProduct[0]?.id
+                                          : undefined,
+                                    }
+                                  : l
+                              )
+                            );
+                          }}
+                          className="h-9 px-2.5 rounded-lg bg-white border border-[#e6ebe6] text-xs font-bold text-[#1b5e20]"
+                        >
+                          <option value="retail">Retail Price</option>
+                          <option value="wholesale" disabled={!cfg?.wholesaleEnabled}>
+                            Wholesale {cfg?.wholesaleEnabled ? `(Min ${cfg.wholesaleMinQty})` : '(Off)'}
+                          </option>
+                          <option
+                            value="bulk"
+                            disabled={!cfg?.bulkEnabled || (cfg?.bulkTiers || []).length === 0}
+                          >
+                            Bulk Tier {cfg?.bulkEnabled ? `(${cfg.bulkTiers.length} tiers)` : '(Off)'}
+                          </option>
+                          <option
+                            value="special_quotation"
+                            disabled={validQuotesForProduct.length === 0}
+                          >
+                            Special Quote ({validQuotesForProduct.length})
+                          </option>
+                        </select>
+                      )}
+
+                      <input
+                        type="number"
+                        min={1}
+                        max={10000}
+                        value={line.quantity}
+                        onChange={(e) =>
+                          setDraftLines((prev) =>
+                            prev.map((l, i) =>
+                              i === idx
+                                ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) }
+                                : l
+                            )
+                          )
+                        }
+                        className="w-20 h-9 px-2 rounded-lg bg-white border border-[#e6ebe6] text-xs text-center"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setDraftLines((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-2 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {canUseTieredPricing && line.pricingType === 'special_quotation' && (
+                      <select
+                        value={line.specialQuotationId || ''}
+                        onChange={(e) =>
+                          setDraftLines((prev) =>
+                            prev.map((l, i) =>
+                              i === idx ? { ...l, specialQuotationId: e.target.value } : l
+                            )
+                          )
+                        }
+                        className="w-full h-8 px-2.5 rounded-lg bg-white border border-[#e6ebe6] text-[11px] font-semibold"
+                      >
+                        {validQuotesForProduct.map((q) => (
+                          <option key={q.id} value={q.id}>
+                            {q.arrangementLabel} — {currency} {q.unitPriceLkr.toLocaleString()} (Min {q.minQty})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {lineStatus && (
+                      <div className="text-[11px] flex items-center justify-between gap-2 px-0.5">
+                        {lineStatus.ok ? (
+                          <>
+                            <span className="text-[#1b5e20] font-semibold">
+                              {lineStatus.tierLabel} &bull; {currency}{' '}
+                              {lineStatus.unitPriceLkr.toLocaleString()} / unit
+                            </span>
+                            <span className="font-extrabold text-[#171c18] tabular-nums">
+                              Line: {currency} {lineStatus.lineTotalLkr.toLocaleString()}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-[#93000a] font-semibold">{lineStatus.error}</span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             <div>

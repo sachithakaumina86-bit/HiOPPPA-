@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
   Award,
+  BadgePercent,
   BarChart3,
   Bell,
   Boxes,
@@ -54,6 +55,7 @@ export type WorkspaceSectionSlug =
   | 'purchase-orders'
   | 'customers'
   | 'products'
+  | 'pricing'
   | 'categories'
   | 'brands'
   | 'collections'
@@ -91,6 +93,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: 'Catalog & Retention',
     items: [
       { slug: 'products', moduleKey: 'products', label: 'Products Catalog', icon: Package },
+      { slug: 'pricing', moduleKey: 'pricing', label: 'Pricing & Tiers', icon: BadgePercent },
       { slug: 'categories', moduleKey: 'categories', label: 'Categories', icon: FolderTree },
       { slug: 'brands', moduleKey: 'brands', label: 'Brands', icon: Award },
       { slug: 'collections', moduleKey: 'collections', label: 'Collections', icon: Layers },

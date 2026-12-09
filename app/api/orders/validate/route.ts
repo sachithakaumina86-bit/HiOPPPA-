@@ -27,6 +27,8 @@ interface CheckoutItemInput {
   productId: string;
   variantId: string;
   quantity: number;
+  pricingType?: string;
+  specialQuotationId?: string;
 }
 
 interface OrderValidateBody {
@@ -294,6 +296,18 @@ export async function POST(req: NextRequest) {
 
     for (let index = 0; index < body.items.length; index++) {
       const rawItem = body.items[index];
+      const requestedPricingType =
+        typeof rawItem?.pricingType === 'string' ? rawItem.pricingType.trim().toLowerCase() : 'retail';
+      if (
+        (requestedPricingType && requestedPricingType !== 'retail') ||
+        (typeof rawItem?.specialQuotationId === 'string' && rawItem.specialQuotationId.trim().length > 0)
+      ) {
+        return NextResponse.json(
+          { error: 'Wholesale, bulk, and special quotation pricing are not available on public checkout.' },
+          { status: 403 }
+        );
+      }
+
       const safeProductId =
         typeof rawItem?.productId === 'string' ? rawItem.productId.trim() : '';
       const safeVariantId =
@@ -379,6 +393,12 @@ export async function POST(req: NextRequest) {
       subtotal += lineTotal;
       itemCount += qty;
 
+      const baseRetailPrice = Number(
+        isDefaultVariant ? rawProduct.priceLkr : variant?.priceLkr ?? rawProduct.priceLkr
+      );
+      const listUnitPriceLkr = Number.isFinite(baseRetailPrice) && baseRetailPrice > 0 ? baseRetailPrice : unitPrice;
+      const lineDiscountApplied = Math.max(0, (listUnitPriceLkr - unitPrice) * qty);
+
       validatedItems.push({
         id: `item_${index + 1}_${product.id.slice(0, 24)}`,
         productId: product.id,
@@ -387,6 +407,10 @@ export async function POST(req: NextRequest) {
         unitPrice,
         quantity: qty,
         lineTotal,
+        pricingType: 'retail',
+        pricingTierLabel: 'Retail Standard',
+        listUnitPriceLkr,
+        discountAppliedLkr: lineDiscountApplied,
       });
     }
 

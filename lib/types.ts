@@ -476,6 +476,57 @@ export interface CartItem {
   updatedAt?: string;
 }
 
+export type PricingType = 'retail' | 'wholesale' | 'bulk' | 'special_quotation';
+
+export interface BulkPriceTier {
+  id: string;
+  label?: string;
+  minQty: number;
+  maxQty: number | null;
+  unitPriceLkr: number;
+}
+
+export interface ProductPricingConfig {
+  id: string; // matches Product.id
+  productId: string;
+  productSku: string;
+  productName: string;
+  wholesaleEnabled: boolean;
+  wholesalePriceLkr: number;
+  wholesaleMinQty: number;
+  bulkEnabled: boolean;
+  bulkTiers: BulkPriceTier[];
+  notes?: string;
+  updatedByUid?: string;
+  updatedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SpecialQuotationPrice {
+  id: string;
+  productId: string;
+  productSku: string;
+  productName: string;
+  customerId?: string;
+  customerName: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  arrangementLabel: string;
+  unitPriceLkr: number;
+  minQty: number;
+  validFrom?: string;
+  validUntil?: string;
+  active: boolean;
+  notes?: string;
+  createdByUid?: string;
+  createdByEmail?: string;
+  updatedByUid?: string;
+  updatedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface OrderItem {
   id: string;
   orderId: string;
@@ -486,6 +537,12 @@ export interface OrderItem {
   unitPrice: number;
   quantity: number;
   lineTotal: number;
+  pricingType?: PricingType;
+  pricingTierLabel?: string;
+  specialQuotationId?: string;
+  eligibilityRef?: string;
+  listUnitPriceLkr?: number;
+  discountAppliedLkr?: number;
 }
 
 export interface OrderRecord {
@@ -526,6 +583,7 @@ export type DirectorModuleKey =
   | 'purchaseOrders'
   | 'customers'
   | 'products'
+  | 'pricing'
   | 'categories'
   | 'brands'
   | 'collections'

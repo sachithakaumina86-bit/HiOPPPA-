@@ -55,6 +55,7 @@ service cloud.firestore {
         && moduleKey != 'users'
         && moduleKey != 'businessSettings'
         && moduleKey != 'auditLogs'
+        && (moduleKey in get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions)
         && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey].view == true
         && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey][action] == true;
     }
@@ -691,6 +692,73 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidProductPricing(data, productId) {
+      return data.keys().hasAll([
+          'id', 'productId', 'productSku', 'productName',
+          'wholesaleEnabled', 'wholesalePriceLkr', 'wholesaleMinQty',
+          'bulkEnabled', 'bulkTiers', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'productId', 'productSku', 'productName',
+          'wholesaleEnabled', 'wholesalePriceLkr', 'wholesaleMinQty',
+          'bulkEnabled', 'bulkTiers', 'notes',
+          'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.id == productId
+        && data.productId == productId
+        && isValidString(data.productSku, 1, 64)
+        && isValidString(data.productName, 1, 200)
+        && data.wholesaleEnabled is bool
+        && isNonNegNumber(data.wholesalePriceLkr)
+        && (!data.wholesaleEnabled || data.wholesalePriceLkr > 0)
+        && data.wholesaleMinQty is number && data.wholesaleMinQty >= 1 && data.wholesaleMinQty <= 100000
+        && data.bulkEnabled is bool
+        && data.bulkTiers is list && data.bulkTiers.size() <= 20
+        && (!data.bulkEnabled || data.bulkTiers.size() >= 1)
+        && (!('notes' in data) || isValidString(data.notes, 0, 500))
+        && (!('updatedByUid' in data) || isValidString(data.updatedByUid, 1, 128))
+        && (!('updatedByEmail' in data) || isValidString(data.updatedByEmail, 3, 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSpecialQuotation(data, quoteId) {
+      return data.keys().hasAll([
+          'id', 'productId', 'productSku', 'productName',
+          'customerName', 'arrangementLabel', 'unitPriceLkr', 'minQty',
+          'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'productId', 'productSku', 'productName',
+          'customerId', 'customerName', 'customerEmail', 'customerPhone',
+          'arrangementLabel', 'unitPriceLkr', 'minQty',
+          'validFrom', 'validUntil', 'active', 'notes',
+          'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == quoteId
+        && isValidId(data.productId)
+        && isValidString(data.productSku, 1, 64)
+        && isValidString(data.productName, 1, 200)
+        && (!('customerId' in data) || isValidString(data.customerId, 0, 128))
+        && isValidString(data.customerName, 2, 120)
+        && (!('customerEmail' in data) || isValidString(data.customerEmail, 0, 160))
+        && (!('customerPhone' in data) || isValidString(data.customerPhone, 0, 40))
+        && isValidString(data.arrangementLabel, 2, 120)
+        && isNonNegNumber(data.unitPriceLkr) && data.unitPriceLkr > 0
+        && data.minQty is number && data.minQty >= 1 && data.minQty <= 100000
+        && (!('validFrom' in data) || isValidString(data.validFrom, 0, 20))
+        && (!('validUntil' in data) || isValidString(data.validUntil, 0, 20))
+        && data.active is bool
+        && (!('notes' in data) || isValidString(data.notes, 0, 400))
+        && (!('createdByUid' in data) || isValidString(data.createdByUid, 1, 128))
+        && (!('createdByEmail' in data) || isValidString(data.createdByEmail, 3, 160))
+        && (!('updatedByUid' in data) || isValidString(data.updatedByUid, 1, 128))
+        && (!('updatedByEmail' in data) || isValidString(data.updatedByEmail, 3, 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Shared Public CMS & Operational Catalog Collections
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().status == 'published' || isOwnerAdmin() || hasDirectorPermission('products', 'view'));
@@ -718,6 +786,43 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['stockQuantity', 'availabilityStatus', 'updatedAt']))
         );
       allow delete: if isValidId(productId) && (isOwnerAdmin() || hasDirectorPermission('products', 'delete'));
+    }
+
+    // Private B2B / Tiered Product Pricing (NEVER publicly readable)
+    match /productPricing/{productId} {
+      allow get: if isValidId(productId) && (isOwner() || hasDirectorPermission('pricing', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('pricing', 'view');
+      allow create: if isValidId(productId)
+        && isValidProductPricing(incoming(), productId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('pricing', 'create') || hasDirectorPermission('pricing', 'edit'));
+      allow update: if isValidId(productId)
+        && isValidProductPricing(incoming(), productId)
+        && incoming().id == existing().id
+        && incoming().productId == existing().productId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('pricing', 'edit'));
+      allow delete: if isValidId(productId) && isOwner();
+    }
+
+    // Private Special Customer / Arrangement Quotation Pricing (NEVER publicly readable)
+    match /specialQuotations/{quoteId} {
+      allow get: if isValidId(quoteId) && (isOwner() || hasDirectorPermission('pricing', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('pricing', 'view');
+      allow create: if isValidId(quoteId)
+        && isValidSpecialQuotation(incoming(), quoteId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('pricing', 'create'));
+      allow update: if isValidId(quoteId)
+        && isValidSpecialQuotation(incoming(), quoteId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isOwner() || hasDirectorPermission('pricing', 'edit'));
+      allow delete: if isValidId(quoteId) && (isOwner() || hasDirectorPermission('pricing', 'delete'));
     }
 
     match /categories/{categoryId} {

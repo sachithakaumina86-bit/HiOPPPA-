@@ -10,6 +10,7 @@ import { FinanceModule } from '@/components/management/FinanceModule';
 import { InventoryModule } from '@/components/management/InventoryModule';
 import { OrdersModule } from '@/components/management/OrdersModule';
 import { OverviewDashboardView } from '@/components/management/OverviewDashboardView';
+import { PricingManagementModule } from '@/components/management/PricingManagementModule';
 import {
   NotificationsCenterView,
   ReportsModule,
@@ -32,6 +33,10 @@ import {
   subscribeOwnAuditLogs,
 } from '@/lib/management-service';
 import {
+  subscribeProductPricingConfigs,
+  subscribeSpecialQuotations,
+} from '@/lib/pricing-service';
+import {
   ActivityLogEntry,
   AuditLogRecord,
   ContentChangeRequest,
@@ -43,9 +48,11 @@ import {
   NotificationRecord,
   OrderRecord,
   PaymentRecord,
+  ProductPricingConfig,
   PurchaseOrder,
   ReturnRecord,
   SalesTransaction,
+  SpecialQuotationPrice,
   StockMovement,
   SupplierRecord,
   WorkspaceRole,
@@ -89,6 +96,11 @@ const SECTION_META: Record<
     moduleKey: 'products',
     title: 'Products Catalog',
     subtitle: 'Live view & quick operational updates synced directly with storefront products.',
+  },
+  pricing: {
+    moduleKey: 'pricing',
+    title: 'Pricing & Tier Governance',
+    subtitle: 'Configure private Wholesale rates, Bulk quantity tiers, and Special Quotations without altering public Retail prices.',
   },
   categories: {
     moduleKey: 'categories',
@@ -188,6 +200,8 @@ export function ManagementWorkspacePage({
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLogEntry[]>([]);
   const [contentRequests, setContentRequests] = useState<ContentChangeRequest[]>([]);
+  const [productPricingConfigs, setProductPricingConfigs] = useState<ProductPricingConfig[]>([]);
+  const [specialQuotations, setSpecialQuotations] = useState<SpecialQuotationPrice[]>([]);
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -259,6 +273,13 @@ export function ManagementWorkspacePage({
           orderByField: 'updatedAt',
           direction: 'desc',
         })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('pricing', 'view')) {
+      unsubs.push(
+        subscribeProductPricingConfigs(setProductPricingConfigs),
+        subscribeSpecialQuotations(setSpecialQuotations)
       );
     }
 
@@ -335,7 +356,14 @@ export function ManagementWorkspacePage({
           />
         );
       case 'orders':
-        return <OrdersModule orders={orders} auditLogs={auditLogs} />;
+        return (
+          <OrdersModule
+            orders={orders}
+            auditLogs={auditLogs}
+            productPricingConfigs={productPricingConfigs}
+            specialQuotations={specialQuotations}
+          />
+        );
       case 'inventory':
         return <InventoryModule inventory={inventory} movements={movements} />;
       case 'suppliers':
@@ -360,6 +388,14 @@ export function ManagementWorkspacePage({
         return <CustomersModule customers={customers} orders={orders} />;
       case 'products':
         return <CatalogOperationsModule mode="products" />;
+      case 'pricing':
+        return (
+          <PricingManagementModule
+            productPricingConfigs={productPricingConfigs}
+            specialQuotations={specialQuotations}
+            customers={customers}
+          />
+        );
       case 'categories':
         return <CatalogOperationsModule mode="categories" />;
       case 'brands':

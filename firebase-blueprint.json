@@ -965,6 +965,81 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "companyName", "registrationNumber", "headquartersAddress", "warehouseAddress", "defaultCurrency", "lowStockThreshold", "updatedAt"]
+    },
+    "ProductPricing": {
+      "title": "ProductPricing",
+      "description": "Private Owner/authorized-staff wholesale and bulk tier pricing configuration per product SKU",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "productId": { "type": "string" },
+        "productSku": { "type": "string" },
+        "productName": { "type": "string" },
+        "wholesaleEnabled": { "type": "boolean" },
+        "wholesalePriceLkr": { "type": "number" },
+        "wholesaleMinQty": { "type": "number" },
+        "bulkEnabled": { "type": "boolean" },
+        "bulkTiers": { "type": "array", "items": { "type": "object" } },
+        "notes": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "productId",
+        "productSku",
+        "productName",
+        "wholesaleEnabled",
+        "wholesalePriceLkr",
+        "wholesaleMinQty",
+        "bulkEnabled",
+        "bulkTiers",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SpecialQuotation": {
+      "title": "SpecialQuotation",
+      "description": "Private customer or arrangement specific special quotation selling price",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "productId": { "type": "string" },
+        "productSku": { "type": "string" },
+        "productName": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerEmail": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "arrangementLabel": { "type": "string" },
+        "unitPriceLkr": { "type": "number" },
+        "minQty": { "type": "number" },
+        "validFrom": { "type": "string" },
+        "validUntil": { "type": "string" },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdByEmail": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "productId",
+        "productSku",
+        "productName",
+        "customerName",
+        "arrangementLabel",
+        "unitPriceLkr",
+        "minQty",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "auth": {
@@ -974,6 +1049,14 @@
     "/products/{productId}": {
       "schema": "Product",
       "description": "Published or draft catalog items"
+    },
+    "/productPricing/{productId}": {
+      "schema": "ProductPricing",
+      "description": "Private wholesale and bulk tier pricing configuration per product SKU"
+    },
+    "/specialQuotations/{quoteId}": {
+      "schema": "SpecialQuotation",
+      "description": "Private special quotation pricing agreements per customer/arrangement and product"
     },
     "/categories/{categoryId}": {
       "schema": "Category",
