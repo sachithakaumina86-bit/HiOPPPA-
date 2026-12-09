@@ -9,6 +9,8 @@ import { WorkspaceSectionSlug } from '@/components/management/WorkspaceShell';
 const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
   'overview',
   'orders',
+  'walk-in-sales',
+  'walk-in-history',
   'inventory',
   'suppliers',
   'purchase-orders',

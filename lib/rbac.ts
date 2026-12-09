@@ -9,6 +9,7 @@ import {
 
 export const OWNER_ONLY_MODULES: readonly DirectorModuleKey[] = [
   'finance',
+  'walkInSales',
   'users',
   'businessSettings',
   'auditLogs',
@@ -156,6 +157,14 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     supportsExport: true,
   },
   {
+    key: 'walkInSales',
+    label: 'Walk-in Office Sales & POS',
+    description: 'Owner-only direct office point-of-sale billing, partial payments, and walk-in history.',
+    group: 'Owner-Restricted',
+    ownerOnly: true,
+    supportsExport: true,
+  },
+  {
     key: 'users',
     label: 'Users & Director Access',
     description: 'Owner-only provisioning, deactivation, and permission assignment.',
@@ -224,6 +233,7 @@ export function createDefaultDirectorPermissions(): DirectorPermissions {
     reports: { view: true, create: false, edit: false, delete: false, export: true },
     notifications: { view: true, create: false, edit: true, delete: false },
     finance: { ...NO_ACCESS },
+    walkInSales: { ...NO_ACCESS },
     users: { ...NO_ACCESS },
     businessSettings: { ...NO_ACCESS },
     auditLogs: { ...NO_ACCESS },

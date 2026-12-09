@@ -58,6 +58,7 @@ export interface Product {
   id: string;
   slug: string;
   sku: string;
+  barcode?: string;
   name: string;
   brand: string;
   brandSlug: string;
@@ -595,6 +596,7 @@ export type DirectorModuleKey =
   | 'reports'
   | 'notifications'
   | 'finance'
+  | 'walkInSales'
   | 'users'
   | 'businessSettings'
   | 'auditLogs';
@@ -718,14 +720,84 @@ export interface CustomerRecord {
   name: string;
   email: string;
   phone: string;
+  normalizedMobile?: string;
   district: string;
   city: string;
   addressLine?: string;
   totalOrders: number;
   totalSpentLkr: number;
+  walkInOrders?: number;
+  walkInSpentLkr?: number;
+  outstandingBalanceLkr?: number;
+  customerSource?: 'website' | 'walk_in' | 'omnichannel';
   loyaltyTier: 'standard' | 'silver' | 'vip';
   notes?: string;
   lastOrderAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type WalkInPaymentMethod = 'cash' | 'bank_transfer' | 'card' | 'other';
+
+export type WalkInPaymentStatus = 'paid' | 'partially_paid' | 'unpaid';
+
+export interface WalkInSaleItem {
+  id: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  brand?: string;
+  category?: string;
+  image?: string;
+  variantLabel: string;
+  unitPriceLkr: number;
+  listUnitPriceLkr: number;
+  quantity: number;
+  lineTotalLkr: number;
+  pricingType?: PricingType;
+  pricingTierLabel?: string;
+  specialQuotationId?: string;
+  discountAppliedLkr?: number;
+}
+
+export interface WalkInPaymentLogEntry {
+  id: string;
+  amountLkr: number;
+  paymentMethod: WalkInPaymentMethod;
+  referenceNumber?: string;
+  notes?: string;
+  recordedByEmail: string;
+  recordedAt: string;
+}
+
+export interface WalkInSaleRecord {
+  saleId: string;
+  channel: 'walk_in_office';
+  customerType: 'registered' | 'guest';
+  customerId?: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string;
+  subtotalLkr: number;
+  discountLkr: number;
+  finalPayableLkr: number;
+  amountPaidLkr: number;
+  cashTenderedLkr?: number;
+  changeDueLkr?: number;
+  outstandingBalanceLkr: number;
+  paymentMethod: WalkInPaymentMethod;
+  paymentStatus: WalkInPaymentStatus;
+  paymentReference?: string;
+  paymentNotes?: string;
+  paymentHistory?: WalkInPaymentLogEntry[];
+  saleStatus: 'completed' | 'voided';
+  itemCount: number;
+  stockDeducted: boolean;
+  items: WalkInSaleItem[];
+  recordedByUid: string;
+  recordedByEmail: string;
+  saleDate: string;
+  notes?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -735,8 +807,9 @@ export interface SalesTransaction {
   orderId: string;
   customerName: string;
   amountLkr: number;
-  paymentMethod: PaymentMethod | 'card' | 'cash';
-  paymentStatus: 'paid' | 'pending' | 'refunded';
+  paymentMethod: PaymentMethod | 'card' | 'cash' | 'other';
+  paymentStatus: 'paid' | 'partially_paid' | 'unpaid' | 'pending' | 'refunded';
+  channel?: 'website' | 'manual' | 'whatsapp' | 'walk_in_office';
   transactionDate: string;
   referenceCode?: string;
   recordedByEmail?: string;
@@ -761,9 +834,10 @@ export interface ExpenseRecord {
 export interface PaymentRecord {
   id: string;
   orderId?: string;
+  customerId?: string;
   customerName?: string;
   direction: 'inbound' | 'outbound';
-  method: PaymentMethod | 'card' | 'cash';
+  method: PaymentMethod | 'card' | 'cash' | 'other';
   amountLkr: number;
   status: 'verified' | 'pending' | 'failed' | 'refunded';
   referenceNumber: string;

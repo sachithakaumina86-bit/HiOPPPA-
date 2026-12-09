@@ -22,6 +22,8 @@ import {
 } from '@/components/management/SettingsAuditModule';
 import { SuppliersPurchasesModule } from '@/components/management/SuppliersPurchasesModule';
 import { UsersManagementModule } from '@/components/management/UsersManagementModule';
+import { WalkInPosModule } from '@/components/management/WalkInPosModule';
+import { WalkInSalesHistoryModule } from '@/components/management/WalkInSalesHistoryModule';
 import {
   WorkspaceSectionSlug,
   WorkspaceShell,
@@ -36,6 +38,7 @@ import {
   subscribeProductPricingConfigs,
   subscribeSpecialQuotations,
 } from '@/lib/pricing-service';
+import { subscribeWalkInSales } from '@/lib/walkin-sales-service';
 import {
   ActivityLogEntry,
   AuditLogRecord,
@@ -55,6 +58,7 @@ import {
   SpecialQuotationPrice,
   StockMovement,
   SupplierRecord,
+  WalkInSaleRecord,
   WorkspaceRole,
 } from '@/lib/types';
 
@@ -71,6 +75,16 @@ const SECTION_META: Record<
     moduleKey: 'orders',
     title: 'Orders Management',
     subtitle: 'Process checkout & WhatsApp orders, update fulfillment, and sync stock.',
+  },
+  'walk-in-sales': {
+    moduleKey: 'walkInSales',
+    title: 'Walk-in Office Sales (POS)',
+    subtitle: 'Register walk-in customers, build counter sales, collect payments, and deduct warehouse stock.',
+  },
+  'walk-in-history': {
+    moduleKey: 'walkInSales',
+    title: 'Walk-in Sales History & Receipts',
+    subtitle: 'Track direct office invoices, settle pending balances, and reprint thermal/PDF receipts.',
   },
   inventory: {
     moduleKey: 'inventory',
@@ -202,6 +216,7 @@ export function ManagementWorkspacePage({
   const [contentRequests, setContentRequests] = useState<ContentChangeRequest[]>([]);
   const [productPricingConfigs, setProductPricingConfigs] = useState<ProductPricingConfig[]>([]);
   const [specialQuotations, setSpecialQuotations] = useState<SpecialQuotationPrice[]>([]);
+  const [walkInSales, setWalkInSales] = useState<WalkInSaleRecord[]>([]);
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -330,7 +345,8 @@ export function ManagementWorkspacePage({
           orderByField: 'createdAt',
           direction: 'desc',
           maxItems: 100,
-        })
+        }),
+        subscribeWalkInSales(setWalkInSales)
       );
     }
 
@@ -346,6 +362,7 @@ export function ManagementWorkspacePage({
           <OverviewDashboardView
             workspaceType={workspaceType}
             orders={orders}
+            walkInSales={role === 'owner' ? walkInSales : []}
             inventory={inventory}
             movements={movements}
             customers={customers}
@@ -364,6 +381,17 @@ export function ManagementWorkspacePage({
             specialQuotations={specialQuotations}
           />
         );
+      case 'walk-in-sales':
+        return (
+          <WalkInPosModule
+            customers={customers}
+            inventory={inventory}
+            productPricingConfigs={productPricingConfigs}
+            specialQuotations={specialQuotations}
+          />
+        );
+      case 'walk-in-history':
+        return <WalkInSalesHistoryModule walkInSales={walkInSales} />;
       case 'inventory':
         return <InventoryModule inventory={inventory} movements={movements} />;
       case 'suppliers':
@@ -385,7 +413,14 @@ export function ManagementWorkspacePage({
           />
         );
       case 'customers':
-        return <CustomersModule customers={customers} orders={orders} />;
+        return (
+          <CustomersModule
+            customers={customers}
+            orders={orders}
+            walkInSales={role === 'owner' ? walkInSales : []}
+            payments={role === 'owner' ? payments : []}
+          />
+        );
       case 'products':
         return <CatalogOperationsModule mode="products" />;
       case 'pricing':
@@ -428,6 +463,7 @@ export function ManagementWorkspacePage({
         return (
           <ReportsModule
             orders={orders}
+            walkInSales={role === 'owner' ? walkInSales : []}
             inventory={inventory}
             purchaseOrders={purchaseOrders}
             suppliers={suppliers}
@@ -454,6 +490,7 @@ export function ManagementWorkspacePage({
         return (
           <FinanceModule
             orders={orders}
+            walkInSales={role === 'owner' ? walkInSales : []}
             expenses={expenses}
             payments={payments}
             transactions={transactions}
@@ -473,6 +510,7 @@ export function ManagementWorkspacePage({
           <OverviewDashboardView
             workspaceType={workspaceType}
             orders={orders}
+            walkInSales={role === 'owner' ? walkInSales : []}
             inventory={inventory}
             movements={movements}
             customers={customers}

@@ -5,6 +5,7 @@ import {
   Product,
   PurchaseOrder,
   ReturnRecord,
+  WalkInSaleRecord,
 } from './types';
 
 export type DateFilterPreset =
@@ -92,6 +93,11 @@ export function isDateInRange(
 export interface FinancialProfitSummary {
   grossSales: number;
   netSales: number;
+  onlineGrossSales: number;
+  walkInGrossSales: number;
+  walkInCollectedSales: number;
+  walkInOutstandingBalance: number;
+  walkInCount: number;
   pipelineSales: number;
   pipelineCount: number;
   deliveredCount: number;
@@ -108,19 +114,29 @@ export interface FinancialProfitSummary {
 }
 
 /**
- * Computes Recognized Revenue (delivered orders minus refunded returns), Active Order Pipeline,
- * Expenses, COGS, Gross Profit, and Net Profit strictly from verified persisted unitCostLkr values
- * in `inventory` or non-cancelled `purchaseOrders`. Never fabricates COGS or Profit when cost data is missing.
+ * Computes Recognized Revenue (delivered online orders + completed walk-in office sales minus refunded returns),
+ * Active Order Pipeline, Expenses, COGS, Gross Profit, and Net Profit strictly from verified persisted
+ * unitCostLkr values in `inventory` or non-cancelled `purchaseOrders`. Never fabricates COGS or Profit
+ * when cost data is missing and never double-counts across channels.
  */
 export function computeFinancialProfitSummary(params: {
   orders: OrderRecord[];
+  walkInSales?: WalkInSaleRecord[];
   expenses: ExpenseRecord[];
   inventory: InventoryItem[];
   purchaseOrders: PurchaseOrder[];
   products: Product[];
   returnsList?: ReturnRecord[];
 }): FinancialProfitSummary {
-  const { orders, expenses, inventory, purchaseOrders, products, returnsList = [] } = params;
+  const {
+    orders,
+    walkInSales = [],
+    expenses,
+    inventory,
+    purchaseOrders,
+    products,
+    returnsList = [],
+  } = params;
 
   const unitCostByProductId = new Map<string, number>();
   for (const inv of inventory) {
@@ -146,15 +162,24 @@ export function computeFinancialProfitSummary(params: {
   const pipelineOrders = orders.filter(
     (o) => o.orderStatus !== 'cancelled' && o.orderStatus !== 'delivered'
   );
+  const completedWalkIns = walkInSales.filter((w) => w.saleStatus !== 'voided');
+
   const refundedTotal = returnsList
     .filter((r) => r.status === 'refunded')
     .reduce((s, r) => s + (r.refundAmountLkr || 0), 0);
 
-  const grossSales = deliveredOrders.reduce((s, o) => s + (o.total || 0), 0);
-  const deliveredMerchNet = deliveredOrders.reduce(
-    (s, o) => s + Math.max(0, (o.subtotal || 0) - (o.discount || 0)),
+  const onlineGrossSales = deliveredOrders.reduce((s, o) => s + (o.total || 0), 0);
+  const walkInGrossSales = completedWalkIns.reduce((s, w) => s + (w.finalPayableLkr || 0), 0);
+  const walkInCollectedSales = completedWalkIns.reduce((s, w) => s + (w.amountPaidLkr || 0), 0);
+  const walkInOutstandingBalance = completedWalkIns.reduce(
+    (s, w) => s + (w.outstandingBalanceLkr || 0),
     0
   );
+
+  const grossSales = onlineGrossSales + walkInGrossSales;
+  const deliveredMerchNet =
+    deliveredOrders.reduce((s, o) => s + Math.max(0, (o.subtotal || 0) - (o.discount || 0)), 0) +
+    walkInGrossSales;
   const netSales = Math.max(0, deliveredMerchNet - refundedTotal);
   const pipelineSales = pipelineOrders.reduce((s, o) => s + (o.total || 0), 0);
   const totalExpenses = expenses.reduce((s, e) => s + (e.amountLkr || 0), 0);
@@ -165,6 +190,18 @@ export function computeFinancialProfitSummary(params: {
 
   for (const ord of deliveredOrders) {
     for (const line of ord.items || []) {
+      itemCountChecked += 1;
+      const cost = unitCostByProductId.get(line.productId);
+      if (cost === undefined || cost <= 0) {
+        missingSet.add(line.productName || line.productId);
+      } else {
+        cogsAccum += cost * Math.max(1, line.quantity || 1);
+      }
+    }
+  }
+
+  for (const sale of completedWalkIns) {
+    for (const line of sale.items || []) {
       itemCountChecked += 1;
       const cost = unitCostByProductId.get(line.productId);
       if (cost === undefined || cost <= 0) {
@@ -202,9 +239,14 @@ export function computeFinancialProfitSummary(params: {
   return {
     grossSales,
     netSales,
+    onlineGrossSales,
+    walkInGrossSales,
+    walkInCollectedSales,
+    walkInOutstandingBalance,
+    walkInCount: completedWalkIns.length,
     pipelineSales,
     pipelineCount: pipelineOrders.length,
-    deliveredCount: deliveredOrders.length,
+    deliveredCount: deliveredOrders.length + completedWalkIns.length,
     refundedTotal,
     totalExpenses,
     cogsAvailable,

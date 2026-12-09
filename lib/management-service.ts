@@ -1728,23 +1728,37 @@ export async function saveCustomerRecord(
   if (!isValidPhone(cleanPhone)) throw new Error('Valid customer phone is required.');
   if (cust.email && !isValidEmail(cust.email)) throw new Error('Valid email is required.');
 
-  const safeId = toSafeId(cust.id || cleanPhone.replace(/\D/g, ''), 'cust');
+  const digits = cleanPhone.replace(/\D/g, '');
+  const normalizedMobile =
+    digits.startsWith('0') && digits.length === 10
+      ? `94${digits.slice(1)}`
+      : digits.length === 9 && digits.startsWith('7')
+      ? `94${digits}`
+      : digits;
+
+  const safeId = toSafeId(cust.id || normalizedMobile || digits, 'cust');
   const refDoc = doc(db, 'customers', safeId);
   try {
     const snap = await getDoc(refDoc);
+    const prev = snap.exists() ? (snap.data() as CustomerRecord) : null;
     await setDoc(refDoc, stripUndefined({
       id: safeId,
       name: cleanName,
       email: sanitizeSingleLine(cust.email, 160),
       phone: cleanPhone,
-      district: sanitizeSingleLine(cust.district || 'Colombo', 60),
-      city: sanitizeSingleLine(cust.city || 'Colombo', 80),
-      addressLine: sanitizeSingleLine(cust.addressLine || '', 300),
-      totalOrders: Math.max(0, Math.round(cust.totalOrders || 0)),
-      totalSpentLkr: Math.max(0, Math.round(cust.totalSpentLkr || 0)),
-      loyaltyTier: cust.loyaltyTier || 'standard',
-      notes: sanitizePlainText(cust.notes || '', 400),
-      lastOrderAt: cust.lastOrderAt || new Date().toISOString(),
+      normalizedMobile,
+      district: sanitizeSingleLine(cust.district || prev?.district || 'Colombo', 60),
+      city: sanitizeSingleLine(cust.city || prev?.city || 'Colombo', 80),
+      addressLine: sanitizeSingleLine(cust.addressLine ?? prev?.addressLine ?? '', 300),
+      totalOrders: Math.max(0, Math.round(cust.totalOrders || prev?.totalOrders || 0)),
+      totalSpentLkr: Math.max(0, Math.round(cust.totalSpentLkr || prev?.totalSpentLkr || 0)),
+      walkInOrders: prev?.walkInOrders ?? cust.walkInOrders,
+      walkInSpentLkr: prev?.walkInSpentLkr ?? cust.walkInSpentLkr,
+      outstandingBalanceLkr: prev?.outstandingBalanceLkr ?? cust.outstandingBalanceLkr,
+      customerSource: prev?.customerSource ?? cust.customerSource,
+      loyaltyTier: cust.loyaltyTier || prev?.loyaltyTier || 'standard',
+      notes: sanitizePlainText(cust.notes ?? prev?.notes ?? '', 400),
+      lastOrderAt: prev?.lastOrderAt || cust.lastOrderAt || new Date().toISOString(),
       createdAt: snap.exists() ? snap.data().createdAt || serverTimestamp() : serverTimestamp(),
       updatedAt: serverTimestamp(),
     }));

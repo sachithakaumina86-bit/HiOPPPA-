@@ -37,6 +37,7 @@ import {
   ReturnRecord,
   SalesTransaction,
   SupplierRecord,
+  WalkInSaleRecord,
 } from '@/lib/types';
 
 type ReportTabKey =
@@ -94,6 +95,7 @@ function getWeekStartKey(dateIso: string): string {
 
 export function ReportsModule({
   orders,
+  walkInSales = [],
   inventory = [],
   purchaseOrders = [],
   suppliers = [],
@@ -102,6 +104,7 @@ export function ReportsModule({
   returnsList = [],
 }: {
   orders: OrderRecord[];
+  walkInSales?: WalkInSaleRecord[];
   inventory?: InventoryItem[];
   purchaseOrders?: PurchaseOrder[];
   suppliers?: SupplierRecord[];
@@ -150,6 +153,16 @@ export function ReportsModule({
   const scopedReturns = useMemo(
     () => returnsList.filter((r) => isDateInRange(r.createdAt, dateBounds)),
     [dateBounds, returnsList]
+  );
+
+  const scopedWalkInSales = useMemo(
+    () =>
+      isOwner
+        ? walkInSales.filter(
+            (w) => w.saleStatus !== 'voided' && isDateInRange(w.saleDate || w.createdAt, dateBounds)
+          )
+        : [],
+    [dateBounds, isOwner, walkInSales]
   );
 
   const reportData = useMemo(() => {
@@ -232,6 +245,25 @@ export function ReportsModule({
       byDistrict.set(distKey, dist);
     }
 
+    for (const w of scopedWalkInSales) {
+      const dayKey = (w.saleDate || w.createdAt || '').slice(0, 10) || 'Unknown';
+      const dRec = dailyMap.get(dayKey) || {
+        orders: 0,
+        delivered: 0,
+        cancelled: 0,
+        deliveredRev: 0,
+        gross: 0,
+        discounts: 0,
+        shipping: 0,
+      };
+      dRec.orders += 1;
+      dRec.delivered += 1;
+      dRec.deliveredRev += w.finalPayableLkr || 0;
+      dRec.gross += w.finalPayableLkr || 0;
+      dRec.discounts += w.discountLkr || 0;
+      dailyMap.set(dayKey, dRec);
+    }
+
     for (const o of activeOrders) {
       if (o.paymentMethod === 'bank_transfer') byMethod.bank_transfer += o.total || 0;
       else byMethod.cod += o.total || 0;
@@ -310,6 +342,7 @@ export function ReportsModule({
 
     const profitSummary = computeFinancialProfitSummary({
       orders: scopedOrders,
+      walkInSales: scopedWalkInSales,
       expenses: scopedExpenses,
       inventory,
       purchaseOrders,
@@ -343,7 +376,7 @@ export function ReportsModule({
         .sort((a, b) => b.total - a.total),
       profitSummary,
     };
-  }, [customers, inventory, products, purchaseOrders, scopedExpenses, scopedOrders, scopedPos, scopedReturns, suppliers]);
+  }, [customers, inventory, products, purchaseOrders, scopedExpenses, scopedOrders, scopedPos, scopedReturns, scopedWalkInSales, suppliers]);
 
   const q = searchQuery.trim().toLowerCase();
 
@@ -354,16 +387,27 @@ export function ReportsModule({
       case 'sales':
         exportToSafeCsv(
           `hioppa-sales-report-${today}.csv`,
-          ['Order ID', 'Date', 'Customer', 'Channel', 'Payment Method', 'Status', 'Total (LKR)'],
-          scopedOrders.map((o) => [
-            o.orderId,
-            (o.createdAt || '').slice(0, 10),
-            o.customerName,
-            o.source || 'website',
-            o.paymentMethod,
-            o.orderStatus,
-            o.total,
-          ])
+          ['ID', 'Date', 'Customer', 'Channel', 'Payment Method', 'Status', 'Total (LKR)'],
+          [
+            ...scopedOrders.map((o) => [
+              o.orderId,
+              (o.createdAt || '').slice(0, 10),
+              o.customerName,
+              o.source || 'website',
+              o.paymentMethod,
+              o.orderStatus,
+              o.total,
+            ]),
+            ...scopedWalkInSales.map((w) => [
+              w.saleId,
+              w.saleDate || (w.createdAt || '').slice(0, 10),
+              w.customerName,
+              'walk_in_office',
+              w.paymentMethod,
+              w.paymentStatus,
+              w.finalPayableLkr,
+            ]),
+          ]
         );
         break;
       case 'revenue':
@@ -638,41 +682,66 @@ export function ReportsModule({
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap justify-between gap-2 text-xs">
             <span className="font-bold text-[#171c18]">
-              Sales Report ({reportData.activeOrders.length} active orders)
+              Sales Report ({reportData.activeOrders.length} online + {scopedWalkInSales.length} walk-in)
             </span>
             <span className="font-extrabold text-[#1b5e20] tabular-nums">
-              COD: {currency} {reportData.byMethod.cod.toLocaleString()} &bull; Bank Transfer: {currency} {reportData.byMethod.bank_transfer.toLocaleString()}
+              COD: {currency} {reportData.byMethod.cod.toLocaleString()} &bull; Bank Transfer: {currency} {reportData.byMethod.bank_transfer.toLocaleString()} &bull; Walk-in POS: {currency} {scopedWalkInSales.reduce((s, w) => s + (w.finalPayableLkr || 0), 0).toLocaleString()}
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
                 <tr>
-                  <th className="py-3 px-4 font-extrabold">Order ID</th>
+                  <th className="py-3 px-4 font-extrabold">Sale / Order ID</th>
                   <th className="py-3 px-4 font-extrabold">Date</th>
                   <th className="py-3 px-4 font-extrabold">Customer</th>
-                  <th className="py-3 px-4 font-extrabold">Method</th>
+                  <th className="py-3 px-4 font-extrabold">Channel &amp; Method</th>
                   <th className="py-3 px-4 font-extrabold">Status</th>
                   <th className="py-3 px-4 font-extrabold text-right">Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6ebe6]">
-                {scopedOrders
+                {[
+                  ...scopedWalkInSales.map((w) => ({
+                    id: w.saleId,
+                    date: (w.saleDate || w.createdAt || '').slice(0, 10),
+                    customer: w.customerName,
+                    channel: 'walk_in_office',
+                    method: w.paymentMethod,
+                    status: w.paymentStatus,
+                    total: w.finalPayableLkr,
+                  })),
+                  ...scopedOrders.map((o) => ({
+                    id: o.orderId,
+                    date: (o.createdAt || '').slice(0, 10),
+                    customer: o.customerName,
+                    channel: o.source || 'website',
+                    method: o.paymentMethod,
+                    status: o.orderStatus,
+                    total: o.total,
+                  })),
+                ]
+                  .sort((a, b) => b.date.localeCompare(a.date))
                   .filter(
-                    (o) =>
+                    (row) =>
                       !q ||
-                      o.orderId.toLowerCase().includes(q) ||
-                      o.customerName.toLowerCase().includes(q)
+                      row.id.toLowerCase().includes(q) ||
+                      row.customer.toLowerCase().includes(q) ||
+                      row.channel.toLowerCase().includes(q)
                   )
-                  .map((o) => (
-                    <tr key={o.orderId}>
-                      <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{o.orderId}</td>
-                      <td className="py-3 px-4 text-[#4a554a]">{(o.createdAt || '').slice(0, 10)}</td>
-                      <td className="py-3 px-4">{o.customerName}</td>
-                      <td className="py-3 px-4 uppercase text-[10px]">{o.paymentMethod.replace('_', ' ')}</td>
-                      <td className="py-3 px-4 uppercase text-[10px] font-bold">{o.orderStatus.replace(/_/g, ' ')}</td>
+                  .map((row) => (
+                    <tr key={row.id}>
+                      <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{row.id}</td>
+                      <td className="py-3 px-4 text-[#4a554a]">{row.date}</td>
+                      <td className="py-3 px-4">{row.customer}</td>
+                      <td className="py-3 px-4 uppercase text-[10px]">
+                        {row.channel.replace(/_/g, ' ')} &bull; {row.method.replace('_', ' ')}
+                      </td>
+                      <td className="py-3 px-4 uppercase text-[10px] font-bold">
+                        {row.status.replace(/_/g, ' ')}
+                      </td>
                       <td className="py-3 px-4 text-right font-extrabold tabular-nums">
-                        {currency} {o.total.toLocaleString()}
+                        {currency} {row.total.toLocaleString()}
                       </td>
                     </tr>
                   ))}

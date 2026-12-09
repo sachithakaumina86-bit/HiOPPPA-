@@ -55,6 +55,7 @@ service cloud.firestore {
         && moduleKey != 'users'
         && moduleKey != 'businessSettings'
         && moduleKey != 'auditLogs'
+        && moduleKey != 'walkInSales'
         && (moduleKey in get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions)
         && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey].view == true
         && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey][action] == true;
@@ -386,6 +387,7 @@ service cloud.firestore {
         && data.permissions.users.view == false
         && data.permissions.businessSettings.view == false
         && data.permissions.auditLogs.view == false
+        && (!('walkInSales' in data.permissions) || data.permissions.walkInSales.view == false)
         && isValidString(data.createdByUid, 1, 128)
         && isValidString(data.createdByEmail, 5, 160)
         && data.createdAt is timestamp
@@ -516,10 +518,15 @@ service cloud.firestore {
         && data.id == custId
         && isValidString(data.name, 2, 120)
         && isValidString(data.phone, 5, 40)
+        && (!('normalizedMobile' in data) || isValidString(data.normalizedMobile, 0, 40))
         && isValidString(data.district, 1, 60)
         && isValidString(data.city, 1, 80)
         && isNonNegNumber(data.totalOrders)
         && isNonNegNumber(data.totalSpentLkr)
+        && (!('walkInOrders' in data) || isNonNegNumber(data.walkInOrders))
+        && (!('walkInSpentLkr' in data) || isNonNegNumber(data.walkInSpentLkr))
+        && (!('outstandingBalanceLkr' in data) || isNonNegNumber(data.outstandingBalanceLkr))
+        && (!('customerSource' in data) || (data.customerSource == 'website' || data.customerSource == 'walk_in' || data.customerSource == 'omnichannel'))
         && (data.loyaltyTier == 'standard' || data.loyaltyTier == 'silver' || data.loyaltyTier == 'vip')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -535,7 +542,8 @@ service cloud.firestore {
         && isValidString(data.customerName, 1, 120)
         && isNonNegNumber(data.amountLkr)
         && isValidString(data.paymentMethod, 1, 30)
-        && (data.paymentStatus == 'paid' || data.paymentStatus == 'pending' || data.paymentStatus == 'refunded')
+        && (data.paymentStatus == 'paid' || data.paymentStatus == 'partially_paid' || data.paymentStatus == 'unpaid' || data.paymentStatus == 'pending' || data.paymentStatus == 'refunded')
+        && (!('channel' in data) || (data.channel == 'website' || data.channel == 'manual' || data.channel == 'whatsapp' || data.channel == 'walk_in_office'))
         && isValidString(data.transactionDate, 4, 30)
         && data.createdAt is timestamp;
     }
@@ -563,6 +571,7 @@ service cloud.firestore {
           'referenceNumber', 'createdAt', 'updatedAt'
         ])
         && data.id == payId
+        && (!('customerId' in data) || isValidString(data.customerId, 0, 128))
         && (data.direction == 'inbound' || data.direction == 'outbound')
         && isValidString(data.method, 1, 30)
         && isNonNegNumber(data.amountLkr)
@@ -755,6 +764,56 @@ service cloud.firestore {
         && (!('createdByEmail' in data) || isValidString(data.createdByEmail, 3, 160))
         && (!('updatedByUid' in data) || isValidString(data.updatedByUid, 1, 128))
         && (!('updatedByEmail' in data) || isValidString(data.updatedByEmail, 3, 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWalkInSale(data, saleId) {
+      return data.keys().hasAll([
+          'saleId', 'channel', 'customerType', 'customerName', 'customerPhone',
+          'subtotalLkr', 'discountLkr', 'finalPayableLkr', 'amountPaidLkr',
+          'cashTenderedLkr', 'changeDueLkr', 'outstandingBalanceLkr',
+          'paymentMethod', 'paymentStatus', 'paymentHistory', 'saleStatus',
+          'itemCount', 'stockDeducted', 'items', 'recordedByUid',
+          'recordedByEmail', 'saleDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'saleId', 'channel', 'customerType', 'customerId', 'customerName',
+          'customerPhone', 'customerEmail', 'subtotalLkr', 'discountLkr',
+          'finalPayableLkr', 'amountPaidLkr', 'cashTenderedLkr', 'changeDueLkr',
+          'outstandingBalanceLkr', 'paymentMethod', 'paymentStatus',
+          'paymentReference', 'paymentNotes', 'paymentHistory', 'saleStatus',
+          'itemCount', 'stockDeducted', 'items', 'recordedByUid',
+          'recordedByEmail', 'saleDate', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.saleId == saleId
+        && data.channel == 'walk_in_office'
+        && (data.customerType == 'registered' || data.customerType == 'guest')
+        && (!('customerId' in data) || isValidString(data.customerId, 0, 128))
+        && isValidString(data.customerName, 1, 120)
+        && isValidString(data.customerPhone, 1, 40)
+        && (!('customerEmail' in data) || isValidString(data.customerEmail, 0, 160))
+        && isNonNegNumber(data.subtotalLkr)
+        && isNonNegNumber(data.discountLkr)
+        && isNonNegNumber(data.finalPayableLkr)
+        && isNonNegNumber(data.amountPaidLkr)
+        && isNonNegNumber(data.cashTenderedLkr)
+        && isNonNegNumber(data.changeDueLkr)
+        && isNonNegNumber(data.outstandingBalanceLkr)
+        && data.amountPaidLkr <= data.finalPayableLkr
+        && (data.paymentMethod == 'cash' || data.paymentMethod == 'bank_transfer' || data.paymentMethod == 'card' || data.paymentMethod == 'other')
+        && (data.paymentStatus == 'paid' || data.paymentStatus == 'partially_paid' || data.paymentStatus == 'unpaid')
+        && (!('paymentReference' in data) || isValidString(data.paymentReference, 0, 100))
+        && (!('paymentNotes' in data) || isValidString(data.paymentNotes, 0, 400))
+        && data.paymentHistory is list && data.paymentHistory.size() <= 100
+        && (data.saleStatus == 'completed' || data.saleStatus == 'voided')
+        && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 10000
+        && data.stockDeducted is bool
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && isValidString(data.recordedByUid, 1, 128)
+        && isValidString(data.recordedByEmail, 3, 160)
+        && isValidString(data.saleDate, 4, 20)
+        && (!('notes' in data) || isValidString(data.notes, 0, 400))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1328,6 +1387,26 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Owner-Only Direct Office Walk-in POS Sales (NEVER accessible to Directors or storefront)
+    match /walkInSales/{saleId} {
+      allow get: if isValidId(saleId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(saleId)
+        && isOwner()
+        && isValidWalkInSale(incoming(), saleId)
+        && incoming().recordedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(saleId)
+        && isOwner()
+        && isValidWalkInSale(incoming(), saleId)
+        && incoming().saleId == existing().saleId
+        && incoming().recordedByUid == existing().recordedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(saleId) && isOwner();
+    }
+
     match /expenses/{expId} {
       allow get: if isValidId(expId) && isOwner();
       allow list: if isOwner();
@@ -1399,7 +1478,8 @@ service cloud.firestore {
             && incoming().module != 'finance'
             && incoming().module != 'users'
             && incoming().module != 'businessSettings'
-            && incoming().module != 'auditLogs')
+            && incoming().module != 'auditLogs'
+            && incoming().module != 'walkInSales')
         );
       allow update, delete: if false;
     }

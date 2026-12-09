@@ -15,8 +15,10 @@ import {
   Info,
   Package,
   Plus,
+  Receipt,
   RotateCcw,
   ShoppingBag,
+  Store,
   TrendingUp,
   UserPlus,
   Users,
@@ -40,6 +42,7 @@ import {
   PurchaseOrder,
   ReturnRecord,
   StockMovement,
+  WalkInSaleRecord,
   WorkspaceRole,
 } from '@/lib/types';
 
@@ -82,6 +85,7 @@ function formatBucketLabel(key: string, granularity: 'daily' | 'weekly' | 'month
 export function OverviewDashboardView({
   workspaceType,
   orders,
+  walkInSales = [],
   inventory,
   movements = [],
   customers,
@@ -92,6 +96,7 @@ export function OverviewDashboardView({
 }: {
   workspaceType: WorkspaceRole;
   orders: OrderRecord[];
+  walkInSales?: WalkInSaleRecord[];
   inventory: InventoryItem[];
   movements?: StockMovement[];
   customers: CustomerRecord[];
@@ -124,6 +129,19 @@ export function OverviewDashboardView({
   const filteredReturns = useMemo(
     () => returnsList.filter((r) => isDateInRange(r.updatedAt || r.createdAt, dateBounds)),
     [dateBounds, returnsList]
+  );
+
+  const isOwner = workspaceType === 'owner';
+  const activeWalkInSalesAll = useMemo(
+    () => (isOwner ? walkInSales.filter((w) => w.saleStatus !== 'voided') : []),
+    [isOwner, walkInSales]
+  );
+  const filteredWalkInSales = useMemo(
+    () =>
+      activeWalkInSalesAll.filter((w) =>
+        isDateInRange(w.saleDate || w.createdAt, dateBounds)
+      ),
+    [activeWalkInSalesAll, dateBounds]
   );
 
   const metrics = useMemo(() => {
@@ -169,6 +187,7 @@ export function OverviewDashboardView({
 
     const financial = computeFinancialProfitSummary({
       orders: filteredOrders,
+      walkInSales: filteredWalkInSales,
       expenses: filteredExpenses,
       inventory,
       purchaseOrders,
@@ -176,15 +195,40 @@ export function OverviewDashboardView({
       returnsList: filteredReturns,
     });
 
-    // Time-series velocity from live DB orders
-    const bucketMap = new Map<string, { revenue: number; count: number }>();
+    // Time-series velocity from live DB orders (+ Walk-in POS for Owner channel comparison)
+    const bucketMap = new Map<
+      string,
+      { revenue: number; count: number; onlineRev: number; walkInRev: number; walkInCount: number }
+    >();
     for (const o of validFiltered) {
       const iso = (o.createdAt || '').slice(0, 10);
       if (!iso) continue;
       const key = getBucketKey(iso, chartGranularity);
-      const prev = bucketMap.get(key) || { revenue: 0, count: 0 };
+      const prev = bucketMap.get(key) || {
+        revenue: 0,
+        count: 0,
+        onlineRev: 0,
+        walkInRev: 0,
+        walkInCount: 0,
+      };
       prev.revenue += o.total || 0;
+      prev.onlineRev += o.total || 0;
       prev.count += 1;
+      bucketMap.set(key, prev);
+    }
+    for (const w of filteredWalkInSales) {
+      const iso = (w.saleDate || w.createdAt || '').slice(0, 10);
+      if (!iso) continue;
+      const key = getBucketKey(iso, chartGranularity);
+      const prev = bucketMap.get(key) || {
+        revenue: 0,
+        count: 0,
+        onlineRev: 0,
+        walkInRev: 0,
+        walkInCount: 0,
+      };
+      prev.walkInRev += w.finalPayableLkr || 0;
+      prev.walkInCount += 1;
       bucketMap.set(key, prev);
     }
     const series = Array.from(bucketMap.entries())
@@ -195,6 +239,9 @@ export function OverviewDashboardView({
         label: formatBucketLabel(key, chartGranularity),
         revenue: stats.revenue,
         count: stats.count,
+        onlineRev: stats.onlineRev,
+        walkInRev: stats.walkInRev,
+        walkInCount: stats.walkInCount,
       }));
 
     // Lookup products for brand & category attribution
@@ -260,6 +307,42 @@ export function OverviewDashboardView({
       .sort((a, b) => (b.lastOrderAt || b.updatedAt || '').localeCompare(a.lastOrderAt || a.updatedAt || ''))
       .slice(0, 4);
 
+    const walkInTodayList = activeWalkInSalesAll.filter((w) =>
+      (w.saleDate || w.createdAt || '').startsWith(todayIso)
+    );
+    const walkInMonthList = activeWalkInSalesAll.filter((w) =>
+      (w.saleDate || w.createdAt || '').startsWith(monthPrefix)
+    );
+    const walkInCustomerIds = new Set<string>();
+    for (const c of customers) {
+      if (
+        (c.walkInOrders || 0) > 0 ||
+        c.customerSource === 'walk_in' ||
+        c.customerSource === 'omnichannel'
+      ) {
+        walkInCustomerIds.add(c.id);
+      }
+    }
+    for (const w of activeWalkInSalesAll) {
+      if (w.customerType === 'registered' && w.customerId) {
+        walkInCustomerIds.add(w.customerId);
+      }
+    }
+
+    const onlineActiveRevenue = validFiltered.reduce((s, o) => s + (o.total || 0), 0);
+    const walkInFilteredRevenue = filteredWalkInSales.reduce(
+      (s, w) => s + (w.finalPayableLkr || 0),
+      0
+    );
+    const walkInFilteredCollected = filteredWalkInSales.reduce(
+      (s, w) => s + (w.amountPaidLkr || 0),
+      0
+    );
+    const walkInFilteredOutstanding = filteredWalkInSales.reduce(
+      (s, w) => s + (w.outstandingBalanceLkr || 0),
+      0
+    );
+
     return {
       totalRevenue,
       totalOrders: filteredOrders.length,
@@ -286,13 +369,28 @@ export function OverviewDashboardView({
       pendingReturns: returnsList.filter((r) => r.status === 'requested').length,
       pendingPurchases: purchaseOrders.filter((p) => p.status === 'draft' || p.status === 'ordered' || p.status === 'partially_received').length,
       recentCustomers,
+      onlineActiveCount: validFiltered.length,
+      onlineActiveRevenue,
+      walkInCount: filteredWalkInSales.length,
+      walkInRevenue: walkInFilteredRevenue,
+      walkInCollected: walkInFilteredCollected,
+      walkInOutstanding: walkInFilteredOutstanding,
+      walkInCustomersCount: walkInCustomerIds.size,
+      walkInGuestCount: activeWalkInSalesAll.filter((w) => w.customerType === 'guest').length,
+      walkInTodayCount: walkInTodayList.length,
+      walkInTodayRevenue: walkInTodayList.reduce((s, w) => s + (w.finalPayableLkr || 0), 0),
+      walkInMonthCount: walkInMonthList.length,
+      walkInMonthRevenue: walkInMonthList.reduce((s, w) => s + (w.finalPayableLkr || 0), 0),
+      combinedChannelRevenue: onlineActiveRevenue + walkInFilteredRevenue,
     };
   }, [
+    activeWalkInSalesAll,
     chartGranularity,
     customers,
     filteredExpenses,
     filteredOrders,
     filteredReturns,
+    filteredWalkInSales,
     inventory,
     movements.length,
     orders,
@@ -302,6 +400,10 @@ export function OverviewDashboardView({
   ]);
 
   const maxSeriesRevenue = Math.max(1, ...metrics.series.map((d) => d.revenue));
+  const maxChannelSeriesRevenue = Math.max(
+    1,
+    ...metrics.series.map((d) => Math.max(d.onlineRev, d.walkInRev))
+  );
   const maxCatRevenue = Math.max(1, ...metrics.byCategory.map((c) => c.revenue));
   const maxBrandRevenue = Math.max(1, ...metrics.byBrand.map((b) => b.revenue));
   const totalPayRevenue = Math.max(
@@ -859,6 +961,215 @@ export function OverviewDashboardView({
                     <span>Zero-fabrication rule active</span>
                   </p>
                 </>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Group 4: Owner-Only Walk-in Office Sales & Channel Comparison */}
+      {workspaceType === 'owner' && (
+        <section className="space-y-4 bg-white rounded-2xl border border-[#a5d6a7] p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#e6ebe6]">
+            <div>
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20] flex items-center gap-1.5">
+                <Store className="w-4 h-4" />
+                <span>Walk-in Office Sales &amp; Channel Analytics (Owner Only)</span>
+              </h3>
+              <p className="text-[11px] text-[#4a554a]">
+                Direct Matara counter POS metrics tracked alongside website orders without double counting.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href="/owner/walk-in-sales"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold uppercase tracking-wider"
+              >
+                <Store className="w-3.5 h-3.5" />
+                <span>Open Walk-in POS</span>
+              </Link>
+              <Link
+                href="/owner/walk-in-history"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold uppercase tracking-wider"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>Walk-in History</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+            <div className="bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] p-3.5 space-y-1">
+              <span className="text-[10px] font-bold uppercase text-[#4a554a] block">Total Online Sales</span>
+              <div className="text-base font-extrabold text-[#171c18] tabular-nums">
+                {metrics.onlineActiveCount}
+              </div>
+              <p className="text-[10px] text-[#4a554a] tabular-nums">
+                {currency} {metrics.onlineActiveRevenue.toLocaleString()}
+              </p>
+            </div>
+
+            <div className="bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] p-3.5 space-y-1">
+              <span className="text-[10px] font-bold uppercase text-[#4a554a] block">Total Walk-in Sales</span>
+              <div className="text-base font-extrabold text-[#1b5e20] tabular-nums">
+                {metrics.walkInCount}
+              </div>
+              <p className="text-[10px] text-[#4a554a]">Completed POS invoices</p>
+            </div>
+
+            <div className="bg-[#e8f5e9]/70 rounded-xl border border-[#a5d6a7] p-3.5 space-y-1">
+              <span className="text-[10px] font-bold uppercase text-[#1b5e20] block">Office Sales Revenue</span>
+              <div className="text-base font-extrabold text-[#1b5e20] tabular-nums">
+                {currency} {metrics.walkInRevenue.toLocaleString()}
+              </div>
+              <p className="text-[10px] text-[#4a554a] tabular-nums">
+                Paid: {currency} {metrics.walkInCollected.toLocaleString()}
+                {metrics.walkInOutstanding > 0
+                  ? ` · Due: ${currency} ${metrics.walkInOutstanding.toLocaleString()}`
+                  : ''}
+              </p>
+            </div>
+
+            <div className="bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] p-3.5 space-y-1">
+              <span className="text-[10px] font-bold uppercase text-[#4a554a] block">Walk-in Customers</span>
+              <div className="text-base font-extrabold text-[#171c18] tabular-nums">
+                {metrics.walkInCustomersCount}
+              </div>
+              <p className="text-[10px] text-[#717a6d]">
+                +{metrics.walkInGuestCount} guest bill(s)
+              </p>
+            </div>
+
+            <div className="bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] p-3.5 space-y-1">
+              <span className="text-[10px] font-bold uppercase text-[#4a554a] block">Today&apos;s Walk-in</span>
+              <div className="text-base font-extrabold text-[#1b5e20] tabular-nums">
+                {currency} {metrics.walkInTodayRevenue.toLocaleString()}
+              </div>
+              <p className="text-[10px] text-[#717a6d]">{metrics.walkInTodayCount} sale(s) today</p>
+            </div>
+
+            <div className="bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] p-3.5 space-y-1">
+              <span className="text-[10px] font-bold uppercase text-[#4a554a] block">Monthly Walk-in</span>
+              <div className="text-base font-extrabold text-[#171c18] tabular-nums">
+                {currency} {metrics.walkInMonthRevenue.toLocaleString()}
+              </div>
+              <p className="text-[10px] text-[#717a6d]">{metrics.walkInMonthCount} sale(s) this month</p>
+            </div>
+
+            <div className="bg-[#1b5e20] text-white rounded-xl p-3.5 space-y-1">
+              <span className="text-[10px] font-bold uppercase text-[#c8e6c9] block">Combined Revenue</span>
+              <div className="text-base font-extrabold tabular-nums">
+                {currency} {metrics.combinedChannelRevenue.toLocaleString()}
+              </div>
+              <p className="text-[10px] text-[#c8e6c9]">Online + Direct Office</p>
+            </div>
+          </div>
+
+          {/* Online vs Walk-in Comparison Charts */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 pt-2">
+            <div className="lg:col-span-4 p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-extrabold uppercase text-[#171c18]">Channel Revenue Split</span>
+                <span className="font-bold text-[#1b5e20] tabular-nums">
+                  {currency} {metrics.combinedChannelRevenue.toLocaleString()}
+                </span>
+              </div>
+              {(() => {
+                const denom = Math.max(1, metrics.combinedChannelRevenue);
+                const onlinePct = Math.round((metrics.onlineActiveRevenue / denom) * 100);
+                const walkInPct = metrics.combinedChannelRevenue > 0 ? 100 - onlinePct : 0;
+                return (
+                  <>
+                    <div className="w-full h-3 rounded-full bg-white border border-[#e6ebe6] overflow-hidden flex">
+                      <div
+                        style={{ width: `${onlinePct}%` }}
+                        className="h-full bg-[#388e3c]"
+                        title={`Online: ${onlinePct}%`}
+                      />
+                      <div
+                        style={{ width: `${walkInPct}%` }}
+                        className="h-full bg-[#81c784]"
+                        title={`Walk-in: ${walkInPct}%`}
+                      />
+                    </div>
+                    <div className="space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-2 font-semibold text-[#171c18]">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#388e3c]" />
+                          Online / WhatsApp
+                        </span>
+                        <span className="font-bold tabular-nums">
+                          {currency} {metrics.onlineActiveRevenue.toLocaleString()} ({onlinePct}%)
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-2 font-semibold text-[#171c18]">
+                          <span className="w-2.5 h-2.5 rounded-sm bg-[#81c784]" />
+                          Walk-in Office POS
+                        </span>
+                        <span className="font-bold tabular-nums text-[#1b5e20]">
+                          {currency} {metrics.walkInRevenue.toLocaleString()} ({walkInPct}%)
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+
+            <div className="lg:col-span-8 p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-extrabold uppercase text-[#171c18]">
+                  Online vs Walk-in Sales Comparison ({chartGranularity})
+                </span>
+                <div className="flex items-center gap-3 text-[11px] font-semibold">
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#388e3c]" /> Online
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#81c784]" /> Walk-in POS
+                  </span>
+                </div>
+              </div>
+              {metrics.series.length === 0 ? (
+                <div className="h-36 flex items-center justify-center text-xs text-[#4a554a]">
+                  No channel sales recorded in this date window.
+                </div>
+              ) : (
+                <div className="h-36 flex items-end justify-between gap-2 overflow-x-auto pt-2">
+                  {metrics.series.map((b) => {
+                    const onlineH =
+                      b.onlineRev > 0
+                        ? Math.max(8, Math.round((b.onlineRev / maxChannelSeriesRevenue) * 100))
+                        : 0;
+                    const walkInH =
+                      b.walkInRev > 0
+                        ? Math.max(8, Math.round((b.walkInRev / maxChannelSeriesRevenue) * 100))
+                        : 0;
+                    return (
+                      <div
+                        key={`cmp-${b.key}`}
+                        className="flex-1 min-w-[46px] flex flex-col items-center gap-1"
+                      >
+                        <div className="w-full max-w-[44px] h-24 bg-white rounded-lg border border-[#e6ebe6] px-1 pt-1 flex items-end justify-center gap-1">
+                          <div
+                            style={{ height: `${onlineH}%` }}
+                            className="flex-1 bg-[#388e3c] rounded-t"
+                            title={`Online ${b.label}: ${currency} ${b.onlineRev.toLocaleString()}`}
+                          />
+                          <div
+                            style={{ height: `${walkInH}%` }}
+                            className="flex-1 bg-[#81c784] rounded-t"
+                            title={`Walk-in ${b.label}: ${currency} ${b.walkInRev.toLocaleString()} (${b.walkInCount} POS)`}
+                          />
+                        </div>
+                        <span className="text-[10px] font-bold text-[#171c18] whitespace-nowrap">
+                          {b.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>

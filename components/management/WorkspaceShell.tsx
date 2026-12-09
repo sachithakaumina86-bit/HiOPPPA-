@@ -24,11 +24,13 @@ import {
   LogOut,
   Menu,
   Package,
+  Receipt,
   RotateCcw,
   Settings,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
+  Store,
   Tag,
   TicketPercent,
   Truck,
@@ -50,6 +52,8 @@ import { DirectorModuleKey, NotificationRecord, WorkspaceRole } from '@/lib/type
 export type WorkspaceSectionSlug =
   | 'overview'
   | 'orders'
+  | 'walk-in-sales'
+  | 'walk-in-history'
   | 'inventory'
   | 'suppliers'
   | 'purchase-orders'
@@ -84,6 +88,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { slug: 'overview', moduleKey: 'dashboard', label: 'Overview', icon: LayoutDashboard },
       { slug: 'orders', moduleKey: 'orders', label: 'Orders', icon: ShoppingBag },
+      { slug: 'walk-in-sales', moduleKey: 'walkInSales', label: 'Walk-in Sales (POS)', icon: Store },
+      { slug: 'walk-in-history', moduleKey: 'walkInSales', label: 'Walk-in History', icon: Receipt },
       { slug: 'inventory', moduleKey: 'inventory', label: 'Inventory & Stock', icon: Boxes },
       { slug: 'suppliers', moduleKey: 'suppliers', label: 'Suppliers', icon: Building2 },
       { slug: 'purchase-orders', moduleKey: 'purchaseOrders', label: 'Purchase Orders', icon: Truck },

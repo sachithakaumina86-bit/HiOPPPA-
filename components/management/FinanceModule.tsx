@@ -41,6 +41,7 @@ import {
   PurchaseOrder,
   ReturnRecord,
   SalesTransaction,
+  WalkInSaleRecord,
 } from '@/lib/types';
 
 function createExpenseId(): string {
@@ -68,6 +69,7 @@ const DATE_PRESETS: { key: DateFilterPreset; label: string }[] = [
 
 export function FinanceModule({
   orders,
+  walkInSales = [],
   expenses,
   payments,
   transactions,
@@ -76,6 +78,7 @@ export function FinanceModule({
   returnsList = [],
 }: {
   orders: OrderRecord[];
+  walkInSales?: WalkInSaleRecord[];
   expenses: ExpenseRecord[];
   payments: PaymentRecord[];
   transactions: SalesTransaction[];
@@ -132,6 +135,11 @@ export function FinanceModule({
     [dateBounds, orders]
   );
 
+  const scopedWalkInSales = useMemo(
+    () => walkInSales.filter((w) => isDateInRange(w.saleDate || w.createdAt, dateBounds)),
+    [dateBounds, walkInSales]
+  );
+
   const scopedExpenses = useMemo(
     () =>
       expenses.filter(
@@ -162,7 +170,7 @@ export function FinanceModule({
     [dateBounds, returnsList]
   );
 
-  // Deduplicated Sales Ledger: merge orders + salesTransactions keyed by orderId cleanly without double counting
+  // Deduplicated Sales Ledger: merge orders + walkInSales + salesTransactions keyed by orderId/saleId without double counting
   const deduplicatedSalesLedger = useMemo(() => {
     const txByOrder = new Map<string, SalesTransaction>();
     for (const tx of transactions) {
@@ -177,6 +185,7 @@ export function FinanceModule({
       customerName: string;
       method: string;
       amountLkr: number;
+      balanceLkr?: number;
       status: string;
       source: string;
     }[] = [];
@@ -200,6 +209,21 @@ export function FinanceModule({
       });
     }
 
+    for (const sale of scopedWalkInSales) {
+      seenOrders.add(sale.saleId);
+      rows.push({
+        key: sale.saleId,
+        date: (sale.saleDate || sale.createdAt || '').slice(0, 10),
+        orderId: sale.saleId,
+        customerName: sale.customerName,
+        method: sale.paymentMethod,
+        amountLkr: sale.finalPayableLkr || 0,
+        balanceLkr: sale.outstandingBalanceLkr || 0,
+        status: sale.saleStatus === 'voided' ? 'refunded' : sale.paymentStatus,
+        source: 'walk_in_office',
+      });
+    }
+
     for (const tx of txByOrder.values()) {
       if (!seenOrders.has(tx.orderId)) {
         rows.push({
@@ -210,25 +234,26 @@ export function FinanceModule({
           method: tx.paymentMethod,
           amountLkr: tx.amountLkr,
           status: tx.paymentStatus,
-          source: 'ledger',
+          source: tx.channel || 'ledger',
         });
       }
     }
 
     return rows.sort((a, b) => b.date.localeCompare(a.date));
-  }, [dateBounds, scopedOrders, transactions]);
+  }, [dateBounds, scopedOrders, scopedWalkInSales, transactions]);
 
   const profitSummary = useMemo(
     () =>
       computeFinancialProfitSummary({
         orders: scopedOrders,
+        walkInSales: scopedWalkInSales,
         expenses: scopedExpenses,
         inventory,
         purchaseOrders,
         products,
         returnsList: scopedReturns,
       }),
-    [inventory, products, purchaseOrders, scopedExpenses, scopedOrders, scopedReturns]
+    [inventory, products, purchaseOrders, scopedExpenses, scopedOrders, scopedReturns, scopedWalkInSales]
   );
 
   const verifiedInbound = useMemo(
@@ -470,13 +495,16 @@ export function FinanceModule({
       {/* Profit & Reconciliation KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
         <div className="bg-white rounded-2xl border border-[#e6ebe6] p-4 shadow-xs space-y-1">
-          <span className="text-[11px] font-bold uppercase text-[#4a554a]">Delivered Revenue</span>
+          <span className="text-[11px] font-bold uppercase text-[#4a554a]">Recognized Revenue</span>
           <div className="text-lg font-extrabold text-[#171c18] tabular-nums">
             {currency} {profitSummary.grossSales.toLocaleString()}
           </div>
           <div className="text-[10px] text-[#717a6d]">
-            Net: {currency} {profitSummary.netSales.toLocaleString()} &middot; Pipeline: {currency}{' '}
-            {profitSummary.pipelineSales.toLocaleString()}
+            Online: {currency} {profitSummary.onlineGrossSales.toLocaleString()} · POS: {currency}{' '}
+            {profitSummary.walkInGrossSales.toLocaleString()}
+            {profitSummary.walkInOutstandingBalance > 0
+              ? ` · Due: ${currency} ${profitSummary.walkInOutstandingBalance.toLocaleString()}`
+              : ''}
           </div>
         </div>
 
@@ -608,22 +636,36 @@ export function FinanceModule({
                       <td className="py-3 px-4 font-mono font-bold text-[#1b5e20]">{tx.orderId}</td>
                       <td className="py-3 px-4 font-semibold">{tx.customerName}</td>
                       <td className="py-3 px-4 uppercase text-[10px] text-[#4a554a]">
-                        {tx.source} &bull; {tx.method.replace('_', ' ')}
+                        <span
+                          className={`font-bold ${
+                            tx.source === 'walk_in_office' ? 'text-[#1b5e20]' : ''
+                          }`}
+                        >
+                          {tx.source.replace(/_/g, ' ')}
+                        </span>{' '}
+                        &bull; {tx.method.replace('_', ' ')}
                       </td>
                       <td className="py-3 px-4 font-extrabold tabular-nums">
-                        {currency} {tx.amountLkr.toLocaleString()}
+                        <div>
+                          {currency} {tx.amountLkr.toLocaleString()}
+                        </div>
+                        {typeof tx.balanceLkr === 'number' && tx.balanceLkr > 0 && (
+                          <div className="text-[10px] font-bold text-[#93000a]">
+                            Due: {currency} {tx.balanceLkr.toLocaleString()}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            tx.status === 'refunded'
+                            tx.status === 'refunded' || tx.status === 'unpaid'
                               ? 'bg-[#ffdad6]/70 text-[#93000a]'
                               : tx.status === 'paid'
                               ? 'bg-[#1b5e20] text-white'
                               : 'bg-[#e8f5e9] text-[#1b5e20]'
                           }`}
                         >
-                          {tx.status}
+                          {tx.status.replace('_', ' ')}
                         </span>
                       </td>
                     </tr>
