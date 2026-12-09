@@ -14,6 +14,7 @@ const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
   'purchase-orders',
   'customers',
   'products',
+  'pricing',
   'categories',
   'brands',
   'collections',
@@ -31,8 +32,9 @@ const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
 ]);
 
 export default function DirectorSectionPage() {
-  const params = useParams<{ section: string }>();
-  const rawSection = (params?.section || 'overview') as WorkspaceSectionSlug;
+  const params = useParams<{ section?: string | string[] }>();
+  const rawParam = Array.isArray(params?.section) ? params.section[0] : params?.section;
+  const rawSection = (rawParam || 'overview') as WorkspaceSectionSlug;
   const section: WorkspaceSectionSlug = ALLOWED_SECTIONS.has(rawSection)
     ? rawSection
     : 'overview';
