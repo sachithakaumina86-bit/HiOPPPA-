@@ -21,6 +21,7 @@ import {
   isDateInRange,
   resolveDateBounds,
 } from '@/lib/analytics-utils';
+import { normalizeExpenseRecord } from '@/lib/expense-validation';
 import {
   exportToSafeCsv,
   markAllNotificationsRead,
@@ -28,6 +29,7 @@ import {
 } from '@/lib/management-service';
 import {
   CustomerRecord,
+  ExpenseCategoryRecord,
   ExpenseRecord,
   InventoryItem,
   NotificationRecord,
@@ -101,6 +103,7 @@ export function ReportsModule({
   suppliers = [],
   customers = [],
   expenses = [],
+  expenseCategories = [],
   returnsList = [],
 }: {
   orders: OrderRecord[];
@@ -110,6 +113,7 @@ export function ReportsModule({
   suppliers?: SupplierRecord[];
   customers?: CustomerRecord[];
   expenses?: ExpenseRecord[];
+  expenseCategories?: ExpenseCategoryRecord[];
   returnsList?: ReturnRecord[];
   transactions?: SalesTransaction[];
 }) {
@@ -146,8 +150,11 @@ export function ReportsModule({
   );
 
   const scopedExpenses = useMemo(
-    () => expenses.filter((e) => isDateInRange(e.expenseDate || e.createdAt, dateBounds)),
-    [dateBounds, expenses]
+    () =>
+      expenses
+        .map((e) => normalizeExpenseRecord(e, expenseCategories))
+        .filter((e) => isDateInRange(e.expenseDate || e.createdAt, dateBounds)),
+    [dateBounds, expenseCategories, expenses]
   );
 
   const scopedReturns = useMemo(
@@ -332,11 +339,22 @@ export function ReportsModule({
       }))
       .sort((a, b) => (b.lastOrderAt || b.updatedAt || '').localeCompare(a.lastOrderAt || a.updatedAt || ''));
 
-    const expenseByCategory = new Map<string, { count: number; total: number }>();
+    const expenseByCategory = new Map<
+      string,
+      { label: string; count: number; total: number; paid: number; outstanding: number }
+    >();
     for (const ex of scopedExpenses) {
-      const row = expenseByCategory.get(ex.category) || { count: 0, total: 0 };
+      const row = expenseByCategory.get(ex.category) || {
+        label: ex.categoryName,
+        count: 0,
+        total: 0,
+        paid: 0,
+        outstanding: 0,
+      };
       row.count += 1;
-      row.total += ex.amountLkr || 0;
+      row.total += ex.finalAmountLkr;
+      row.paid += ex.amountPaidLkr;
+      row.outstanding += ex.outstandingBalanceLkr;
       expenseByCategory.set(ex.category, row);
     }
 
@@ -537,14 +555,31 @@ export function ReportsModule({
       case 'expenses':
         exportToSafeCsv(
           `hioppa-expenses-report-${today}.csv`,
-          ['Date', 'Title', 'Category', 'Vendor', 'Method', 'Amount (LKR)'],
+          [
+            'Expense ID',
+            'Date',
+            'Title',
+            'Category',
+            'Scope',
+            'Vendor',
+            'Method',
+            'Status',
+            'Total (LKR)',
+            'Paid (LKR)',
+            'Outstanding (LKR)',
+          ],
           scopedExpenses.map((e) => [
+            e.expenseNumber,
             e.expenseDate,
             e.title,
-            e.category,
+            e.categoryName,
+            e.costScope,
             e.vendor,
             e.paymentMethod,
-            e.amountLkr,
+            e.paymentStatus,
+            e.finalAmountLkr,
+            e.amountPaidLkr,
+            e.outstandingBalanceLkr,
           ])
         );
         break;
@@ -567,7 +602,10 @@ export function ReportsModule({
               reportData.profitSummary.grossProfit ?? 'Pending COGS',
               reportData.profitSummary.cogsAvailable ? 'Complete' : 'Incomplete',
             ],
-            ['Operating Expenses', reportData.profitSummary.totalExpenses, 'Complete'],
+            ['Total Company Expenses', reportData.profitSummary.totalExpenses, 'Complete'],
+            ['Paid Company Expenses', reportData.profitSummary.paidExpenses, 'Complete'],
+            ['Unpaid / Outstanding Expenses', reportData.profitSummary.outstandingExpenses, 'Complete'],
+            ['Operating Surplus / Deficit (Before COGS)', reportData.profitSummary.operatingSurplusDeficit, 'Cash View'],
             [
               'Net Profit',
               reportData.profitSummary.netProfit ?? 'Pending COGS',
@@ -1207,11 +1245,25 @@ export function ReportsModule({
 
       {activeTab === 'expenses' && isOwner && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-[#e6ebe6] flex justify-between text-xs">
-            <span className="font-bold">Expenses by Category</span>
-            <span className="font-extrabold text-[#ba1a1a] tabular-nums">
-              Total: {currency} {reportData.profitSummary.totalExpenses.toLocaleString()}
-            </span>
+          <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div>
+              <span className="font-bold">Expenses by Category</span>
+              <span className="ml-3 text-[#4a554a] tabular-nums">
+                Paid: <strong className="text-[#1b5e20]">{currency} {reportData.profitSummary.paidExpenses.toLocaleString()}</strong> · Unpaid:{' '}
+                <strong className="text-[#ba1a1a]">{currency} {reportData.profitSummary.outstandingExpenses.toLocaleString()}</strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-4">
+              <Link
+                href="/owner/expenses"
+                className="font-bold text-[#1b5e20] hover:underline"
+              >
+                Full Expense Reports &amp; PDF &rarr;
+              </Link>
+              <span className="font-extrabold text-[#ba1a1a] tabular-nums">
+                Total: {currency} {reportData.profitSummary.totalExpenses.toLocaleString()}
+              </span>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -1219,14 +1271,22 @@ export function ReportsModule({
                 <tr>
                   <th className="py-3 px-4 font-extrabold">Category</th>
                   <th className="py-3 px-4 font-extrabold">Entries</th>
-                  <th className="py-3 px-4 font-extrabold text-right">Amount</th>
+                  <th className="py-3 px-4 font-extrabold text-right">Paid</th>
+                  <th className="py-3 px-4 font-extrabold text-right">Outstanding</th>
+                  <th className="py-3 px-4 font-extrabold text-right">Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e6ebe6]">
                 {reportData.expenseCategories.map((c) => (
                   <tr key={c.category}>
-                    <td className="py-3 px-4 uppercase font-bold text-[#1b5e20]">{c.category.replace('_', ' ')}</td>
+                    <td className="py-3 px-4 font-bold text-[#1b5e20]">{c.label}</td>
                     <td className="py-3 px-4 tabular-nums">{c.count}</td>
+                    <td className="py-3 px-4 text-right font-bold text-[#1b5e20] tabular-nums">
+                      {currency} {c.paid.toLocaleString()}
+                    </td>
+                    <td className="py-3 px-4 text-right font-bold text-[#8d6e00] tabular-nums">
+                      {currency} {c.outstanding.toLocaleString()}
+                    </td>
                     <td className="py-3 px-4 text-right font-extrabold text-[#ba1a1a] tabular-nums">
                       {currency} {c.total.toLocaleString()}
                     </td>
@@ -1246,7 +1306,7 @@ export function ReportsModule({
                 Profit &amp; Margin Statement (Strict Verified Accounting)
               </h3>
               <p className="text-xs text-[#4a554a]">
-                Recognizes only delivered order revenue minus refunded returns, verified unit cost COGS, and logged operating expenses.
+                Recognizes only delivered order revenue minus refunded returns, verified unit cost COGS, and logged company expenses.
               </p>
             </div>
             <div className="text-xs font-bold text-[#4a554a] tabular-nums">
@@ -1255,7 +1315,7 @@ export function ReportsModule({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 text-xs">
             <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6]">
               <div className="font-bold text-[#4a554a]">Delivered Revenue (Recognized)</div>
               <div className="text-xl font-extrabold text-[#171c18] tabular-nums mt-1">
@@ -1271,10 +1331,28 @@ export function ReportsModule({
               </div>
             </div>
             <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6]">
-              <div className="font-bold text-[#4a554a]">Operating Expenses</div>
+              <div className="font-bold text-[#4a554a]">Company Expenses</div>
               <div className="text-xl font-extrabold text-[#ba1a1a] tabular-nums mt-1">
                 {currency} {reportData.profitSummary.totalExpenses.toLocaleString()}
               </div>
+              <div className="text-[10px] text-[#717a6d] mt-1 tabular-nums">
+                Paid {currency} {reportData.profitSummary.paidExpenses.toLocaleString()} · Due {currency}{' '}
+                {reportData.profitSummary.outstandingExpenses.toLocaleString()}
+              </div>
+            </div>
+            <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6]">
+              <div className="font-bold text-[#4a554a]">Operating Surplus / Deficit</div>
+              <div
+                className={`text-xl font-extrabold tabular-nums mt-1 ${
+                  reportData.profitSummary.operatingSurplusDeficit >= 0
+                    ? 'text-[#1b5e20]'
+                    : 'text-[#ba1a1a]'
+                }`}
+              >
+                {reportData.profitSummary.operatingSurplusDeficit >= 0 ? '+' : ''}
+                {currency} {reportData.profitSummary.operatingSurplusDeficit.toLocaleString()}
+              </div>
+              <div className="text-[10px] text-[#717a6d] mt-1">Before COGS</div>
             </div>
             <div className="p-4 rounded-xl bg-[#e8f5e9] border border-[#a5d6a7]">
               <div className="font-bold text-[#1b5e20]">Net Profit</div>

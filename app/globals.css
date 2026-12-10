@@ -77,11 +77,14 @@
   }
 
   #walkin-receipt-printable,
-  #walkin-receipt-printable * {
+  #walkin-receipt-printable *,
+  #expense-report-printable,
+  #expense-report-printable * {
     visibility: visible !important;
   }
 
-  #walkin-receipt-printable {
+  #walkin-receipt-printable,
+  #expense-report-printable {
     position: fixed !important;
     left: 0 !important;
     top: 0 !important;

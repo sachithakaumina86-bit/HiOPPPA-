@@ -9,6 +9,7 @@ import {
 
 export const OWNER_ONLY_MODULES: readonly DirectorModuleKey[] = [
   'finance',
+  'expenses',
   'walkInSales',
   'users',
   'businessSettings',
@@ -157,6 +158,15 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     supportsExport: true,
   },
   {
+    key: 'expenses',
+    label: 'Company Expense Management',
+    description: 'Owner-only company expense ledger, categories, receipt uploads, payments, and recurring schedules.',
+    group: 'Owner-Restricted',
+    ownerOnly: true,
+    supportsApprove: true,
+    supportsExport: true,
+  },
+  {
     key: 'walkInSales',
     label: 'Walk-in Office Sales & POS',
     description: 'Owner-only direct office point-of-sale billing, partial payments, and walk-in history.',
@@ -233,6 +243,7 @@ export function createDefaultDirectorPermissions(): DirectorPermissions {
     reports: { view: true, create: false, edit: false, delete: false, export: true },
     notifications: { view: true, create: false, edit: true, delete: false },
     finance: { ...NO_ACCESS },
+    expenses: { ...NO_ACCESS },
     walkInSales: { ...NO_ACCESS },
     users: { ...NO_ACCESS },
     businessSettings: { ...NO_ACCESS },

@@ -22,6 +22,16 @@ service firebase.storage {
       allow delete: if isOwner();
     }
 
+    match /expense-receipts/{allPaths=**} {
+      allow read, delete: if isOwner();
+      allow create, update: if isOwner()
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType != null
+        && request.resource.contentType.matches('(application/pdf|image/(jpeg|jpg|png))');
+    }
+
     match /{allPaths=**} {
       allow read, write: if false;
     }

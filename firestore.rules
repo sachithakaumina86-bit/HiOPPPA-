@@ -52,6 +52,7 @@ service cloud.firestore {
     function hasDirectorPermission(moduleKey, action) {
       return hasActiveDirectorProfile()
         && moduleKey != 'finance'
+        && moduleKey != 'expenses'
         && moduleKey != 'users'
         && moduleKey != 'businessSettings'
         && moduleKey != 'auditLogs'
@@ -384,6 +385,7 @@ service cloud.firestore {
         && (!('notes' in data) || isValidString(data.notes, 0, 500))
         && data.permissions is map
         && data.permissions.finance.view == false
+        && (!('expenses' in data.permissions) || data.permissions.expenses.view == false)
         && data.permissions.users.view == false
         && data.permissions.businessSettings.view == false
         && data.permissions.auditLogs.view == false
@@ -553,14 +555,149 @@ service cloud.firestore {
           'id', 'title', 'category', 'amountLkr', 'expenseDate',
           'paymentMethod', 'recordedByUid', 'recordedByEmail', 'createdAt', 'updatedAt'
         ])
+        && data.keys().hasOnly([
+          'id', 'expenseNumber', 'title', 'category', 'categoryId', 'categoryName',
+          'description', 'baseAmountLkr', 'additionalChargesLkr', 'taxLkr', 'discountLkr',
+          'finalAmountLkr', 'amountLkr', 'vendor', 'referenceNumber', 'expenseDate',
+          'paymentMethod', 'paymentStatus', 'amountPaidLkr', 'outstandingBalanceLkr',
+          'paymentDate', 'paymentReference', 'paymentNotes', 'attachmentCount',
+          'recurringConfigId', 'recurringDueDate', 'costScope', 'notes',
+          'recordedByUid', 'recordedByEmail', 'updatedByEmail', 'createdAt', 'updatedAt'
+        ])
         && data.id == expId
+        && (!('expenseNumber' in data) || isValidString(data.expenseNumber, 1, 40))
         && isValidString(data.title, 2, 160)
-        && (data.category == 'freight' || data.category == 'customs_duty' || data.category == 'packaging' || data.category == 'marketing' || data.category == 'payroll' || data.category == 'utilities' || data.category == 'rent' || data.category == 'other')
+        && isValidString(data.category, 1, 80)
+        && (!('categoryId' in data) || isValidString(data.categoryId, 0, 80))
+        && (!('categoryName' in data) || isValidString(data.categoryName, 0, 100))
+        && (!('description' in data) || isValidString(data.description, 0, 800))
+        && (!('baseAmountLkr' in data) || isNonNegNumber(data.baseAmountLkr))
+        && (!('additionalChargesLkr' in data) || isNonNegNumber(data.additionalChargesLkr))
+        && (!('taxLkr' in data) || isNonNegNumber(data.taxLkr))
+        && (!('discountLkr' in data) || isNonNegNumber(data.discountLkr))
+        && (!('finalAmountLkr' in data) || (isNonNegNumber(data.finalAmountLkr) && data.finalAmountLkr == data.amountLkr))
         && isNonNegNumber(data.amountLkr)
+        && (!('vendor' in data) || isValidString(data.vendor, 0, 120))
+        && (!('referenceNumber' in data) || isValidString(data.referenceNumber, 0, 80))
         && isValidString(data.expenseDate, 4, 30)
-        && (data.paymentMethod == 'bank_transfer' || data.paymentMethod == 'cash' || data.paymentMethod == 'card')
+        && (data.paymentMethod == 'bank_transfer' || data.paymentMethod == 'cash' || data.paymentMethod == 'card' || data.paymentMethod == 'cheque' || data.paymentMethod == 'other')
+        && (!('paymentStatus' in data) || (data.paymentStatus == 'paid' || data.paymentStatus == 'partially_paid' || data.paymentStatus == 'unpaid'))
+        && (!('amountPaidLkr' in data) || (isNonNegNumber(data.amountPaidLkr) && (!('finalAmountLkr' in data) || data.amountPaidLkr <= data.finalAmountLkr)))
+        && (!('outstandingBalanceLkr' in data) || isNonNegNumber(data.outstandingBalanceLkr))
+        && (!('paymentDate' in data) || isValidString(data.paymentDate, 0, 30))
+        && (!('paymentReference' in data) || isValidString(data.paymentReference, 0, 100))
+        && (!('paymentNotes' in data) || isValidString(data.paymentNotes, 0, 400))
+        && (!('attachmentCount' in data) || isNonNegNumber(data.attachmentCount))
+        && (!('recurringConfigId' in data) || isValidString(data.recurringConfigId, 0, 128))
+        && (!('recurringDueDate' in data) || isValidString(data.recurringDueDate, 0, 20))
+        && (!('costScope' in data) || (data.costScope == 'operating_overhead' || data.costScope == 'landed_import'))
+        && (!('notes' in data) || isValidString(data.notes, 0, 400))
+        && isValidString(data.recordedByUid, 1, 128)
+        && isValidString(data.recordedByEmail, 3, 160)
+        && (!('updatedByEmail' in data) || isValidString(data.updatedByEmail, 0, 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpenseCategory(data, catId) {
+      return data.keys().hasAll([
+          'id', 'name', 'slug', 'active', 'isDefault',
+          'displayOrder', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'slug', 'description', 'active', 'isDefault',
+          'displayOrder', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id == catId
+        && isValidString(data.name, 2, 80)
+        && isValidString(data.slug, 1, 80)
+        && (!('description' in data) || isValidString(data.description, 0, 300))
+        && data.active is bool
+        && data.isDefault is bool
+        && data.displayOrder is number && data.displayOrder >= 1 && data.displayOrder <= 1000
+        && isValidString(data.createdByUid, 1, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpensePayment(data, payId) {
+      return data.keys().hasAll([
+          'id', 'expenseId', 'expenseNumber', 'expenseTitle',
+          'amountLkr', 'paymentMethod', 'paymentDate',
+          'recordedByUid', 'recordedByEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'expenseId', 'expenseNumber', 'expenseTitle',
+          'amountLkr', 'paymentMethod', 'paymentDate',
+          'referenceNumber', 'notes', 'idempotencyKey',
+          'recordedByUid', 'recordedByEmail', 'createdAt'
+        ])
+        && data.id == payId
+        && isValidId(data.expenseId)
+        && isValidString(data.expenseNumber, 1, 40)
+        && isValidString(data.expenseTitle, 1, 160)
+        && isNonNegNumber(data.amountLkr) && data.amountLkr > 0
+        && (data.paymentMethod == 'bank_transfer' || data.paymentMethod == 'cash' || data.paymentMethod == 'card' || data.paymentMethod == 'cheque' || data.paymentMethod == 'other')
+        && isValidString(data.paymentDate, 4, 30)
+        && (!('referenceNumber' in data) || isValidString(data.referenceNumber, 0, 100))
+        && (!('notes' in data) || isValidString(data.notes, 0, 400))
+        && (!('idempotencyKey' in data) || isValidString(data.idempotencyKey, 0, 80))
         && data.recordedByUid == request.auth.uid
         && isValidString(data.recordedByEmail, 3, 160)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidExpenseAttachment(data, attId) {
+      return data.keys().hasAll([
+          'id', 'expenseId', 'fileName', 'contentType', 'sizeBytes',
+          'storagePath', 'uploadedByUid', 'uploadedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'expenseId', 'fileName', 'contentType', 'sizeBytes',
+          'storagePath', 'uploadedByUid', 'uploadedByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.id == attId
+        && isValidId(data.expenseId)
+        && isValidString(data.fileName, 1, 160)
+        && (data.contentType == 'application/pdf' || data.contentType == 'image/jpeg' || data.contentType == 'image/jpg' || data.contentType == 'image/png')
+        && data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 10485760
+        && isValidString(data.storagePath, 10, 300)
+        && data.storagePath.matches('^expense-receipts/.+')
+        && isValidString(data.uploadedByUid, 1, 128)
+        && isValidString(data.uploadedByEmail, 3, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecurringExpense(data, recId) {
+      return data.keys().hasAll([
+          'id', 'name', 'categoryId', 'categoryName', 'baseAmountLkr', 'amountLkr',
+          'costScope', 'frequency', 'startDate', 'nextDueDate', 'active',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'categoryId', 'categoryName', 'vendor', 'description',
+          'baseAmountLkr', 'amountLkr', 'costScope', 'frequency', 'startDate',
+          'nextDueDate', 'lastGeneratedDate', 'active', 'notes',
+          'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.id == recId
+        && isValidString(data.name, 2, 140)
+        && isValidString(data.categoryId, 1, 80)
+        && isValidString(data.categoryName, 1, 100)
+        && (!('vendor' in data) || isValidString(data.vendor, 0, 120))
+        && (!('description' in data) || isValidString(data.description, 0, 400))
+        && isNonNegNumber(data.baseAmountLkr) && data.baseAmountLkr > 0
+        && data.amountLkr == data.baseAmountLkr
+        && (data.costScope == 'operating_overhead' || data.costScope == 'landed_import')
+        && (data.frequency == 'weekly' || data.frequency == 'monthly' || data.frequency == 'yearly')
+        && isValidString(data.startDate, 4, 20)
+        && isValidString(data.nextDueDate, 4, 20)
+        && (!('lastGeneratedDate' in data) || isValidString(data.lastGeneratedDate, 0, 20))
+        && data.active is bool
+        && (!('notes' in data) || isValidString(data.notes, 0, 400))
+        && isValidString(data.createdByUid, 1, 128)
+        && isValidString(data.createdByEmail, 3, 160)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1413,15 +1550,86 @@ service cloud.firestore {
       allow create: if isValidId(expId)
         && isOwner()
         && isValidExpenseRecord(incoming(), expId)
+        && incoming().recordedByUid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(expId)
         && isOwner()
         && isValidExpenseRecord(incoming(), expId)
         && incoming().id == existing().id
+        && incoming().recordedByUid == existing().recordedByUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(expId) && isOwner();
+    }
+
+    match /expenseCategories/{categoryId} {
+      allow get: if isValidId(categoryId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(categoryId)
+        && isOwner()
+        && isValidExpenseCategory(incoming(), categoryId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId)
+        && isOwner()
+        && isValidExpenseCategory(incoming(), categoryId)
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(categoryId) && isOwner();
+    }
+
+    match /expensePayments/{paymentId} {
+      allow get: if isValidId(paymentId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(paymentId)
+        && isOwner()
+        && isValidExpensePayment(incoming(), paymentId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(paymentId) && isOwner();
+    }
+
+    match /expenseAttachments/{attachmentId} {
+      allow get: if isValidId(attachmentId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(attachmentId)
+        && isOwner()
+        && isValidExpenseAttachment(incoming(), attachmentId)
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(attachmentId)
+        && isOwner()
+        && isValidExpenseAttachment(incoming(), attachmentId)
+        && incoming().id == existing().id
+        && incoming().expenseId == existing().expenseId
+        && incoming().uploadedByUid == existing().uploadedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(attachmentId) && isOwner();
+    }
+
+    match /recurringExpenses/{recurringId} {
+      allow get: if isValidId(recurringId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(recurringId)
+        && isOwner()
+        && isValidRecurringExpense(incoming(), recurringId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recurringId)
+        && isOwner()
+        && isValidRecurringExpense(incoming(), recurringId)
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(recurringId) && isOwner();
     }
 
     match /payments/{payId} {
@@ -1476,6 +1684,7 @@ service cloud.firestore {
           || (hasActiveDirectorProfile()
             && incoming().actorRole == 'director'
             && incoming().module != 'finance'
+            && incoming().module != 'expenses'
             && incoming().module != 'users'
             && incoming().module != 'businessSettings'
             && incoming().module != 'auditLogs'

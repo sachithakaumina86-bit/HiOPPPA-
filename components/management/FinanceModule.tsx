@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
+  ArrowUpRight,
   Calendar,
   CheckCircle2,
   CreditCard,
@@ -26,6 +28,10 @@ import {
   resolveDateBounds,
 } from '@/lib/analytics-utils';
 import {
+  DEFAULT_EXPENSE_CATEGORIES,
+  normalizeExpenseRecord,
+} from '@/lib/expense-validation';
+import {
   deleteExpenseRecord,
   exportToSafeCsv,
   ManagementActor,
@@ -34,6 +40,8 @@ import {
 } from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
 import {
+  ExpenseCategoryRecord,
+  ExpensePaymentMethod,
   ExpenseRecord,
   InventoryItem,
   OrderRecord,
@@ -71,6 +79,7 @@ export function FinanceModule({
   orders,
   walkInSales = [],
   expenses,
+  expenseCategories = [],
   payments,
   transactions,
   inventory = [],
@@ -80,6 +89,7 @@ export function FinanceModule({
   orders: OrderRecord[];
   walkInSales?: WalkInSaleRecord[];
   expenses: ExpenseRecord[];
+  expenseCategories?: ExpenseCategoryRecord[];
   payments: PaymentRecord[];
   transactions: SalesTransaction[];
   inventory?: InventoryItem[];
@@ -92,7 +102,7 @@ export function FinanceModule({
 
   const [tab, setTab] = useState<'sales' | 'expenses' | 'payments' | 'refunds'>('sales');
   const [payDirectionFilter, setPayDirectionFilter] = useState<'all' | 'inbound' | 'outbound'>('all');
-  const [expCategoryFilter, setExpCategoryFilter] = useState<'all' | ExpenseRecord['category']>('all');
+  const [expCategoryFilter, setExpCategoryFilter] = useState<string>('all');
   const [dateRange, setDateRange] = useState<DateRangeValue>(() => {
     const today = formatIsoDate(new Date());
     return { preset: 'all', startDate: today, endDate: today };
@@ -104,11 +114,11 @@ export function FinanceModule({
   const [expModalOpen, setExpModalOpen] = useState(false);
   const [editingExpId, setEditingExpId] = useState<string | null>(null);
   const [expTitle, setExpTitle] = useState('');
-  const [expCat, setExpCat] = useState<ExpenseRecord['category']>('freight');
+  const [expCat, setExpCat] = useState<string>('import-shipping-related-expenses');
   const [expAmount, setExpAmount] = useState(15000);
   const [expVendor, setExpVendor] = useState('');
   const [expDate, setExpDate] = useState(() => formatIsoDate(new Date()));
-  const [expMethod, setExpMethod] = useState<ExpenseRecord['paymentMethod']>('bank_transfer');
+  const [expMethod, setExpMethod] = useState<ExpensePaymentMethod>('bank_transfer');
   const [expNotes, setExpNotes] = useState('');
   const [savingExp, setSavingExp] = useState(false);
 
@@ -140,15 +150,39 @@ export function FinanceModule({
     [dateBounds, walkInSales]
   );
 
+  const normalizedExpenses = useMemo(
+    () => expenses.map((e) => normalizeExpenseRecord(e, expenseCategories)),
+    [expenseCategories, expenses]
+  );
+
   const scopedExpenses = useMemo(
     () =>
-      expenses.filter(
+      normalizedExpenses.filter(
         (e) =>
           isDateInRange(e.expenseDate || e.createdAt, dateBounds) &&
           (expCategoryFilter === 'all' || e.category === expCategoryFilter)
       ),
-    [dateBounds, expCategoryFilter, expenses]
+    [dateBounds, expCategoryFilter, normalizedExpenses]
   );
+
+  const availableExpenseCategoryFilters = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const e of normalizedExpenses) {
+      if (!seen.has(e.category)) {
+        seen.set(e.category, e.categoryName);
+      }
+    }
+    return Array.from(seen.entries()).map(([slug, label]) => ({ slug, label }));
+  }, [normalizedExpenses]);
+
+  const selectableCategories = useMemo(() => {
+    if (expenseCategories.length > 0) {
+      return expenseCategories
+        .filter((c) => c.active)
+        .map((c) => ({ slug: c.slug, name: c.name }));
+    }
+    return DEFAULT_EXPENSE_CATEGORIES.map((c) => ({ slug: c.slug, name: c.name }));
+  }, [expenseCategories]);
 
   const scopedPayments = useMemo(
     () =>
@@ -285,7 +319,7 @@ export function FinanceModule({
   const openNewExpense = () => {
     setEditingExpId(null);
     setExpTitle('');
-    setExpCat('freight');
+    setExpCat(selectableCategories[0]?.slug || 'import-shipping-related-expenses');
     setExpAmount(15000);
     setExpVendor('');
     setExpDate(formatIsoDate(new Date()));
@@ -295,11 +329,11 @@ export function FinanceModule({
     setExpModalOpen(true);
   };
 
-  const openEditExpense = (ex: ExpenseRecord) => {
+  const openEditExpense = (ex: ReturnType<typeof normalizeExpenseRecord>) => {
     setEditingExpId(ex.id);
     setExpTitle(ex.title);
     setExpCat(ex.category);
-    setExpAmount(ex.amountLkr);
+    setExpAmount(ex.finalAmountLkr);
     setExpVendor(ex.vendor);
     setExpDate(ex.expenseDate);
     setExpMethod(ex.paymentMethod);
@@ -413,18 +447,42 @@ export function FinanceModule({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/owner/expenses"
+              className="h-9 px-3 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>Expense Management</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
             <button
               type="button"
               onClick={() =>
                 exportToSafeCsv(
                   `hioppa-finance-expenses-${formatIsoDate(new Date())}.csv`,
-                  ['Date', 'Title', 'Category', 'Vendor', 'Amount (LKR)', 'Method', 'Notes'],
+                  [
+                    'Expense ID',
+                    'Date',
+                    'Title',
+                    'Category',
+                    'Vendor',
+                    'Total (LKR)',
+                    'Paid (LKR)',
+                    'Outstanding (LKR)',
+                    'Payment Status',
+                    'Method',
+                    'Notes',
+                  ],
                   scopedExpenses.map((ex) => [
+                    ex.expenseNumber,
                     ex.expenseDate,
                     ex.title,
-                    ex.category,
+                    ex.categoryName,
                     ex.vendor,
-                    ex.amountLkr,
+                    ex.finalAmountLkr,
+                    ex.amountPaidLkr,
+                    ex.outstandingBalanceLkr,
+                    ex.paymentStatus,
                     ex.paymentMethod,
                     ex.notes || '',
                   ])
@@ -539,7 +597,12 @@ export function FinanceModule({
           <div className="text-lg font-extrabold text-[#ba1a1a] tabular-nums">
             {currency} {profitSummary.totalExpenses.toLocaleString()}
           </div>
-          <div className="text-[10px] text-[#717a6d]">{scopedExpenses.length} entries</div>
+          <div className="text-[10px] text-[#717a6d]">
+            {scopedExpenses.length} entries · Paid {currency} {profitSummary.paidExpenses.toLocaleString()}
+            {profitSummary.outstandingExpenses > 0
+              ? ` · Unpaid ${currency} ${profitSummary.outstandingExpenses.toLocaleString()}`
+              : ''}
+          </div>
         </div>
 
         <div className="bg-white rounded-2xl border border-[#a5d6a7] p-4 shadow-xs space-y-1">
@@ -568,6 +631,47 @@ export function FinanceModule({
             {profitSummary.refundedTotal > 0
               ? ` · Refunds: ${currency} ${profitSummary.refundedTotal.toLocaleString()}`
               : ''}
+          </div>
+        </div>
+      </div>
+
+      {/* Expense Settlement & Operating Surplus/Deficit Strip */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-white rounded-2xl border border-[#e6ebe6] p-4 shadow-xs">
+        <div className="space-y-0.5">
+          <div className="text-[10px] font-bold uppercase text-[#4a554a]">Operating Surplus / Deficit</div>
+          <div
+            className={`text-base font-extrabold tabular-nums ${
+              profitSummary.operatingSurplusDeficit >= 0 ? 'text-[#1b5e20]' : 'text-[#ba1a1a]'
+            }`}
+          >
+            {profitSummary.operatingSurplusDeficit >= 0 ? '+' : ''}
+            {currency} {profitSummary.operatingSurplusDeficit.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-[#717a6d]">
+            Recognized Revenue &minus; Refunds &minus; Total Expenses (before COGS)
+          </div>
+        </div>
+        <div className="space-y-0.5">
+          <div className="text-[10px] font-bold uppercase text-[#4a554a]">Paid Expenses</div>
+          <div className="text-base font-extrabold text-[#1b5e20] tabular-nums">
+            {currency} {profitSummary.paidExpenses.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-[#717a6d]">Cash settled in this window</div>
+        </div>
+        <div className="space-y-0.5">
+          <div className="text-[10px] font-bold uppercase text-[#4a554a]">Unpaid / Pending Expenses</div>
+          <div className="text-base font-extrabold text-[#ba1a1a] tabular-nums">
+            {currency} {profitSummary.outstandingExpenses.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-[#717a6d]">Remaining vendor payables</div>
+        </div>
+        <div className="space-y-0.5">
+          <div className="text-[10px] font-bold uppercase text-[#4a554a]">Overhead vs Import Landed</div>
+          <div className="text-xs font-extrabold text-[#171c18] tabular-nums">
+            Overhead: {currency} {profitSummary.operatingExpensesOnly.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-[#4a554a] tabular-nums">
+            Import &amp; Shipping: {currency} {profitSummary.importLandedExpenses.toLocaleString()}
           </div>
         </div>
       </div>
@@ -677,36 +781,44 @@ export function FinanceModule({
         </div>
       )}
 
-      {/* EXPENSES TAB (With Category Filter, Edit & Delete) */}
+      {/* EXPENSES TAB (With Category Filter, Paid/Unpaid Status, Edit & Delete) */}
       {tab === 'expenses' && (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                'all',
-                'freight',
-                'customs_duty',
-                'packaging',
-                'marketing',
-                'payroll',
-                'utilities',
-                'rent',
-                'other',
-              ] as const
-            ).map((cat) => (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                key={cat}
                 type="button"
-                onClick={() => setExpCategoryFilter(cat)}
+                onClick={() => setExpCategoryFilter('all')}
                 className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase ${
-                  expCategoryFilter === cat
+                  expCategoryFilter === 'all'
                     ? 'bg-[#1b5e20] text-white'
                     : 'bg-white border border-[#e6ebe6] text-[#4a554a]'
                 }`}
               >
-                {cat.replace('_', ' ')}
+                All Categories
               </button>
-            ))}
+              {availableExpenseCategoryFilters.map((cat) => (
+                <button
+                  key={cat.slug}
+                  type="button"
+                  onClick={() => setExpCategoryFilter(cat.slug)}
+                  className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase ${
+                    expCategoryFilter === cat.slug
+                      ? 'bg-[#1b5e20] text-white'
+                      : 'bg-white border border-[#e6ebe6] text-[#4a554a]'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            <Link
+              href="/owner/expenses"
+              className="text-[11px] font-bold text-[#1b5e20] hover:underline inline-flex items-center gap-1"
+            >
+              <span>Receipts, Partial Payments &amp; Recurring Rules</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
 
           <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
@@ -719,28 +831,55 @@ export function FinanceModule({
                 <table className="w-full text-left text-xs">
                   <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
                     <tr>
-                      <th className="py-3 px-4 font-extrabold">Date</th>
+                      <th className="py-3 px-4 font-extrabold">Date &amp; ID</th>
                       <th className="py-3 px-4 font-extrabold">Title &amp; Notes</th>
                       <th className="py-3 px-4 font-extrabold">Category</th>
                       <th className="py-3 px-4 font-extrabold">Vendor</th>
-                      <th className="py-3 px-4 font-extrabold">Amount</th>
+                      <th className="py-3 px-4 font-extrabold">Total</th>
+                      <th className="py-3 px-4 font-extrabold">Paid / Status</th>
                       <th className="py-3 px-4 font-extrabold text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#e6ebe6]">
                     {scopedExpenses.map((ex) => (
                       <tr key={ex.id} className="hover:bg-[#f5f7f5]/60">
-                        <td className="py-3 px-4 text-[#4a554a] whitespace-nowrap">{ex.expenseDate}</td>
+                        <td className="py-3 px-4 text-[#4a554a] whitespace-nowrap">
+                          <div className="font-semibold text-[#171c18]">{ex.expenseDate}</div>
+                          <div className="text-[10px] font-mono text-[#717a6d]">{ex.expenseNumber}</div>
+                        </td>
                         <td className="py-3 px-4">
                           <div className="font-bold text-[#171c18]">{ex.title}</div>
                           {ex.notes && <div className="text-[11px] text-[#717a6d]">{ex.notes}</div>}
                         </td>
-                        <td className="py-3 px-4 uppercase text-[10px] font-bold text-[#1b5e20]">
-                          {ex.category.replace('_', ' ')}
+                        <td className="py-3 px-4 text-[11px] font-bold text-[#1b5e20]">
+                          {ex.categoryName}
                         </td>
                         <td className="py-3 px-4 text-[#4a554a]">{ex.vendor}</td>
-                        <td className="py-3 px-4 font-extrabold text-[#ba1a1a] tabular-nums">
-                          {currency} {ex.amountLkr.toLocaleString()}
+                        <td className="py-3 px-4 font-extrabold text-[#171c18] tabular-nums">
+                          <div>
+                            {currency} {ex.finalAmountLkr.toLocaleString()}
+                          </div>
+                          {ex.outstandingBalanceLkr > 0 && (
+                            <div className="text-[10px] font-bold text-[#ba1a1a]">
+                              Due: {currency} {ex.outstandingBalanceLkr.toLocaleString()}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="font-bold text-[#1b5e20] tabular-nums">
+                            {currency} {ex.amountPaidLkr.toLocaleString()}
+                          </div>
+                          <span
+                            className={`inline-block mt-0.5 px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
+                              ex.paymentStatus === 'paid'
+                                ? 'bg-[#e8f5e9] text-[#1b5e20]'
+                                : ex.paymentStatus === 'partially_paid'
+                                ? 'bg-[#fff8e1] text-[#8d6e00]'
+                                : 'bg-[#ffdad6]/70 text-[#93000a]'
+                            }`}
+                          >
+                            {ex.paymentStatus.replace('_', ' ')}
+                          </span>
                         </td>
                         <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
                           {actor && (
@@ -929,17 +1068,17 @@ export function FinanceModule({
                 <label className="font-bold block mb-1">Category</label>
                 <select
                   value={expCat}
-                  onChange={(e) => setExpCat(e.target.value as ExpenseRecord['category'])}
+                  onChange={(e) => setExpCat(e.target.value)}
                   className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 >
-                  <option value="freight">Air / Sea Freight</option>
-                  <option value="customs_duty">Customs Duty</option>
-                  <option value="packaging">Packaging &amp; Cartons</option>
-                  <option value="marketing">Marketing</option>
-                  <option value="payroll">Payroll</option>
-                  <option value="utilities">Utilities</option>
-                  <option value="rent">Rent &amp; Warehouse</option>
-                  <option value="other">Other</option>
+                  {selectableCategories.map((c) => (
+                    <option key={c.slug} value={c.slug}>
+                      {c.name}
+                    </option>
+                  ))}
+                  {!selectableCategories.some((c) => c.slug === expCat) && (
+                    <option value={expCat}>{expCat.replace(/[_-]/g, ' ')}</option>
+                  )}
                 </select>
               </div>
               <div>
@@ -974,12 +1113,14 @@ export function FinanceModule({
                 <label className="font-bold block mb-1">Payment Method</label>
                 <select
                   value={expMethod}
-                  onChange={(e) => setExpMethod(e.target.value as ExpenseRecord['paymentMethod'])}
+                  onChange={(e) => setExpMethod(e.target.value as ExpensePaymentMethod)}
                   className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 >
                   <option value="bank_transfer">Bank Transfer</option>
-                  <option value="cash">Petty Cash</option>
-                  <option value="card">Corporate Card</option>
+                  <option value="cash">Cash</option>
+                  <option value="card">Card</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="other">Other</option>
                 </select>
               </div>
               <div className="col-span-2">

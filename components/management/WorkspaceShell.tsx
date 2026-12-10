@@ -25,6 +25,7 @@ import {
   Menu,
   Package,
   Receipt,
+  ReceiptText,
   RotateCcw,
   Settings,
   ShieldCheck,
@@ -71,6 +72,7 @@ export type WorkspaceSectionSlug =
   | 'notifications'
   | 'activity'
   | 'finance'
+  | 'expenses'
   | 'users'
   | 'settings'
   | 'audit-logs';
@@ -122,6 +124,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     label: 'Owner Governance',
     items: [
       { slug: 'finance', moduleKey: 'finance', label: 'Finance & Expenses', icon: DollarSign },
+      { slug: 'expenses', moduleKey: 'expenses', label: 'Expense Management', icon: ReceiptText },
       { slug: 'users', moduleKey: 'users', label: 'Director Users & RBAC', icon: UserCog },
       { slug: 'settings', moduleKey: 'businessSettings', label: 'Business Settings', icon: Settings },
       { slug: 'audit-logs', moduleKey: 'auditLogs', label: 'Complete Audit Logs', icon: Activity },

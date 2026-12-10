@@ -6,6 +6,7 @@ import { CatalogOperationsModule } from '@/components/management/CatalogOperatio
 import { ContentCoordinationModule } from '@/components/management/ContentCoordinationModule';
 import { CustomersModule } from '@/components/management/CustomersModule';
 import { DirectorActivityView } from '@/components/management/DirectorActivityView';
+import { ExpenseManagementModule } from '@/components/management/ExpenseManagementModule';
 import { FinanceModule } from '@/components/management/FinanceModule';
 import { InventoryModule } from '@/components/management/InventoryModule';
 import { OrdersModule } from '@/components/management/OrdersModule';
@@ -38,6 +39,12 @@ import {
   subscribeProductPricingConfigs,
   subscribeSpecialQuotations,
 } from '@/lib/pricing-service';
+import {
+  subscribeExpenseAttachments,
+  subscribeExpenseCategories,
+  subscribeExpensePayments,
+  subscribeRecurringExpenses,
+} from '@/lib/expense-service';
 import { subscribeWalkInSales } from '@/lib/walkin-sales-service';
 import {
   ActivityLogEntry,
@@ -46,6 +53,9 @@ import {
   CouponRecord,
   CustomerRecord,
   DirectorModuleKey,
+  ExpenseAttachmentRecord,
+  ExpenseCategoryRecord,
+  ExpensePaymentRecord,
   ExpenseRecord,
   InventoryItem,
   NotificationRecord,
@@ -53,6 +63,7 @@ import {
   PaymentRecord,
   ProductPricingConfig,
   PurchaseOrder,
+  RecurringExpenseConfig,
   ReturnRecord,
   SalesTransaction,
   SpecialQuotationPrice,
@@ -171,6 +182,11 @@ const SECTION_META: Record<
     title: 'Finance, Expenses & Profit',
     subtitle: 'Owner-only sales transactions, operating costs, and bank deposit reconciliation.',
   },
+  expenses: {
+    moduleKey: 'expenses',
+    title: 'Company Expense Management',
+    subtitle: 'Owner-only expense ledger, partial payments, receipt vault, categories, recurring bills, and financial reports.',
+  },
   users: {
     moduleKey: 'users',
     title: 'Director Users & Access Control',
@@ -209,6 +225,11 @@ export function ManagementWorkspacePage({
   const [coupons, setCoupons] = useState<CouponRecord[]>([]);
   const [notifications, setNotifications] = useState<NotificationRecord[]>([]);
   const [expenses, setExpenses] = useState<ExpenseRecord[]>([]);
+  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryRecord[]>([]);
+  const [categoriesLoaded, setCategoriesLoaded] = useState(false);
+  const [expensePayments, setExpensePayments] = useState<ExpensePaymentRecord[]>([]);
+  const [expenseAttachments, setExpenseAttachments] = useState<ExpenseAttachmentRecord[]>([]);
+  const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpenseConfig[]>([]);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [transactions, setTransactions] = useState<SalesTransaction[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
@@ -328,6 +349,13 @@ export function ManagementWorkspacePage({
           orderByField: 'createdAt',
           direction: 'desc',
         }),
+        subscribeExpenseCategories((items) => {
+          setExpenseCategories(items);
+          setCategoriesLoaded(true);
+        }),
+        subscribeExpensePayments(setExpensePayments),
+        subscribeExpenseAttachments(setExpenseAttachments),
+        subscribeRecurringExpenses(setRecurringExpenses),
         subscribeManagementCollection<PaymentRecord>('payments', setPayments, {
           orderByField: 'createdAt',
           direction: 'desc',
@@ -469,6 +497,7 @@ export function ManagementWorkspacePage({
             suppliers={suppliers}
             customers={customers}
             expenses={expenses}
+            expenseCategories={expenseCategories}
             returnsList={returnsList}
             transactions={transactions}
           />
@@ -492,11 +521,24 @@ export function ManagementWorkspacePage({
             orders={orders}
             walkInSales={role === 'owner' ? walkInSales : []}
             expenses={expenses}
+            expenseCategories={expenseCategories}
             payments={payments}
             transactions={transactions}
             inventory={inventory}
             purchaseOrders={purchaseOrders}
             returnsList={returnsList}
+          />
+        );
+      case 'expenses':
+        return (
+          <ExpenseManagementModule
+            expenses={expenses}
+            categories={expenseCategories}
+            categoriesLoaded={categoriesLoaded}
+            expensePayments={expensePayments}
+            expenseAttachments={expenseAttachments}
+            recurringConfigs={recurringExpenses}
+            auditLogs={auditLogs}
           />
         );
       case 'users':

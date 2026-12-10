@@ -1,3 +1,4 @@
+import { normalizeExpenseRecord } from './expense-validation';
 import {
   ExpenseRecord,
   InventoryItem,
@@ -103,6 +104,11 @@ export interface FinancialProfitSummary {
   deliveredCount: number;
   refundedTotal: number;
   totalExpenses: number;
+  paidExpenses: number;
+  outstandingExpenses: number;
+  operatingExpensesOnly: number;
+  importLandedExpenses: number;
+  operatingSurplusDeficit: number;
   cogsAvailable: boolean;
   cogsMissingSkus: string[];
   cogsTotal: number | null;
@@ -115,9 +121,9 @@ export interface FinancialProfitSummary {
 
 /**
  * Computes Recognized Revenue (delivered online orders + completed walk-in office sales minus refunded returns),
- * Active Order Pipeline, Expenses, COGS, Gross Profit, and Net Profit strictly from verified persisted
- * unitCostLkr values in `inventory` or non-cancelled `purchaseOrders`. Never fabricates COGS or Profit
- * when cost data is missing and never double-counts across channels.
+ * Active Order Pipeline, Expenses (with Paid vs Unpaid & Operating vs Import-Landed breakdown), COGS, Gross Profit,
+ * Net Profit, and Operating Cash Surplus/Deficit strictly from verified persisted data. Never fabricates COGS or
+ * Net Profit when unit cost data is incomplete and never double-counts across channels or purchase orders.
  */
 export function computeFinancialProfitSummary(params: {
   orders: OrderRecord[];
@@ -182,7 +188,26 @@ export function computeFinancialProfitSummary(params: {
     walkInGrossSales;
   const netSales = Math.max(0, deliveredMerchNet - refundedTotal);
   const pipelineSales = pipelineOrders.reduce((s, o) => s + (o.total || 0), 0);
-  const totalExpenses = expenses.reduce((s, e) => s + (e.amountLkr || 0), 0);
+
+  let totalExpenses = 0;
+  let paidExpenses = 0;
+  let outstandingExpenses = 0;
+  let operatingExpensesOnly = 0;
+  let importLandedExpenses = 0;
+
+  for (const rawExp of expenses) {
+    const exp = normalizeExpenseRecord(rawExp);
+    totalExpenses += exp.finalAmountLkr;
+    paidExpenses += exp.amountPaidLkr;
+    outstandingExpenses += exp.outstandingBalanceLkr;
+    if (exp.costScope === 'landed_import') {
+      importLandedExpenses += exp.finalAmountLkr;
+    } else {
+      operatingExpensesOnly += exp.finalAmountLkr;
+    }
+  }
+
+  const operatingSurplusDeficit = grossSales - refundedTotal - totalExpenses;
 
   const missingSet = new Set<string>();
   let cogsAccum = 0;
@@ -249,6 +274,11 @@ export function computeFinancialProfitSummary(params: {
     deliveredCount: deliveredOrders.length + completedWalkIns.length,
     refundedTotal,
     totalExpenses,
+    paidExpenses,
+    outstandingExpenses,
+    operatingExpensesOnly,
+    importLandedExpenses,
+    operatingSurplusDeficit,
     cogsAvailable,
     cogsMissingSkus: Array.from(missingSet),
     cogsTotal,

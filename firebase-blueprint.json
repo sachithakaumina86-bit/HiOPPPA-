@@ -797,23 +797,128 @@
     },
     "ExpenseRecord": {
       "title": "ExpenseRecord",
-      "description": "Owner-only business operating expense ledger",
+      "description": "Owner-only company expense, payment status, breakdown, and recurring metadata ledger",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
+        "expenseNumber": { "type": "string" },
         "title": { "type": "string" },
-        "category": { "type": "string", "enum": ["freight", "customs_duty", "packaging", "marketing", "payroll", "utilities", "rent", "other"] },
+        "category": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "description": { "type": "string" },
+        "baseAmountLkr": { "type": "number" },
+        "additionalChargesLkr": { "type": "number" },
+        "taxLkr": { "type": "number" },
+        "discountLkr": { "type": "number" },
+        "finalAmountLkr": { "type": "number" },
         "amountLkr": { "type": "number" },
         "vendor": { "type": "string" },
+        "referenceNumber": { "type": "string" },
         "expenseDate": { "type": "string" },
-        "paymentMethod": { "type": "string", "enum": ["bank_transfer", "cash", "card"] },
+        "paymentMethod": { "type": "string", "enum": ["cash", "bank_transfer", "card", "cheque", "other"] },
+        "paymentStatus": { "type": "string", "enum": ["paid", "partially_paid", "unpaid"] },
+        "amountPaidLkr": { "type": "number" },
+        "outstandingBalanceLkr": { "type": "number" },
+        "paymentDate": { "type": "string" },
+        "paymentReference": { "type": "string" },
+        "paymentNotes": { "type": "string" },
+        "attachmentCount": { "type": "number" },
+        "recurringConfigId": { "type": "string" },
+        "recurringDueDate": { "type": "string" },
+        "costScope": { "type": "string", "enum": ["operating_overhead", "landed_import"] },
         "notes": { "type": "string" },
         "recordedByUid": { "type": "string" },
         "recordedByEmail": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "title", "category", "amountLkr", "expenseDate", "paymentMethod", "recordedByUid", "recordedByEmail", "createdAt", "updatedAt"]
+    },
+    "ExpenseCategory": {
+      "title": "ExpenseCategory",
+      "description": "Owner-managed default and custom company expense categories",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "slug": { "type": "string" },
+        "description": { "type": "string" },
+        "active": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "active", "isDefault", "displayOrder", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "ExpensePayment": {
+      "title": "ExpensePayment",
+      "description": "Owner-only append-only payment settlement ledger for company expenses",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "expenseId": { "type": "string" },
+        "expenseNumber": { "type": "string" },
+        "expenseTitle": { "type": "string" },
+        "amountLkr": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "bank_transfer", "card", "cheque", "other"] },
+        "paymentDate": { "type": "string" },
+        "referenceNumber": { "type": "string" },
+        "notes": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "recordedByUid": { "type": "string" },
+        "recordedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "expenseId", "expenseNumber", "expenseTitle", "amountLkr", "paymentMethod", "paymentDate", "recordedByUid", "recordedByEmail", "createdAt"]
+    },
+    "ExpenseAttachment": {
+      "title": "ExpenseAttachment",
+      "description": "Owner-only receipt and invoice storage metadata linked to a company expense",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "expenseId": { "type": "string" },
+        "fileName": { "type": "string" },
+        "contentType": { "type": "string", "enum": ["application/pdf", "image/jpeg", "image/jpg", "image/png"] },
+        "sizeBytes": { "type": "number" },
+        "storagePath": { "type": "string" },
+        "uploadedByUid": { "type": "string" },
+        "uploadedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "expenseId", "fileName", "contentType", "sizeBytes", "storagePath", "uploadedByUid", "uploadedByEmail", "createdAt", "updatedAt"]
+    },
+    "RecurringExpense": {
+      "title": "RecurringExpense",
+      "description": "Owner-only recurring expense schedule generating unpaid expense entries on due dates",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "vendor": { "type": "string" },
+        "description": { "type": "string" },
+        "baseAmountLkr": { "type": "number" },
+        "amountLkr": { "type": "number" },
+        "costScope": { "type": "string", "enum": ["operating_overhead", "landed_import"] },
+        "frequency": { "type": "string", "enum": ["weekly", "monthly", "yearly"] },
+        "startDate": { "type": "string" },
+        "nextDueDate": { "type": "string" },
+        "lastGeneratedDate": { "type": "string" },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "categoryId", "categoryName", "baseAmountLkr", "amountLkr", "costScope", "frequency", "startDate", "nextDueDate", "active", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
     },
     "PaymentRecord": {
       "title": "PaymentRecord",
@@ -1229,7 +1334,23 @@
     },
     "/expenses/{expenseId}": {
       "schema": "ExpenseRecord",
-      "description": "Owner-only operating expenses"
+      "description": "Owner-only company expense ledger"
+    },
+    "/expenseCategories/{categoryId}": {
+      "schema": "ExpenseCategory",
+      "description": "Owner-only company expense categories (15 defaults + custom)"
+    },
+    "/expensePayments/{paymentId}": {
+      "schema": "ExpensePayment",
+      "description": "Owner-only expense settlement payment records"
+    },
+    "/expenseAttachments/{attachmentId}": {
+      "schema": "ExpenseAttachment",
+      "description": "Owner-only expense receipt attachment metadata"
+    },
+    "/recurringExpenses/{recurringId}": {
+      "schema": "RecurringExpense",
+      "description": "Owner-only recurring expense schedule configurations"
     },
     "/payments/{paymentId}": {
       "schema": "PaymentRecord",

@@ -2015,22 +2015,48 @@ export async function saveExpenseRecord(
   const safeId = toSafeId(expense.id, 'exp');
   const title = sanitizeSingleLine(expense.title, 160);
   if (title.length < 2) throw new Error('Expense title is required.');
+  const finalAmount = Math.max(1, Math.round(expense.finalAmountLkr ?? expense.amountLkr ?? 0));
 
   const refDoc = doc(db, 'expenses', safeId);
   try {
     const snap = await getDoc(refDoc);
     const prev = snap.exists() ? (snap.data() as ExpenseRecord) : null;
+    const prevPaid = prev?.amountPaidLkr ?? finalAmount;
+    const amountPaid = snap.exists()
+      ? Math.min(finalAmount, Math.max(0, Math.round(prevPaid)))
+      : finalAmount;
+    const outstanding = Math.max(0, finalAmount - amountPaid);
+    const paymentStatus =
+      outstanding === 0 ? 'paid' : amountPaid > 0 ? 'partially_paid' : 'unpaid';
+
     await setDoc(refDoc, stripUndefined({
       id: safeId,
+      expenseNumber:
+        prev?.expenseNumber ||
+        expense.expenseNumber ||
+        `EXP-${safeId.replace(/^exp_?/i, '').slice(0, 8).toUpperCase()}`,
       title,
       category: expense.category,
-      amountLkr: Math.max(1, Math.round(expense.amountLkr || 0)),
+      categoryId: prev?.categoryId || expense.categoryId,
+      categoryName: prev?.categoryName || expense.categoryName,
+      baseAmountLkr: expense.baseAmountLkr ?? finalAmount,
+      additionalChargesLkr: expense.additionalChargesLkr ?? 0,
+      taxLkr: expense.taxLkr ?? 0,
+      discountLkr: expense.discountLkr ?? 0,
+      finalAmountLkr: finalAmount,
+      amountLkr: finalAmount,
       vendor: sanitizeSingleLine(expense.vendor, 120),
       expenseDate: sanitizeSingleLine(expense.expenseDate, 30),
       paymentMethod: expense.paymentMethod,
+      paymentStatus: prev?.paymentStatus ? paymentStatus : 'paid',
+      amountPaidLkr: amountPaid,
+      outstandingBalanceLkr: outstanding,
+      paymentDate: expense.expenseDate,
+      attachmentCount: prev?.attachmentCount ?? 0,
       notes: sanitizePlainText(expense.notes || '', 400),
-      recordedByUid: actor.uid,
-      recordedByEmail: actor.email,
+      recordedByUid: prev?.recordedByUid || actor.uid,
+      recordedByEmail: prev?.recordedByEmail || actor.email,
+      updatedByEmail: actor.email,
       createdAt: snap.exists() ? snap.data().createdAt || serverTimestamp() : serverTimestamp(),
       updatedAt: serverTimestamp(),
     }));
@@ -2041,9 +2067,9 @@ export async function saveExpenseRecord(
       action: snap.exists() ? 'update' : 'create',
       entityType: 'expenses',
       entityId: safeId,
-      summary: `${snap.exists() ? 'Updated' : 'Recorded'} expense "${title}" (Rs. ${Math.round(expense.amountLkr).toLocaleString()}).`,
+      summary: `${snap.exists() ? 'Updated' : 'Recorded'} expense "${title}" (Rs. ${finalAmount.toLocaleString()}).`,
       previousValues: prev ? `amount=${prev.amountLkr}, category=${prev.category}` : undefined,
-      updatedValues: `amount=${Math.round(expense.amountLkr)}, category=${expense.category}`,
+      updatedValues: `amount=${finalAmount}, category=${expense.category}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `expenses/${safeId}`);

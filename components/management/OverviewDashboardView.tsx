@@ -871,13 +871,23 @@ export function OverviewDashboardView({
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
               Financial Overview (Owner Only)
             </h3>
-            <Link
-              href="/owner/finance"
-              className="text-[11px] font-bold text-[#388e3c] hover:underline flex items-center gap-1"
-            >
-              <span>Open Finance &amp; Ledger</span>
-              <ArrowRight className="w-3 h-3" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/owner/expenses"
+                className="text-[11px] font-bold text-[#1b5e20] hover:underline flex items-center gap-1"
+              >
+                <Receipt className="w-3 h-3" />
+                <span>Expense Management</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+              <Link
+                href="/owner/finance"
+                className="text-[11px] font-bold text-[#388e3c] hover:underline flex items-center gap-1"
+              >
+                <span>Open Finance &amp; Ledger</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -889,7 +899,13 @@ export function OverviewDashboardView({
               <div className="text-xl font-extrabold text-[#ba1a1a] tabular-nums">
                 {currency} {metrics.financial.totalExpenses.toLocaleString()}
               </div>
-              <p className="text-[10px] text-[#717a6d]">{filteredExpenses.length} expense entries</p>
+              <p className="text-[10px] text-[#717a6d]">
+                {filteredExpenses.length} entries · Paid {currency}{' '}
+                {metrics.financial.paidExpenses.toLocaleString()}
+                {metrics.financial.outstandingExpenses > 0
+                  ? ` · Unpaid ${currency} ${metrics.financial.outstandingExpenses.toLocaleString()}`
+                  : ''}
+              </p>
             </div>
 
             <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1">
@@ -964,6 +980,68 @@ export function OverviewDashboardView({
               )}
             </div>
           </div>
+
+          {/* Revenue vs Expenses & Operating Surplus/Deficit Comparison */}
+          {(() => {
+            const rev = Math.max(0, metrics.financial.grossSales - metrics.financial.refundedTotal);
+            const exp = metrics.financial.totalExpenses;
+            const scaleMax = Math.max(1, rev, exp);
+            const revPct = Math.round((rev / scaleMax) * 100);
+            const expPct = Math.round((exp / scaleMax) * 100);
+            const paidPct = exp > 0 ? Math.round((metrics.financial.paidExpenses / exp) * 100) : 0;
+            return (
+              <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+                <div className="lg:col-span-5 space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#4a554a]">
+                    Operating Surplus / Deficit (Cash View)
+                  </div>
+                  <div
+                    className={`text-lg font-extrabold tabular-nums ${
+                      metrics.financial.operatingSurplusDeficit >= 0
+                        ? 'text-[#1b5e20]'
+                        : 'text-[#ba1a1a]'
+                    }`}
+                  >
+                    {metrics.financial.operatingSurplusDeficit >= 0 ? '+' : ''}
+                    {currency} {metrics.financial.operatingSurplusDeficit.toLocaleString()}
+                  </div>
+                  <p className="text-[10px] text-[#717a6d]">
+                    Recognized revenue minus refunds minus total company expenses (excludes COGS). Paid expenses: {paidPct}% settled.
+                  </p>
+                </div>
+                <div className="lg:col-span-7 space-y-2">
+                  <div>
+                    <div className="flex justify-between text-[11px] font-bold mb-1">
+                      <span className="text-[#1b5e20]">Recognized Revenue (Net of Refunds)</span>
+                      <span className="tabular-nums">
+                        {currency} {rev.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#f5f7f5] overflow-hidden">
+                      <div
+                        className="h-full bg-[#1b5e20] rounded-full transition-all"
+                        style={{ width: `${revPct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] font-bold mb-1">
+                      <span className="text-[#ba1a1a]">Company Expenses (Paid + Unpaid)</span>
+                      <span className="tabular-nums">
+                        {currency} {exp.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#f5f7f5] overflow-hidden">
+                      <div
+                        className="h-full bg-[#ba1a1a] rounded-full transition-all"
+                        style={{ width: `${expPct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </section>
       )}
 

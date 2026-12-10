@@ -596,6 +596,7 @@ export type DirectorModuleKey =
   | 'reports'
   | 'notifications'
   | 'finance'
+  | 'expenses'
   | 'walkInSales'
   | 'users'
   | 'businessSettings'
@@ -816,17 +817,111 @@ export interface SalesTransaction {
   createdAt?: string;
 }
 
+export type ExpensePaymentMethod = 'cash' | 'bank_transfer' | 'card' | 'cheque' | 'other';
+
+export type ExpensePaymentStatus = 'paid' | 'partially_paid' | 'unpaid';
+
+export type ExpenseCostScope = 'operating' | 'landed_import';
+
+export type RecurringFrequency = 'weekly' | 'monthly' | 'yearly';
+
+export interface ExpenseCategoryRecord {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  active: boolean;
+  isDefault: boolean;
+  displayOrder: number;
+  createdByUid?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ExpensePaymentRecord {
+  id: string;
+  expenseId: string;
+  expenseNumber?: string;
+  expenseTitle: string;
+  amountLkr: number;
+  paymentMethod: ExpensePaymentMethod;
+  paymentDate: string;
+  referenceNumber?: string;
+  notes?: string;
+  idempotencyKey?: string;
+  recordedByUid: string;
+  recordedByEmail: string;
+  createdAt?: string;
+}
+
+export interface ExpenseAttachmentRecord {
+  id: string;
+  expenseId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  storagePath: string;
+  downloadUrl?: string;
+  uploadedByUid: string;
+  uploadedByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RecurringExpenseConfig {
+  id: string;
+  name: string;
+  categoryId: string;
+  categoryName: string;
+  vendor?: string;
+  description?: string;
+  baseAmountLkr: number;
+  amountLkr: number;
+  costScope?: ExpenseCostScope;
+  frequency: RecurringFrequency;
+  startDate: string;
+  nextDueDate: string;
+  lastGeneratedDate?: string;
+  active: boolean;
+  notes?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface ExpenseRecord {
   id: string;
+  expenseNumber?: string;
   title: string;
-  category: 'freight' | 'customs_duty' | 'packaging' | 'marketing' | 'payroll' | 'utilities' | 'rent' | 'other';
+  category: string;
+  categoryId?: string;
+  categoryName?: string;
+  description?: string;
+  baseAmountLkr?: number;
+  additionalChargesLkr?: number;
+  taxLkr?: number;
+  discountLkr?: number;
+  finalAmountLkr?: number;
   amountLkr: number;
   vendor: string;
+  referenceNumber?: string;
   expenseDate: string;
-  paymentMethod: 'bank_transfer' | 'cash' | 'card';
+  paymentMethod: ExpensePaymentMethod;
+  paymentStatus?: ExpensePaymentStatus;
+  amountPaidLkr?: number;
+  outstandingBalanceLkr?: number;
+  paymentDate?: string;
+  paymentReference?: string;
+  paymentNotes?: string;
+  attachmentCount?: number;
+  recurringConfigId?: string;
+  recurringDueDate?: string;
+  costScope?: ExpenseCostScope;
   notes?: string;
   recordedByUid: string;
   recordedByEmail: string;
+  updatedByEmail?: string;
   createdAt?: string;
   updatedAt?: string;
 }
