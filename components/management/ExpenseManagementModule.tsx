@@ -144,14 +144,20 @@ export function ExpenseManagementModule({
   recurringConfigs: RecurringExpenseConfig[];
   auditLogs: AuditLogRecord[];
 }) {
-  const { user, role } = useAdminAuth();
+  const { user, role, hasPermission } = useAdminAuth();
   const { websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
 
+  const canCreate = hasPermission('expenses', 'create');
+  const canEdit = hasPermission('expenses', 'edit');
+  const canDelete = hasPermission('expenses', 'delete');
+  const canExport = hasPermission('expenses', 'export');
+  const canApprove = hasPermission('expenses', 'approve');
+
   const actor: ManagementActor | null = useMemo(
     () =>
-      user && role === 'owner'
-        ? { uid: user.uid, email: user.email || 'owner', role: 'owner' }
+      user && role
+        ? { uid: user.uid, email: user.email || 'staff', role }
         : null,
     [role, user]
   );
@@ -163,12 +169,12 @@ export function ExpenseManagementModule({
   // Guarded one-time seed of 15 default categories only after initial snapshot settles empty
   const seededOnceRef = useRef(false);
   useEffect(() => {
-    if (!actor || !categoriesLoaded || seededOnceRef.current) return;
+    if (!actor || !canCreate || !categoriesLoaded || seededOnceRef.current) return;
     if (categories.length === 0) {
       seededOnceRef.current = true;
       void ensureDefaultExpenseCategories(categories, actor).catch(() => {});
     }
-  }, [actor, categories, categoriesLoaded]);
+  }, [actor, canCreate, categories, categoriesLoaded]);
 
   const normalizedExpenses = useMemo(
     () => expenses.map((e) => normalizeExpenseRecord(e, categories)),
@@ -822,83 +828,89 @@ export function ExpenseManagementModule({
                 Company Expense Management System
               </h2>
               <p className="text-xs text-[#4a554a]">
-                Owner-only ledger for company bills, partial settlements, receipt documents, categories, and recurring schedules.
+                Live ledger for company bills, partial settlements, receipt documents, categories, and recurring schedules.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                exportToSafeCsv(
-                  `hioppa-company-expenses-${todayIso}.csv`,
-                  [
-                    'Expense ID',
-                    'Title',
-                    'Category',
-                    'Date',
-                    'Vendor',
-                    'Bill Ref',
-                    'Base (LKR)',
-                    'Charges (LKR)',
-                    'Tax (LKR)',
-                    'Discount (LKR)',
-                    'Final Total (LKR)',
-                    'Paid (LKR)',
-                    'Outstanding (LKR)',
-                    'Method',
-                    'Status',
-                  ],
-                  filteredHistory.map((e) => [
-                    e.expenseNumber,
-                    e.title,
-                    e.categoryName,
-                    e.expenseDate,
-                    e.vendor,
-                    e.referenceNumber || '',
-                    e.baseAmountLkr,
-                    e.additionalChargesLkr,
-                    e.taxLkr,
-                    e.discountLkr,
-                    e.finalAmountLkr,
-                    e.amountPaidLkr,
-                    e.outstandingBalanceLkr,
-                    e.paymentMethod,
-                    e.paymentStatus,
-                  ])
-                )
-              }
-              className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5 text-[#388e3c]" />
-              <span>Export CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                setPrintReport({
-                  title: 'COMPANY EXPENSE REGISTER',
-                  periodLabel:
-                    historyBounds.startIso || historyBounds.endIso
-                      ? `${historyBounds.startIso || 'Start'} to ${historyBounds.endIso || 'Today'}`
-                      : 'All Recorded Dates',
-                  rows: filteredHistory,
-                })
-              }
-              className="h-9 px-3 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print / PDF</span>
-            </button>
-            <button
-              type="button"
-              onClick={openNewExpenseModal}
-              className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Expense</span>
-            </button>
+            {canExport && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportToSafeCsv(
+                      `hioppa-company-expenses-${todayIso}.csv`,
+                      [
+                        'Expense ID',
+                        'Title',
+                        'Category',
+                        'Date',
+                        'Vendor',
+                        'Bill Ref',
+                        'Base (LKR)',
+                        'Charges (LKR)',
+                        'Tax (LKR)',
+                        'Discount (LKR)',
+                        'Final Total (LKR)',
+                        'Paid (LKR)',
+                        'Outstanding (LKR)',
+                        'Method',
+                        'Status',
+                      ],
+                      filteredHistory.map((e) => [
+                        e.expenseNumber,
+                        e.title,
+                        e.categoryName,
+                        e.expenseDate,
+                        e.vendor,
+                        e.referenceNumber || '',
+                        e.baseAmountLkr,
+                        e.additionalChargesLkr,
+                        e.taxLkr,
+                        e.discountLkr,
+                        e.finalAmountLkr,
+                        e.amountPaidLkr,
+                        e.outstandingBalanceLkr,
+                        e.paymentMethod,
+                        e.paymentStatus,
+                      ])
+                    )
+                  }
+                  className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#388e3c]" />
+                  <span>Export CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPrintReport({
+                      title: 'COMPANY EXPENSE REGISTER',
+                      periodLabel:
+                        historyBounds.startIso || historyBounds.endIso
+                          ? `${historyBounds.startIso || 'Start'} to ${historyBounds.endIso || 'Today'}`
+                          : 'All Recorded Dates',
+                      rows: filteredHistory,
+                    })
+                  }
+                  className="h-9 px-3 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print / PDF</span>
+                </button>
+              </>
+            )}
+            {canCreate && actor && (
+              <button
+                type="button"
+                onClick={openNewExpenseModal}
+                className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Expense</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -954,15 +966,17 @@ export function ExpenseManagementModule({
               </div>
             </div>
           </div>
-          <button
-            type="button"
-            disabled={generatingRec}
-            onClick={() => void handleGenerateDueRecurring()}
-            className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${generatingRec ? 'animate-spin' : ''}`} />
-            <span>{generatingRec ? 'Generating...' : 'Generate Unpaid Bills'}</span>
-          </button>
+          {(canApprove || canCreate) && actor && (
+            <button
+              type="button"
+              disabled={generatingRec}
+              onClick={() => void handleGenerateDueRecurring()}
+              className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${generatingRec ? 'animate-spin' : ''}`} />
+              <span>{generatingRec ? 'Generating...' : 'Generate Unpaid Bills'}</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -1428,7 +1442,7 @@ export function ExpenseManagementModule({
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
-                            {ex.outstandingBalanceLkr > 0 && (
+                            {canEdit && actor && ex.outstandingBalanceLkr > 0 && (
                               <button
                                 type="button"
                                 onClick={() => openRecordPaymentModal(ex)}
@@ -1438,22 +1452,26 @@ export function ExpenseManagementModule({
                                 <CreditCard className="w-3.5 h-3.5" />
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => openEditExpenseModal(ex)}
-                              className="p-1.5 rounded-lg text-[#4a554a] hover:bg-[#e8f5e9] inline-flex"
-                              title="Edit expense"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(ex)}
-                              className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/50 inline-flex"
-                              title="Delete expense"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canEdit && actor && (
+                              <button
+                                type="button"
+                                onClick={() => openEditExpenseModal(ex)}
+                                className="p-1.5 rounded-lg text-[#4a554a] hover:bg-[#e8f5e9] inline-flex"
+                                title="Edit expense"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {canDelete && actor && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(ex)}
+                                className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/50 inline-flex"
+                                title="Delete expense"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1533,14 +1551,18 @@ export function ExpenseManagementModule({
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => openRecordPaymentModal(ex)}
-                            className="h-8 px-3 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold inline-flex items-center gap-1"
-                          >
-                            <CreditCard className="w-3.5 h-3.5" />
-                            <span>Record Payment</span>
-                          </button>
+                          {canEdit && actor ? (
+                            <button
+                              type="button"
+                              onClick={() => openRecordPaymentModal(ex)}
+                              className="h-8 px-3 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold inline-flex items-center gap-1"
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                              <span>Record Payment</span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-[#717a6d]">View only</span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -1627,7 +1649,7 @@ export function ExpenseManagementModule({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {actor && categories.length < DEFAULT_EXPENSE_CATEGORIES.length && (
+              {actor && canCreate && categories.length < DEFAULT_EXPENSE_CATEGORIES.length && (
                 <button
                   type="button"
                   onClick={() =>
@@ -1646,20 +1668,22 @@ export function ExpenseManagementModule({
                   Restore Missing Defaults
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingCat(null);
-                  setCatName('');
-                  setCatDesc('');
-                  setCatActive(true);
-                  setCatModalOpen(true);
-                }}
-                className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Custom Category</span>
-              </button>
+              {actor && canCreate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingCat(null);
+                    setCatName('');
+                    setCatDesc('');
+                    setCatActive(true);
+                    setCatModalOpen(true);
+                  }}
+                  className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Custom Category</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1708,7 +1732,7 @@ export function ExpenseManagementModule({
                     )}
                   </div>
 
-                  {actor && (
+                  {actor && canEdit && (
                     <div className="pt-2 border-t border-[#e6ebe6] flex items-center justify-between gap-2 text-xs">
                       <button
                         type="button"
@@ -1757,6 +1781,7 @@ export function ExpenseManagementModule({
         <ExpenseAnalyticsReportsTab
           expenses={normalizedExpenses}
           currency={currency}
+          canExport={canExport}
           onOpenPrintModal={setPrintReport}
         />
       )}
@@ -1775,23 +1800,27 @@ export function ExpenseManagementModule({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={generatingRec || dueRecurringList.length === 0}
-                onClick={() => void handleGenerateDueRecurring()}
-                className="h-9 px-3.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] disabled:opacity-50 text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${generatingRec ? 'animate-spin' : ''}`} />
-                <span>Generate Due ({dueRecurringList.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={openNewRecurringModal}
-                className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Recurring Schedule</span>
-              </button>
+              {(canApprove || canCreate) && actor && (
+                <button
+                  type="button"
+                  disabled={generatingRec || dueRecurringList.length === 0}
+                  onClick={() => void handleGenerateDueRecurring()}
+                  className="h-9 px-3.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] disabled:opacity-50 text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${generatingRec ? 'animate-spin' : ''}`} />
+                  <span>Generate Due ({dueRecurringList.length})</span>
+                </button>
+              )}
+              {canCreate && actor && (
+                <button
+                  type="button"
+                  onClick={openNewRecurringModal}
+                  className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Recurring Schedule</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1860,7 +1889,7 @@ export function ExpenseManagementModule({
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
-                            {actor && (
+                            {actor && canEdit && (
                               <>
                                 <button
                                   type="button"
@@ -1879,15 +1908,17 @@ export function ExpenseManagementModule({
                                 >
                                   {cfg.active ? 'Pause' : 'Activate'}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void deleteRecurringExpenseConfig(cfg.id, actor)}
-                                  className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
-                                  title="Delete schedule"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
                               </>
+                            )}
+                            {actor && canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => void deleteRecurringExpenseConfig(cfg.id, actor)}
+                                className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
+                                title="Delete schedule"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -2199,7 +2230,7 @@ export function ExpenseManagementModule({
                     />
                   </label>
                   <span className="text-[11px] text-[#4a554a]">
-                    Max 10 MB per file. Stored securely for Owner access only.
+                    Max 10 MB per file. Stored securely for authorized access.
                   </span>
                 </div>
                 {fQueuedFiles.length > 0 && (
@@ -2445,7 +2476,7 @@ export function ExpenseManagementModule({
                   {editingRec ? 'Edit Recurring Expense' : 'Configure Recurring Expense'}
                 </h3>
                 <p className="text-[11px] text-[#4a554a]">
-                  Scheduled entries always generate as Unpaid pending Owner confirmation.
+                  Scheduled entries always generate as Unpaid pending authorized confirmation.
                 </p>
               </div>
               <button type="button" onClick={() => setRecModalOpen(false)}>
@@ -2612,6 +2643,9 @@ export function ExpenseManagementModule({
           auditLogs={auditLogs.filter((l) => l.entityId === detailExpense.id)}
           currency={currency}
           actor={actor}
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canDelete={canDelete}
           onClose={() => setDetailExpId(null)}
           onEdit={() => {
             const target = detailExpense;

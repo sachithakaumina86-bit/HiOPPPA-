@@ -152,12 +152,7 @@ export function subscribeOwnAuditLogs(
     (snap) => {
       const items = snap.docs
         .map((d) => normalizeDoc<AuditLogRecord>(d.data(), d.id))
-        .filter(
-          (log) =>
-            log.module !== 'finance' &&
-            log.module !== 'users' &&
-            log.module !== 'businessSettings'
-        )
+        .filter((log) => log.module !== 'users')
         .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
       callback(items);
     },
@@ -1432,6 +1427,145 @@ export async function updateOrderStatusAndNotes(params: {
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `orders/${safeId}`);
+  }
+}
+
+export async function deleteOrderRecord(
+  order: OrderRecord,
+  actor: ManagementActor
+): Promise<void> {
+  if (actor.role !== 'owner') {
+    throw new Error('Only the business Owner can delete incoming orders.');
+  }
+  const safeId = toSafeId(order.orderId, 'order');
+  const orderRef = doc(db, 'orders', safeId);
+  const txRef = doc(db, 'salesTransactions', `tx_${safeId}`);
+  const notifRef = doc(db, 'notifications', `ord_${safeId}`);
+
+  let deletedSummary = `Deleted order ${safeId} (${order.customerName})`;
+  let restoredStockCount = 0;
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const orderSnap = await tx.get(orderRef);
+      if (!orderSnap.exists()) {
+        throw new Error(`Order ${safeId} could not be found.`);
+      }
+      const liveOrder = orderSnap.data() as OrderRecord;
+      const [txSnap, notifSnap] = await Promise.all([tx.get(txRef), tx.get(notifRef)]);
+
+      const wasDeducted = liveOrder.stockDeducted === true;
+      const aggregatedItems = new Map<string, { name: string; qty: number }>();
+      if (wasDeducted && Array.isArray(liveOrder.items)) {
+        for (const item of liveOrder.items.slice(0, 50)) {
+          if (!item.productId) continue;
+          const pid = toSafeId(item.productId, 'prod');
+          const qty = Math.max(1, Math.round(item.quantity || 1));
+          const prev = aggregatedItems.get(pid);
+          if (prev) prev.qty += qty;
+          else aggregatedItems.set(pid, { name: item.productName || pid, qty });
+        }
+      }
+
+      const itemSnaps: Array<{
+        pid: string;
+        qty: number;
+        fallbackName: string;
+        invRef: ReturnType<typeof doc>;
+        prodRef: ReturnType<typeof doc>;
+        invSnap: Awaited<ReturnType<typeof tx.get>>;
+        prodSnap: Awaited<ReturnType<typeof tx.get>>;
+      }> = [];
+
+      if (wasDeducted) {
+        for (const [pid, meta] of aggregatedItems.entries()) {
+          const invRef = doc(db, 'inventory', pid);
+          const prodRef = doc(db, 'products', pid);
+          const [invSnap, prodSnap] = await Promise.all([tx.get(invRef), tx.get(prodRef)]);
+          itemSnaps.push({
+            pid,
+            qty: meta.qty,
+            fallbackName: meta.name,
+            invRef,
+            prodRef,
+            invSnap,
+            prodSnap,
+          });
+        }
+      }
+
+      const pendingStockWrites: Array<() => void> = [];
+      for (const entry of itemSnaps) {
+        const invData = entry.invSnap.exists() ? (entry.invSnap.data() as InventoryItem) : null;
+        const prodData = entry.prodSnap.exists() ? (entry.prodSnap.data() as Product) : null;
+        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? 0;
+        const nextStock = Math.max(0, prevStock + entry.qty);
+        const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
+        const { invStatus, prodStatus } = computeStockStatus(nextStock, reorderLevel);
+        const resolvedName = invData?.productName || prodData?.name || entry.fallbackName;
+        const resolvedSku = invData?.sku || prodData?.sku || entry.pid.toUpperCase();
+        const movId = `mov_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        restoredStockCount += entry.qty;
+
+        pendingStockWrites.push(() => {
+          if (entry.invSnap.exists()) {
+            tx.update(entry.invRef, {
+              currentStock: nextStock,
+              status: invStatus,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          if (entry.prodSnap.exists()) {
+            tx.update(entry.prodRef, {
+              stockQuantity: nextStock,
+              availabilityStatus: prodStatus,
+              updatedAt: serverTimestamp(),
+            });
+          }
+          tx.set(doc(db, 'stockMovements', movId), {
+            id: movId,
+            productId: entry.pid,
+            productName: sanitizeSingleLine(resolvedName, 200),
+            sku: sanitizeSingleLine(resolvedSku, 64),
+            movementType: 'return_restock',
+            quantityDelta: entry.qty,
+            previousStock: prevStock,
+            newStock: nextStock,
+            reason: `Order ${safeId} permanently deleted by Owner`,
+            referenceId: safeId,
+            actorUid: actor.uid,
+            actorEmail: actor.email,
+            createdAt: serverTimestamp(),
+          });
+        });
+      }
+
+      for (const writeStock of pendingStockWrites) {
+        writeStock();
+      }
+
+      tx.delete(orderRef);
+      if (txSnap.exists()) {
+        tx.delete(txRef);
+      }
+      if (notifSnap.exists()) {
+        tx.delete(notifRef);
+      }
+
+      deletedSummary = `Permanently deleted order ${safeId} for ${liveOrder.customerName || order.customerName} (Rs. ${Math.round(liveOrder.total || order.total || 0).toLocaleString()}, status=${liveOrder.orderStatus}${restoredStockCount > 0 ? `, restored ${restoredStockCount} stock units` : ''}).`;
+    });
+
+    await writeAuditLog({
+      actor,
+      module: 'orders',
+      action: 'delete',
+      entityType: 'orders',
+      entityId: safeId,
+      summary: deletedSummary,
+      previousValues: `status=${order.orderStatus}, total=${order.total}, source=${order.source}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `orders/${safeId}`);
   }
 }
 

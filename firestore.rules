@@ -51,12 +51,7 @@ service cloud.firestore {
 
     function hasDirectorPermission(moduleKey, action) {
       return hasActiveDirectorProfile()
-        && moduleKey != 'finance'
-        && moduleKey != 'expenses'
         && moduleKey != 'users'
-        && moduleKey != 'businessSettings'
-        && moduleKey != 'auditLogs'
-        && moduleKey != 'walkInSales'
         && (moduleKey in get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions)
         && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey].view == true
         && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey][action] == true;
@@ -384,12 +379,7 @@ service cloud.firestore {
         && (!('department' in data) || isValidString(data.department, 0, 80))
         && (!('notes' in data) || isValidString(data.notes, 0, 500))
         && data.permissions is map
-        && data.permissions.finance.view == false
-        && (!('expenses' in data.permissions) || data.permissions.expenses.view == false)
         && data.permissions.users.view == false
-        && data.permissions.businessSettings.view == false
-        && data.permissions.auditLogs.view == false
-        && (!('walkInSales' in data.permissions) || data.permissions.walkInSales.view == false)
         && isValidString(data.createdByUid, 1, 128)
         && isValidString(data.createdByEmail, 5, 160)
         && data.createdAt is timestamp
@@ -661,10 +651,26 @@ service cloud.firestore {
         && isValidString(data.fileName, 1, 160)
         && (data.contentType == 'application/pdf' || data.contentType == 'image/jpeg' || data.contentType == 'image/jpg' || data.contentType == 'image/png')
         && data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 10485760
-        && isValidString(data.storagePath, 10, 300)
-        && data.storagePath.matches('^expense-receipts/.+')
+        && isValidString(data.storagePath, 5, 300)
+        && (data.storagePath.matches('^expense-receipts/.+') || data.storagePath.matches('^blob:.+'))
         && isValidString(data.uploadedByUid, 1, 128)
         && isValidString(data.uploadedByEmail, 3, 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpenseReceiptBlob(data, blobId) {
+      return data.keys().hasAll([
+          'id', 'contentType', 'sizeBytes', 'dataUrl', 'uploadedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'contentType', 'sizeBytes', 'dataUrl', 'uploadedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id == blobId
+        && (data.contentType == 'application/pdf' || data.contentType == 'image/jpeg' || data.contentType == 'image/jpg' || data.contentType == 'image/png')
+        && data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 1048576
+        && data.dataUrl is string && data.dataUrl.size() >= 10 && data.dataUrl.size() <= 1048576
+        && isValidString(data.uploadedByUid, 1, 128)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -978,7 +984,9 @@ service cloud.firestore {
               || hasDirectorPermission('orders', 'edit')
               || hasDirectorPermission('orders', 'approve')
               || hasDirectorPermission('purchaseOrders', 'approve')
-              || hasDirectorPermission('returns', 'approve'))
+              || hasDirectorPermission('returns', 'approve')
+              || hasDirectorPermission('walkInSales', 'create')
+              || hasDirectorPermission('walkInSales', 'edit'))
             && incoming().diff(existing()).affectedKeys().hasOnly(['stockQuantity', 'availabilityStatus', 'updatedAt']))
         );
       allow delete: if isValidId(productId) && (isOwnerAdmin() || hasDirectorPermission('products', 'delete'));
@@ -1354,7 +1362,9 @@ service cloud.firestore {
               || hasDirectorPermission('orders', 'edit')
               || hasDirectorPermission('orders', 'approve')
               || hasDirectorPermission('purchaseOrders', 'approve')
-              || hasDirectorPermission('returns', 'approve'))
+              || hasDirectorPermission('returns', 'approve')
+              || hasDirectorPermission('walkInSales', 'create')
+              || hasDirectorPermission('walkInSales', 'edit'))
             && (!('unitCostLkr' in incoming()) || incoming().unitCostLkr == 0))
         );
       allow update: if isValidId(invId)
@@ -1369,7 +1379,9 @@ service cloud.firestore {
               || hasDirectorPermission('orders', 'edit')
               || hasDirectorPermission('orders', 'approve')
               || hasDirectorPermission('purchaseOrders', 'approve')
-              || hasDirectorPermission('returns', 'approve'))
+              || hasDirectorPermission('returns', 'approve')
+              || hasDirectorPermission('walkInSales', 'create')
+              || hasDirectorPermission('walkInSales', 'edit'))
             && ((!('unitCostLkr' in incoming()) && !('unitCostLkr' in existing()))
               || ('unitCostLkr' in incoming() && 'unitCostLkr' in existing() && incoming().unitCostLkr == existing().unitCostLkr)))
         );
@@ -1392,6 +1404,8 @@ service cloud.firestore {
           || hasDirectorPermission('orders', 'approve')
           || hasDirectorPermission('purchaseOrders', 'approve')
           || hasDirectorPermission('returns', 'approve')
+          || hasDirectorPermission('walkInSales', 'create')
+          || hasDirectorPermission('walkInSales', 'edit')
         );
       allow update, delete: if false;
     }
@@ -1434,19 +1448,19 @@ service cloud.firestore {
     }
 
     match /customers/{custId} {
-      allow get: if isValidId(custId) && (isOwner() || hasDirectorPermission('customers', 'view'));
-      allow list: if isOwner() || hasDirectorPermission('customers', 'view');
+      allow get: if isValidId(custId) && (isOwner() || hasDirectorPermission('customers', 'view') || hasDirectorPermission('walkInSales', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('customers', 'view') || hasDirectorPermission('walkInSales', 'view');
       allow create: if isValidId(custId)
         && isValidCustomerRecord(incoming(), custId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (isOwner() || hasDirectorPermission('customers', 'create') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve'));
+        && (isOwner() || hasDirectorPermission('customers', 'create') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve') || hasDirectorPermission('walkInSales', 'create') || hasDirectorPermission('walkInSales', 'edit'));
       allow update: if isValidId(custId)
         && isValidCustomerRecord(incoming(), custId)
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isOwner() || hasDirectorPermission('customers', 'edit') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve'));
+        && (isOwner() || hasDirectorPermission('customers', 'edit') || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve') || hasDirectorPermission('walkInSales', 'create') || hasDirectorPermission('walkInSales', 'edit'));
       allow delete: if isValidId(custId) && isOwner();
     }
 
@@ -1500,7 +1514,21 @@ service cloud.firestore {
       allow create: if isValidId(ntfId)
         && isValidNotification(incoming(), ntfId)
         && incoming().createdAt == request.time
-        && (isOwner() || hasActiveDirectorProfile());
+        && (
+          isOwner()
+          || hasActiveDirectorProfile()
+          || (
+            ntfId.matches('^ord_.+$')
+            && incoming().category == 'order'
+            && incoming().severity == 'info'
+            && incoming().targetRole == 'all'
+            && incoming().read == false
+            && (!('linkHref' in incoming()) || incoming().linkHref == '/orders')
+            && existsAfter(/databases/$(database)/documents/orders/$(ntfId.replace('^ord_', '')))
+            && getAfter(/databases/$(database)/documents/orders/$(ntfId.replace('^ord_', ''))).data.source == 'website'
+            && getAfter(/databases/$(database)/documents/orders/$(ntfId.replace('^ord_', ''))).data.orderStatus == 'pending'
+          )
+        );
       allow update: if isValidId(ntfId)
         && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
         && incoming().read is bool
@@ -1508,156 +1536,189 @@ service cloud.firestore {
       allow delete: if isValidId(ntfId) && isOwner();
     }
 
-    // Owner-Only Finance, Business Settings & Complete Audit Logs
+    // Delegable Operations & Financial Collections (default NO_ACCESS unless Owner delegates to Director)
     match /salesTransactions/{txId} {
-      allow get: if isValidId(txId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(txId) && (isOwner() || hasDirectorPermission('finance', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('finance', 'view');
       allow create: if isValidId(txId)
         && isValidSalesTransaction(incoming(), txId)
         && incoming().createdAt == request.time
-        && (isOwner() || hasDirectorPermission('orders', 'create') || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve'));
+        && (
+          isOwner()
+          || hasDirectorPermission('orders', 'create')
+          || hasDirectorPermission('orders', 'edit')
+          || hasDirectorPermission('orders', 'approve')
+          || hasDirectorPermission('walkInSales', 'create')
+          || hasDirectorPermission('walkInSales', 'edit')
+          || hasDirectorPermission('finance', 'create')
+        );
       allow update: if isValidId(txId)
         && isValidSalesTransaction(incoming(), txId)
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
-        && (isOwner() || hasDirectorPermission('orders', 'edit') || hasDirectorPermission('orders', 'approve'));
-      allow delete: if false;
+        && (
+          isOwner()
+          || hasDirectorPermission('orders', 'edit')
+          || hasDirectorPermission('orders', 'approve')
+          || hasDirectorPermission('walkInSales', 'edit')
+          || hasDirectorPermission('finance', 'edit')
+        );
+      allow delete: if isValidId(txId) && isOwner();
     }
 
-    // Owner-Only Direct Office Walk-in POS Sales (NEVER accessible to Directors or storefront)
     match /walkInSales/{saleId} {
-      allow get: if isValidId(saleId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(saleId) && (isOwner() || hasDirectorPermission('walkInSales', 'view') || hasDirectorPermission('finance', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('walkInSales', 'view') || hasDirectorPermission('finance', 'view');
       allow create: if isValidId(saleId)
-        && isOwner()
+        && isSignedIn()
+        && (isOwner() || hasDirectorPermission('walkInSales', 'create'))
         && isValidWalkInSale(incoming(), saleId)
         && incoming().recordedByUid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(saleId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('walkInSales', 'edit'))
         && isValidWalkInSale(incoming(), saleId)
         && incoming().saleId == existing().saleId
         && incoming().recordedByUid == existing().recordedByUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(saleId) && isOwner();
+      allow delete: if isValidId(saleId) && (isOwner() || hasDirectorPermission('walkInSales', 'delete'));
     }
 
     match /expenses/{expId} {
-      allow get: if isValidId(expId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(expId) && (isOwner() || hasDirectorPermission('expenses', 'view') || hasDirectorPermission('finance', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('expenses', 'view') || hasDirectorPermission('finance', 'view');
       allow create: if isValidId(expId)
-        && isOwner()
+        && isSignedIn()
+        && (isOwner() || hasDirectorPermission('expenses', 'create') || hasDirectorPermission('expenses', 'approve'))
         && isValidExpenseRecord(incoming(), expId)
         && incoming().recordedByUid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(expId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('expenses', 'edit'))
         && isValidExpenseRecord(incoming(), expId)
         && incoming().id == existing().id
         && incoming().recordedByUid == existing().recordedByUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(expId) && isOwner();
+      allow delete: if isValidId(expId) && (isOwner() || hasDirectorPermission('expenses', 'delete'));
     }
 
     match /expenseCategories/{categoryId} {
-      allow get: if isValidId(categoryId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(categoryId) && (isOwner() || hasDirectorPermission('expenses', 'view') || hasDirectorPermission('finance', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('expenses', 'view') || hasDirectorPermission('finance', 'view');
       allow create: if isValidId(categoryId)
-        && isOwner()
+        && isSignedIn()
+        && (isOwner() || hasDirectorPermission('expenses', 'create'))
         && isValidExpenseCategory(incoming(), categoryId)
         && incoming().createdByUid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(categoryId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('expenses', 'edit'))
         && isValidExpenseCategory(incoming(), categoryId)
         && incoming().id == existing().id
         && incoming().createdByUid == existing().createdByUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(categoryId) && isOwner();
+      allow delete: if isValidId(categoryId) && (isOwner() || hasDirectorPermission('expenses', 'delete'));
     }
 
     match /expensePayments/{paymentId} {
-      allow get: if isValidId(paymentId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(paymentId) && (isOwner() || hasDirectorPermission('expenses', 'view') || hasDirectorPermission('finance', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('expenses', 'view') || hasDirectorPermission('finance', 'view');
       allow create: if isValidId(paymentId)
-        && isOwner()
+        && isSignedIn()
+        && (isOwner() || hasDirectorPermission('expenses', 'create') || hasDirectorPermission('expenses', 'edit'))
         && isValidExpensePayment(incoming(), paymentId)
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(paymentId) && isOwner();
+      allow delete: if isValidId(paymentId) && (isOwner() || hasDirectorPermission('expenses', 'delete'));
     }
 
     match /expenseAttachments/{attachmentId} {
-      allow get: if isValidId(attachmentId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(attachmentId) && (isOwner() || hasDirectorPermission('expenses', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('expenses', 'view');
       allow create: if isValidId(attachmentId)
-        && isOwner()
+        && isSignedIn()
+        && (isOwner() || hasDirectorPermission('expenses', 'create') || hasDirectorPermission('expenses', 'edit'))
         && isValidExpenseAttachment(incoming(), attachmentId)
         && incoming().uploadedByUid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(attachmentId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('expenses', 'edit'))
         && isValidExpenseAttachment(incoming(), attachmentId)
         && incoming().id == existing().id
         && incoming().expenseId == existing().expenseId
         && incoming().uploadedByUid == existing().uploadedByUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(attachmentId) && isOwner();
+      allow delete: if isValidId(attachmentId) && (isOwner() || hasDirectorPermission('expenses', 'delete'));
+    }
+
+    match /expenseReceiptBlobs/{blobId} {
+      allow get: if isValidId(blobId) && (isOwner() || hasDirectorPermission('expenses', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('expenses', 'view');
+      allow create: if isValidId(blobId)
+        && isSignedIn()
+        && (isOwner() || hasDirectorPermission('expenses', 'create') || hasDirectorPermission('expenses', 'edit'))
+        && isValidExpenseReceiptBlob(incoming(), blobId)
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(blobId) && (isOwner() || hasDirectorPermission('expenses', 'delete'));
     }
 
     match /recurringExpenses/{recurringId} {
-      allow get: if isValidId(recurringId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(recurringId) && (isOwner() || hasDirectorPermission('expenses', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('expenses', 'view');
       allow create: if isValidId(recurringId)
-        && isOwner()
+        && isSignedIn()
+        && (isOwner() || hasDirectorPermission('expenses', 'create'))
         && isValidRecurringExpense(incoming(), recurringId)
         && incoming().createdByUid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(recurringId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('expenses', 'edit') || hasDirectorPermission('expenses', 'approve'))
         && isValidRecurringExpense(incoming(), recurringId)
         && incoming().id == existing().id
         && incoming().createdByUid == existing().createdByUid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(recurringId) && isOwner();
+      allow delete: if isValidId(recurringId) && (isOwner() || hasDirectorPermission('expenses', 'delete'));
     }
 
     match /payments/{payId} {
-      allow get: if isValidId(payId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(payId) && (isOwner() || hasDirectorPermission('finance', 'view') || hasDirectorPermission('walkInSales', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('finance', 'view') || hasDirectorPermission('walkInSales', 'view');
       allow create: if isValidId(payId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('finance', 'create') || hasDirectorPermission('walkInSales', 'create') || hasDirectorPermission('walkInSales', 'edit'))
         && isValidPaymentRecord(incoming(), payId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(payId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('finance', 'edit') || hasDirectorPermission('walkInSales', 'edit'))
         && isValidPaymentRecord(incoming(), payId)
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(payId) && isOwner();
+      allow delete: if isValidId(payId) && (isOwner() || hasDirectorPermission('finance', 'delete'));
     }
 
     match /businessSettings/{docId} {
-      allow get: if isValidId(docId) && isOwner();
-      allow list: if isOwner();
+      allow get: if isValidId(docId) && (isOwner() || hasDirectorPermission('businessSettings', 'view'));
+      allow list: if isOwner() || hasDirectorPermission('businessSettings', 'view');
       allow create: if isValidId(docId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('businessSettings', 'create') || hasDirectorPermission('businessSettings', 'edit'))
         && isValidBusinessSettings(incoming(), docId)
         && incoming().updatedAt == request.time;
       allow update: if isValidId(docId)
-        && isOwner()
+        && (isOwner() || hasDirectorPermission('businessSettings', 'edit'))
         && isValidBusinessSettings(incoming(), docId)
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(docId) && isOwner();
@@ -1666,11 +1727,13 @@ service cloud.firestore {
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && (
         isOwner()
+        || hasDirectorPermission('auditLogs', 'view')
         || (hasActiveDirectorProfile()
           && existing().actorUid == request.auth.uid
           && existing().actorRole == 'director')
       );
       allow list: if isOwner()
+        || hasDirectorPermission('auditLogs', 'view')
         || (hasActiveDirectorProfile()
           && resource.data.actorUid == request.auth.uid
           && resource.data.actorRole == 'director');
@@ -1683,12 +1746,7 @@ service cloud.firestore {
           (isOwner() && incoming().actorRole == 'owner')
           || (hasActiveDirectorProfile()
             && incoming().actorRole == 'director'
-            && incoming().module != 'finance'
-            && incoming().module != 'expenses'
-            && incoming().module != 'users'
-            && incoming().module != 'businessSettings'
-            && incoming().module != 'auditLogs'
-            && incoming().module != 'walkInSales')
+            && incoming().module != 'users')
         );
       allow update, delete: if false;
     }

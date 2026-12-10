@@ -157,6 +157,19 @@ export function WorkspaceShell({
 
   const basePath = workspaceType === 'owner' ? '/owner' : '/director';
 
+  const resolveNotificationHref = (linkHref?: string): string => {
+    if (!linkHref || !linkHref.startsWith('/')) {
+      return `${basePath}/notifications`;
+    }
+    if (linkHref.startsWith('/owner/')) {
+      return `${basePath}${linkHref.slice('/owner'.length)}`;
+    }
+    if (linkHref.startsWith('/director/')) {
+      return `${basePath}${linkHref.slice('/director'.length)}`;
+    }
+    return `${basePath}${linkHref}`;
+  };
+
   useEffect(() => {
     const unsub = subscribeManagementCollection<NotificationRecord>(
       'notifications',
@@ -405,6 +418,8 @@ export function WorkspaceShell({
                               key={n.id}
                               onClick={() => {
                                 if (!n.read) void markNotificationRead(n.id);
+                                setNotifOpen(false);
+                                router.push(resolveNotificationHref(n.linkHref));
                               }}
                               className={`text-xs p-2.5 rounded-lg border cursor-pointer transition-colors ${
                                 n.read
@@ -483,6 +498,15 @@ export function WorkspaceShell({
                       >
                         {workspaceType === 'owner' ? 'Complete Audit Logs' : 'My Activity History'}
                       </Link>
+                      {workspaceType === 'director' && hasPermission('auditLogs', 'view') && (
+                        <Link
+                          href="/director/audit-logs"
+                          onClick={() => setProfileOpen(false)}
+                          className="block px-2.5 py-1.5 rounded-lg hover:bg-[#f5f7f5] font-semibold text-[#171c18]"
+                        >
+                          Complete Audit Logs
+                        </Link>
+                      )}
                       <Link
                         href={`${basePath}/coordination`}
                         onClick={() => setProfileOpen(false)}

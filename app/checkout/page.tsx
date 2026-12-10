@@ -213,7 +213,7 @@ export default function CheckoutPage() {
       waAnchor.click();
       waAnchor.remove();
 
-      showToast(`Order ${created.orderId} confirmed! Opening WhatsApp to send order details.`);
+      showToast(`Order ${created.orderId} confirmed & dashboard notified! Opening WhatsApp to send order details.`);
     } catch (err: unknown) {
       setFormError(
         toSafeUserMessage(err, 'Unable to complete checkout. Please try again.')
@@ -271,8 +271,8 @@ export default function CheckoutPage() {
                   <span>Direct WhatsApp Order Dispatch ({contactSettings.whatsappDisplay})</span>
                 </h2>
                 <p className="text-xs text-[#4a554a] mt-0.5">
-                  Your order details have been formatted for WhatsApp. If WhatsApp did not open
-                  automatically, click below to send your order now.
+                  Your order details have been formatted for WhatsApp and a live order alert has been
+                  sent to the store dashboard. If WhatsApp did not open automatically, click below to send your order now.
                 </p>
               </div>
               <a
@@ -972,9 +972,9 @@ export default function CheckoutPage() {
               <div className="bg-[#f0f5ee] rounded-xl p-3.5 flex items-start gap-2.5 text-[11px] text-[#4a554a]">
                 <ShieldCheck className="w-4 h-4 text-[#1b5e20] shrink-0 mt-0.5" />
                 <span>
-                  Submitting formats your order details and sends them directly to our official
-                  WhatsApp ({contactSettings.whatsappDisplay}). Sealed and dispatched by{' '}
-                  <strong>{footerSettings.legalEntity}</strong>.
+                  Submitting sends your order alert immediately to our store dashboard and opens
+                  our official WhatsApp ({contactSettings.whatsappDisplay}) with your formatted order
+                  details. Sealed and dispatched by <strong>{footerSettings.legalEntity}</strong>.
                 </span>
               </div>
             </aside>

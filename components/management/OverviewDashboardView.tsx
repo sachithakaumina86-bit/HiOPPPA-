@@ -132,9 +132,14 @@ export function OverviewDashboardView({
   );
 
   const isOwner = workspaceType === 'owner';
+  const canViewWalkIn = isOwner || hasPermission('walkInSales', 'view');
+  const canViewFinance = isOwner || hasPermission('finance', 'view');
+  const canViewExpenses = isOwner || hasPermission('expenses', 'view');
+  const canViewAuditLogs = isOwner || hasPermission('auditLogs', 'view');
+
   const activeWalkInSalesAll = useMemo(
-    () => (isOwner ? walkInSales.filter((w) => w.saleStatus !== 'voided') : []),
-    [isOwner, walkInSales]
+    () => (canViewWalkIn || canViewFinance ? walkInSales.filter((w) => w.saleStatus !== 'voided') : []),
+    [canViewFinance, canViewWalkIn, walkInSales]
   );
   const filteredWalkInSales = useMemo(
     () =>
@@ -709,7 +714,7 @@ export function OverviewDashboardView({
             <p className="text-[10px] text-[#717a6d]">Requires PO replenishment</p>
           </div>
 
-          {workspaceType === 'owner' ? (
+          {workspaceType === 'owner' || canViewFinance ? (
             <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-1 col-span-2 sm:col-span-1">
               <span className="text-[11px] font-bold text-[#4a554a] block">Total Inventory Value</span>
               <div className="text-xl font-extrabold text-[#1b5e20] tabular-nums">
@@ -831,7 +836,7 @@ export function OverviewDashboardView({
                 Recent Operational Activities
               </span>
               <Link
-                href={workspaceType === 'owner' ? '/owner/audit-logs' : '/director/activity'}
+                href={canViewAuditLogs ? `${basePath}/audit-logs` : '/director/activity'}
                 className="text-[11px] font-bold text-[#388e3c] hover:underline"
               >
                 Full Log
@@ -864,29 +869,33 @@ export function OverviewDashboardView({
         </div>
       </section>
 
-      {/* Group 3: Owner Financial Overview */}
-      {workspaceType === 'owner' && (
+      {/* Group 3: Financial Overview */}
+      {(canViewFinance || canViewExpenses) && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
-              Financial Overview (Owner Only)
+              Financial Overview
             </h3>
             <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/owner/expenses"
-                className="text-[11px] font-bold text-[#1b5e20] hover:underline flex items-center gap-1"
-              >
-                <Receipt className="w-3 h-3" />
-                <span>Expense Management</span>
-                <ArrowRight className="w-3 h-3" />
-              </Link>
-              <Link
-                href="/owner/finance"
-                className="text-[11px] font-bold text-[#388e3c] hover:underline flex items-center gap-1"
-              >
-                <span>Open Finance &amp; Ledger</span>
-                <ArrowRight className="w-3 h-3" />
-              </Link>
+              {canViewExpenses && (
+                <Link
+                  href={`${basePath}/expenses`}
+                  className="text-[11px] font-bold text-[#1b5e20] hover:underline flex items-center gap-1"
+                >
+                  <Receipt className="w-3 h-3" />
+                  <span>Expense Management</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
+              )}
+              {canViewFinance && (
+                <Link
+                  href={`${basePath}/finance`}
+                  className="text-[11px] font-bold text-[#388e3c] hover:underline flex items-center gap-1"
+                >
+                  <span>Open Finance &amp; Ledger</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
+              )}
             </div>
           </div>
 
@@ -1045,14 +1054,14 @@ export function OverviewDashboardView({
         </section>
       )}
 
-      {/* Group 4: Owner-Only Walk-in Office Sales & Channel Comparison */}
-      {workspaceType === 'owner' && (
+      {/* Group 4: Walk-in Office Sales & Channel Comparison */}
+      {canViewWalkIn && (
         <section className="space-y-4 bg-white rounded-2xl border border-[#a5d6a7] p-5 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#e6ebe6]">
             <div>
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20] flex items-center gap-1.5">
                 <Store className="w-4 h-4" />
-                <span>Walk-in Office Sales &amp; Channel Analytics (Owner Only)</span>
+                <span>Walk-in Office Sales &amp; Channel Analytics</span>
               </h3>
               <p className="text-[11px] text-[#4a554a]">
                 Direct Matara counter POS metrics tracked alongside website orders without double counting.
@@ -1060,14 +1069,14 @@ export function OverviewDashboardView({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href="/owner/walk-in-sales"
+                href={`${basePath}/walk-in-sales`}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold uppercase tracking-wider"
               >
                 <Store className="w-3.5 h-3.5" />
                 <span>Open Walk-in POS</span>
               </Link>
               <Link
-                href="/owner/walk-in-history"
+                href={`${basePath}/walk-in-history`}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold uppercase tracking-wider"
               >
                 <Receipt className="w-3.5 h-3.5" />
@@ -1561,23 +1570,23 @@ export function OverviewDashboardView({
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-[#1b5e20]" />
               <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#171c18]">
-                {workspaceType === 'owner'
+                {canViewAuditLogs
                   ? 'Recent Cross-Workspace Audit Trail'
                   : 'Recent Storefront Orders'}
               </h3>
             </div>
-            {workspaceType === 'owner' ? (
-              <Link href="/owner/audit-logs" className="text-xs font-bold text-[#388e3c] hover:underline">
+            {canViewAuditLogs ? (
+              <Link href={`${basePath}/audit-logs`} className="text-xs font-bold text-[#388e3c] hover:underline">
                 Complete Logs
               </Link>
             ) : (
-              <Link href="/director/orders" className="text-xs font-bold text-[#388e3c] hover:underline">
+              <Link href={`${basePath}/orders`} className="text-xs font-bold text-[#388e3c] hover:underline">
                 View Orders
               </Link>
             )}
           </div>
 
-          {workspaceType === 'owner' ? (
+          {canViewAuditLogs ? (
             auditLogs.length === 0 ? (
               <div className="py-8 text-center bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] text-xs text-[#4a554a]">
                 No operational audit entries logged yet.

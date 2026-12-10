@@ -35,10 +35,12 @@ function getWeekStart(isoDate: string): string {
 export function ExpenseAnalyticsReportsTab({
   expenses,
   currency,
+  canExport = true,
   onOpenPrintModal,
 }: {
   expenses: NormalizedExpenseRecord[];
   currency: string;
+  canExport?: boolean;
   onOpenPrintModal: (opts: {
     title: string;
     periodLabel: string;
@@ -310,30 +312,32 @@ export function ExpenseAnalyticsReportsTab({
               Monthly trends, category ratios, vendor spend, payment settlement, and exportable statements.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="h-9 px-3.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onOpenPrintModal({
-                  title: 'COMPANY EXPENSE STATEMENT',
-                  periodLabel,
-                  rows: scoped,
-                })
-              }
-              className="h-9 px-3.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Export PDF / Print</span>
-            </button>
-          </div>
+          {canExport && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="h-9 px-3.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenPrintModal({
+                    title: 'COMPANY EXPENSE STATEMENT',
+                    periodLabel,
+                    rows: scoped,
+                  })
+                }
+                className="h-9 px-3.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Export PDF / Print</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Date Filter Bar */}

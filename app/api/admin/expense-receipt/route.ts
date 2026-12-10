@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { hasAllowedReceiptMagicBytes } from '@/lib/expense-validation';
+import { hasModulePermission } from '@/lib/rbac';
 import { containsMarkupSignature } from '@/lib/security';
+import { PermissionAction } from '@/lib/types';
 import {
   extractBearerToken,
   isVerifiedOwner,
+  resolveDirectorProfile,
   verifyFirebaseIdToken,
 } from '@/lib/verify-owner-token';
 import firebaseConfig from '../../../../firebase-applet-config.json';
@@ -28,8 +31,11 @@ function isValidReceiptStoragePath(path: string): boolean {
   );
 }
 
-async function requireOwnerToken(req: NextRequest): Promise<
-  | { ok: true; idToken: string }
+async function requireExpenseToken(
+  req: NextRequest,
+  action: PermissionAction
+): Promise<
+  | { ok: true; idToken: string; isOwner: boolean }
   | { ok: false; response: NextResponse }
 > {
   const idToken = extractBearerToken(req.headers.get('authorization'));
@@ -41,19 +47,39 @@ async function requireOwnerToken(req: NextRequest): Promise<
   }
 
   const verification = await verifyFirebaseIdToken(idToken);
-  if (verification.status !== 'ok' || !isVerifiedOwner(verification.user)) {
+  if (verification.status !== 'ok') {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
+    };
+  }
+
+  if (isVerifiedOwner(verification.user)) {
+    return { ok: true, idToken, isOwner: true };
+  }
+
+  const dirAccess = await resolveDirectorProfile(
+    idToken,
+    verification.user.uid,
+    verification.user.email
+  );
+  if (
+    !dirAccess.authorized ||
+    !dirAccess.profile ||
+    !hasModulePermission('director', dirAccess.profile, 'expenses', action)
+  ) {
     return {
       ok: false,
       response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }),
     };
   }
 
-  return { ok: true, idToken };
+  return { ok: true, idToken, isOwner: false };
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const auth = await requireOwnerToken(req);
+    const auth = await requireExpenseToken(req, 'create');
     if (!auth.ok) return auth.response;
 
     const formData = await req.formData();
@@ -125,7 +151,11 @@ export async function POST(req: NextRequest) {
 
     if (!upstreamRes.ok) {
       return NextResponse.json(
-        { uploaded: false, error: `Storage rejected upload (HTTP ${upstreamRes.status}).` },
+        {
+          uploaded: false,
+          storageDeniedForDirector: !auth.isOwner && upstreamRes.status === 403,
+          error: `Storage rejected upload (HTTP ${upstreamRes.status}).`,
+        },
         { status: upstreamRes.status === 403 ? 403 : 502 }
       );
     }
@@ -152,7 +182,7 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
-    const auth = await requireOwnerToken(req);
+    const auth = await requireExpenseToken(req, 'view');
     if (!auth.ok) return auth.response;
 
     const storagePath = (req.nextUrl.searchParams.get('path') || '').trim();
@@ -205,7 +235,7 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
-    const auth = await requireOwnerToken(req);
+    const auth = await requireExpenseToken(req, 'delete');
     if (!auth.ok) return auth.response;
 
     const storagePath = (req.nextUrl.searchParams.get('path') || '').trim();

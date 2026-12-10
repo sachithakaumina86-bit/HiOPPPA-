@@ -96,9 +96,15 @@ export function FinanceModule({
   purchaseOrders?: PurchaseOrder[];
   returnsList?: ReturnRecord[];
 }) {
-  const { user, role } = useAdminAuth();
+  const { user, role, hasPermission } = useAdminAuth();
   const { products, websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
+  const basePath = role === 'owner' ? '/owner' : '/director';
+  const canCreate = hasPermission('finance', 'create');
+  const canEdit = hasPermission('finance', 'edit');
+  const canDelete = hasPermission('finance', 'delete');
+  const canExport = hasPermission('finance', 'export');
+  const canViewExpenses = role === 'owner' || hasPermission('expenses', 'view');
 
   const [tab, setTab] = useState<'sales' | 'expenses' | 'payments' | 'refunds'>('sales');
   const [payDirectionFilter, setPayDirectionFilter] = useState<'all' | 'inbound' | 'outbound'>('all');
@@ -134,8 +140,8 @@ export function FinanceModule({
   const [payNotes, setPayNotes] = useState('');
   const [savingPay, setSavingPay] = useState(false);
 
-  const actor: ManagementActor | null = user && role === 'owner'
-    ? { uid: user.uid, email: user.email || 'owner', role: 'owner' }
+  const actor: ManagementActor | null = user && role
+    ? { uid: user.uid, email: user.email || 'staff', role }
     : null;
 
   const dateBounds = useMemo(() => resolveDateBounds(dateRange), [dateRange]);
@@ -345,6 +351,7 @@ export function FinanceModule({
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!actor || savingExp) return;
+    if (editingExpId ? !canEdit : !canCreate) return;
     setSavingExp(true);
     setError(null);
     try {
@@ -372,7 +379,7 @@ export function FinanceModule({
 
   const handleSavePayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!actor || savingPay) return;
+    if (!actor || !canCreate || savingPay) return;
     setSavingPay(true);
     setError(null);
     try {
@@ -438,77 +445,85 @@ export function FinanceModule({
             </div>
             <div>
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#1b5e20]">
-                Owner-Only Finance, Profit, Expenses &amp; Reconciliation
+                Finance, Profit, Expenses &amp; Reconciliation
               </h2>
               <p className="text-xs text-[#4a554a]">
-                Protected by authenticated Owner session and strict Firestore Security Rules.
+                Protected by authenticated executive access control and strict Firestore Security Rules.
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/owner/expenses"
-              className="h-9 px-3 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Receipt className="w-3.5 h-3.5" />
-              <span>Expense Management</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </Link>
-            <button
-              type="button"
-              onClick={() =>
-                exportToSafeCsv(
-                  `hioppa-finance-expenses-${formatIsoDate(new Date())}.csv`,
-                  [
-                    'Expense ID',
-                    'Date',
-                    'Title',
-                    'Category',
-                    'Vendor',
-                    'Total (LKR)',
-                    'Paid (LKR)',
-                    'Outstanding (LKR)',
-                    'Payment Status',
-                    'Method',
-                    'Notes',
-                  ],
-                  scopedExpenses.map((ex) => [
-                    ex.expenseNumber,
-                    ex.expenseDate,
-                    ex.title,
-                    ex.categoryName,
-                    ex.vendor,
-                    ex.finalAmountLkr,
-                    ex.amountPaidLkr,
-                    ex.outstandingBalanceLkr,
-                    ex.paymentStatus,
-                    ex.paymentMethod,
-                    ex.notes || '',
-                  ])
-                )
-              }
-              className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5 text-[#388e3c]" />
-              <span>Export Expenses CSV</span>
-            </button>
-            <button
-              type="button"
-              onClick={openNewExpense}
-              className="h-9 px-3.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Expense</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPayModalOpen(true)}
-              className="h-9 px-3.5 rounded-lg border border-[#1b5e20] bg-[#e8f5e9] hover:bg-[#a5d6a7]/40 text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <CreditCard className="w-4 h-4" />
-              <span>Log Payment</span>
-            </button>
+            {canViewExpenses && (
+              <Link
+                href={`${basePath}/expenses`}
+                className="h-9 px-3 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>Expense Management</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
+            {canExport && (
+              <button
+                type="button"
+                onClick={() =>
+                  exportToSafeCsv(
+                    `hioppa-finance-expenses-${formatIsoDate(new Date())}.csv`,
+                    [
+                      'Expense ID',
+                      'Date',
+                      'Title',
+                      'Category',
+                      'Vendor',
+                      'Total (LKR)',
+                      'Paid (LKR)',
+                      'Outstanding (LKR)',
+                      'Payment Status',
+                      'Method',
+                      'Notes',
+                    ],
+                    scopedExpenses.map((ex) => [
+                      ex.expenseNumber,
+                      ex.expenseDate,
+                      ex.title,
+                      ex.categoryName,
+                      ex.vendor,
+                      ex.finalAmountLkr,
+                      ex.amountPaidLkr,
+                      ex.outstandingBalanceLkr,
+                      ex.paymentStatus,
+                      ex.paymentMethod,
+                      ex.notes || '',
+                    ])
+                  )
+                }
+                className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5 text-[#388e3c]" />
+                <span>Export Expenses CSV</span>
+              </button>
+            )}
+            {canCreate && (
+              <>
+                <button
+                  type="button"
+                  onClick={openNewExpense}
+                  className="h-9 px-3.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Expense</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPayModalOpen(true)}
+                  className="h-9 px-3.5 rounded-lg border border-[#1b5e20] bg-[#e8f5e9] hover:bg-[#a5d6a7]/40 text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>Log Payment</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -812,13 +827,15 @@ export function FinanceModule({
                 </button>
               ))}
             </div>
-            <Link
-              href="/owner/expenses"
-              className="text-[11px] font-bold text-[#1b5e20] hover:underline inline-flex items-center gap-1"
-            >
-              <span>Receipts, Partial Payments &amp; Recurring Rules</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </Link>
+            {canViewExpenses && (
+              <Link
+                href={`${basePath}/expenses`}
+                className="text-[11px] font-bold text-[#1b5e20] hover:underline inline-flex items-center gap-1"
+              >
+                <span>Receipts, Partial Payments &amp; Recurring Rules</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
+            )}
           </div>
 
           <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
@@ -882,25 +899,25 @@ export function FinanceModule({
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
-                          {actor && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => openEditExpense(ex)}
-                                className="p-1.5 rounded-lg text-[#1b5e20] hover:bg-[#e8f5e9] inline-flex"
-                                title="Edit expense"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void deleteExpenseRecord(ex.id, actor)}
-                                className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40 inline-flex"
-                                title="Delete expense"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </>
+                          {actor && canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => openEditExpense(ex)}
+                              className="p-1.5 rounded-lg text-[#1b5e20] hover:bg-[#e8f5e9] inline-flex"
+                              title="Edit expense"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {actor && canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => void deleteExpenseRecord(ex.id, actor)}
+                              className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40 inline-flex"
+                              title="Delete expense"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           )}
                         </td>
                       </tr>

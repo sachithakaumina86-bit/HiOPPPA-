@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   BarChart3,
@@ -58,9 +59,9 @@ type ReportTabKey =
   | 'expenses'
   | 'profit';
 
-const REPORT_TABS: { key: ReportTabKey; label: string; ownerOnly?: boolean }[] = [
-  { key: 'sales', label: 'Sales', ownerOnly: true },
-  { key: 'revenue', label: 'Revenue', ownerOnly: true },
+const REPORT_TABS: { key: ReportTabKey; label: string; requiredModule?: 'finance' | 'expenses' }[] = [
+  { key: 'sales', label: 'Sales', requiredModule: 'finance' },
+  { key: 'revenue', label: 'Revenue', requiredModule: 'finance' },
   { key: 'orders-daily', label: 'Daily Orders' },
   { key: 'orders-weekly', label: 'Weekly Orders' },
   { key: 'orders-monthly', label: 'Monthly Orders' },
@@ -71,8 +72,8 @@ const REPORT_TABS: { key: ReportTabKey; label: string; ownerOnly?: boolean }[] =
   { key: 'delivery', label: 'Delivery & Districts' },
   { key: 'customers', label: 'Customer Activity' },
   { key: 'suppliers', label: 'Suppliers' },
-  { key: 'expenses', label: 'Expenses', ownerOnly: true },
-  { key: 'profit', label: 'Profit', ownerOnly: true },
+  { key: 'expenses', label: 'Expenses', requiredModule: 'expenses' },
+  { key: 'profit', label: 'Profit', requiredModule: 'finance' },
 ];
 
 const DATE_PRESETS: { key: DateFilterPreset; label: string }[] = [
@@ -121,10 +122,14 @@ export function ReportsModule({
   const { products, websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
   const isOwner = role === 'owner';
+  const basePath = isOwner ? '/owner' : '/director';
+  const canViewFinance = isOwner || hasPermission('finance', 'view');
+  const canViewExpenses = isOwner || hasPermission('expenses', 'view') || canViewFinance;
+  const canViewWalkIn = isOwner || hasPermission('walkInSales', 'view') || canViewFinance;
   const canExport = hasPermission('reports', 'export');
 
   const [reportTab, setReportTab] = useState<ReportTabKey>(() =>
-    role === 'owner' ? 'sales' : 'orders-daily'
+    canViewFinance ? 'sales' : 'orders-daily'
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [dateRange, setDateRange] = useState<DateRangeValue>(() => {
@@ -133,7 +138,11 @@ export function ReportsModule({
   });
 
   const activeTab: ReportTabKey =
-    !isOwner && (reportTab === 'sales' || reportTab === 'revenue' || reportTab === 'expenses' || reportTab === 'profit')
+    (reportTab === 'sales' || reportTab === 'revenue' || reportTab === 'profit') && !canViewFinance
+      ? canViewExpenses
+        ? 'expenses'
+        : 'orders-daily'
+      : reportTab === 'expenses' && !canViewExpenses
       ? 'orders-daily'
       : reportTab;
 
@@ -164,12 +173,12 @@ export function ReportsModule({
 
   const scopedWalkInSales = useMemo(
     () =>
-      isOwner
+      canViewWalkIn
         ? walkInSales.filter(
             (w) => w.saleStatus !== 'voided' && isDateInRange(w.saleDate || w.createdAt, dateBounds)
           )
         : [],
-    [dateBounds, isOwner, walkInSales]
+    [canViewWalkIn, dateBounds, walkInSales]
   );
 
   const reportData = useMemo(() => {
@@ -617,7 +626,11 @@ export function ReportsModule({
     }
   };
 
-  const visibleTabs = REPORT_TABS.filter((t) => (isOwner ? true : !t.ownerOnly));
+  const visibleTabs = REPORT_TABS.filter((t) => {
+    if (t.requiredModule === 'finance') return canViewFinance;
+    if (t.requiredModule === 'expenses') return canViewExpenses;
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -627,7 +640,7 @@ export function ReportsModule({
             <BarChart3 className="w-5 h-5 text-[#1b5e20]" />
             <div>
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#171c18]">
-                {isOwner ? 'Business Reports & CSV Exports' : 'Director Operational Reports'}
+                {canViewFinance ? 'Business Reports & CSV Exports' : 'Operational Reports & Exports'}
               </h2>
               <p className="text-xs text-[#4a554a]">
                 {visibleTabs.length} live reports computed directly from shared Firestore records.
@@ -716,7 +729,7 @@ export function ReportsModule({
       </div>
 
       {/* REPORT BODIES */}
-      {activeTab === 'sales' && isOwner && (
+      {activeTab === 'sales' && canViewFinance && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap justify-between gap-2 text-xs">
             <span className="font-bold text-[#171c18]">
@@ -789,7 +802,7 @@ export function ReportsModule({
         </div>
       )}
 
-      {activeTab === 'revenue' && isOwner && (
+      {activeTab === 'revenue' && canViewFinance && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap justify-between gap-2 text-xs">
             <span className="font-bold">Daily Revenue Breakdown</span>
@@ -1243,7 +1256,7 @@ export function ReportsModule({
         </div>
       )}
 
-      {activeTab === 'expenses' && isOwner && (
+      {activeTab === 'expenses' && canViewExpenses && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap items-center justify-between gap-2 text-xs">
             <div>
@@ -1255,7 +1268,7 @@ export function ReportsModule({
             </div>
             <div className="flex items-center gap-4">
               <Link
-                href="/owner/expenses"
+                href={`${basePath}/expenses`}
                 className="font-bold text-[#1b5e20] hover:underline"
               >
                 Full Expense Reports &amp; PDF &rarr;
@@ -1298,7 +1311,7 @@ export function ReportsModule({
         </div>
       )}
 
-      {activeTab === 'profit' && isOwner && (
+      {activeTab === 'profit' && canViewFinance && (
         <div className="bg-white rounded-2xl border border-[#a5d6a7] p-6 shadow-xs space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e6ebe6] pb-3">
             <div>
@@ -1376,6 +1389,19 @@ export function ReportsModule({
   );
 }
 
+function resolveNotificationHref(linkHref: string | undefined, basePath: string): string {
+  if (!linkHref || !linkHref.startsWith('/')) {
+    return `${basePath}/notifications`;
+  }
+  if (linkHref.startsWith('/owner/')) {
+    return `${basePath}${linkHref.slice('/owner'.length)}`;
+  }
+  if (linkHref.startsWith('/director/')) {
+    return `${basePath}${linkHref.slice('/director'.length)}`;
+  }
+  return `${basePath}${linkHref}`;
+}
+
 export function NotificationsCenterView({
   notifications,
   orders = [],
@@ -1391,10 +1417,12 @@ export function NotificationsCenterView({
   payments?: PaymentRecord[];
   returnsList?: ReturnRecord[];
 }) {
-  const { role } = useAdminAuth();
+  const router = useRouter();
+  const { role, hasPermission } = useAdminAuth();
   const { products } = useCms();
   const unreadIds = notifications.filter((n) => !n.read).map((n) => n.id);
   const basePath = role === 'owner' ? '/owner' : '/director';
+  const canViewFinance = role === 'owner' || hasPermission('finance', 'view');
 
   const liveOperationalAlerts = useMemo(() => {
     const invMap = new Map(inventory.map((i) => [i.productId || i.id, i]));
@@ -1443,7 +1471,7 @@ export function NotificationsCenterView({
         label: 'Pending Payments & Slips',
         count: pendingTransfers.length + pendingPayRecords.length,
         detail: 'Awaiting bank transfer verification',
-        href: role === 'owner' ? '/owner/finance' : `${basePath}/orders`,
+        href: canViewFinance ? `${basePath}/finance` : `${basePath}/orders`,
       },
       {
         id: 'live-pending-returns',
@@ -1453,7 +1481,7 @@ export function NotificationsCenterView({
         href: `${basePath}/returns`,
       },
     ];
-  }, [basePath, inventory, orders, payments, products, purchaseOrders, returnsList, role]);
+  }, [basePath, canViewFinance, inventory, orders, payments, products, purchaseOrders, returnsList]);
 
   return (
     <div className="space-y-6">
@@ -1517,6 +1545,9 @@ export function NotificationsCenterView({
               key={n.id}
               onClick={() => {
                 if (!n.read) void markNotificationRead(n.id);
+                if (n.linkHref) {
+                  router.push(resolveNotificationHref(n.linkHref, basePath));
+                }
               }}
               className={`rounded-2xl border p-4 cursor-pointer transition-colors flex items-start justify-between gap-4 ${
                 n.read

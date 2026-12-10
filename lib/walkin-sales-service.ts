@@ -326,8 +326,8 @@ export async function completeWalkInSale(
   },
   actor: ManagementActor
 ): Promise<WalkInSaleRecord> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only authorized Owners can record Walk-in Office POS sales.');
+  if (actor.role !== 'owner' && actor.role !== 'director') {
+    throw new Error('Only authorized Owner or Director accounts can record Walk-in Office POS sales.');
   }
   if (!params.items || params.items.length === 0) {
     throw new Error('Add at least one product to the POS cart before completing the sale.');
@@ -742,8 +742,8 @@ export async function completeWalkInSale(
       message: `${saleId} for ${customerName} — Rs. ${paymentCalc.finalPayableLkr.toLocaleString()} (${paymentCalc.paymentStatus.replace('_', ' ')}).`,
       category: 'order',
       severity: paymentCalc.outstandingBalanceLkr > 0 ? 'warning' : 'info',
-      targetRole: 'owner',
-      linkHref: '/owner/walk-in-history',
+      targetRole: 'all',
+      linkHref: '/walk-in-history',
     });
 
     await writeAuditLog({
@@ -801,8 +801,8 @@ export async function recordWalkInFollowUpPayment(
   },
   actor: ManagementActor
 ): Promise<WalkInSaleRecord> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only authorized Owners can settle walk-in balance payments.');
+  if (actor.role !== 'owner' && actor.role !== 'director') {
+    throw new Error('Only authorized Owner or Director accounts can settle walk-in balance payments.');
   }
   const safeSaleId = toSafeId(params.sale.saleId, 'wlk');
   const rawPay = Math.round(Number(params.amountLkr) || 0);

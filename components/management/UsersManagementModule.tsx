@@ -619,8 +619,8 @@ export function UsersManagementModule() {
             Creating a Director provisions Email/Password credentials via a secondary in-memory Firebase Auth
             session (keeping your Owner session signed in) and writes an Owner-signed{' '}
             <code className="font-mono text-[#1b5e20]">directorProfiles</code> record enforced by Firestore Security Rules.
-            Directors can never read all user profiles or modify their own roles/permissions, and Owner-only modules
-            (Finance, Users, Business Settings, Audit Logs) are locked server-side in Firestore Rules.
+            Directors can never read all user profiles or modify their own roles/permissions, and{' '}
+            <strong>Users &amp; Director Access</strong> remains permanently Owner-only while modules such as Walk-in Office Sales, Finance, Company Expenses, Business Settings, and Audit Logs start with No Access until you explicitly grant them.
           </p>
           <p>
             <strong>Deactivation vs. Permanent Auth Deletion:</strong> Toggling <em>Deactivate</em> immediately blocks

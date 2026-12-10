@@ -68,13 +68,17 @@ export function WalkInSalesHistoryModule({
 }: {
   walkInSales: WalkInSaleRecord[];
 }) {
-  const { user, role } = useAdminAuth();
+  const { user, role, hasPermission } = useAdminAuth();
   const { websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
+  const basePath = role === 'owner' ? '/owner' : '/director';
+  const canCreate = hasPermission('walkInSales', 'create');
+  const canEdit = hasPermission('walkInSales', 'edit');
+  const canExport = hasPermission('walkInSales', 'export');
 
   const actor: ManagementActor | null =
-    user && role === 'owner'
-      ? { uid: user.uid, email: user.email || 'owner', role: 'owner' }
+    user && role
+      ? { uid: user.uid, email: user.email || 'staff', role }
       : null;
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -135,7 +139,7 @@ export function WalkInSalesHistoryModule({
 
   const handleSettleBalance = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!actor || !settleSale || settling) return;
+    if (!actor || !canEdit || !settleSale || settling) return;
     setSettling(true);
     setError(null);
     try {
@@ -270,57 +274,61 @@ export function WalkInSalesHistoryModule({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() =>
-                exportToSafeCsv(
-                  `hioppa-walkin-sales-${formatIsoDate(new Date())}.csv`,
-                  [
-                    'Sales ID',
-                    'Date',
-                    'Customer Type',
-                    'Customer Name',
-                    'Mobile',
-                    'Items',
-                    'Subtotal (LKR)',
-                    'Discount (LKR)',
-                    'Final Payable (LKR)',
-                    'Amount Paid (LKR)',
-                    'Outstanding (LKR)',
-                    'Payment Method',
-                    'Payment Status',
-                    'Sale Status',
-                  ],
-                  filteredSales.map((s) => [
-                    s.saleId,
-                    s.saleDate,
-                    s.customerType,
-                    s.customerName,
-                    s.customerPhone,
-                    s.items.map((it) => `${it.productName} x${it.quantity}`).join('; '),
-                    s.subtotalLkr,
-                    s.discountLkr,
-                    s.finalPayableLkr,
-                    s.amountPaidLkr,
-                    s.outstandingBalanceLkr,
-                    formatMethodLabel(s.paymentMethod),
-                    s.paymentStatus,
-                    s.saleStatus,
-                  ])
-                )
-              }
-              className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5 text-[#388e3c]" />
-              <span>Export CSV</span>
-            </button>
-            <Link
-              href="/owner/walk-in-sales"
-              className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              <span>New Walk-in Sale</span>
-            </Link>
+            {canExport && (
+              <button
+                type="button"
+                onClick={() =>
+                  exportToSafeCsv(
+                    `hioppa-walkin-sales-${formatIsoDate(new Date())}.csv`,
+                    [
+                      'Sales ID',
+                      'Date',
+                      'Customer Type',
+                      'Customer Name',
+                      'Mobile',
+                      'Items',
+                      'Subtotal (LKR)',
+                      'Discount (LKR)',
+                      'Final Payable (LKR)',
+                      'Amount Paid (LKR)',
+                      'Outstanding (LKR)',
+                      'Payment Method',
+                      'Payment Status',
+                      'Sale Status',
+                    ],
+                    filteredSales.map((s) => [
+                      s.saleId,
+                      s.saleDate,
+                      s.customerType,
+                      s.customerName,
+                      s.customerPhone,
+                      s.items.map((it) => `${it.productName} x${it.quantity}`).join('; '),
+                      s.subtotalLkr,
+                      s.discountLkr,
+                      s.finalPayableLkr,
+                      s.amountPaidLkr,
+                      s.outstandingBalanceLkr,
+                      formatMethodLabel(s.paymentMethod),
+                      s.paymentStatus,
+                      s.saleStatus,
+                    ])
+                  )
+                }
+                className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5 text-[#388e3c]" />
+                <span>Export CSV</span>
+              </button>
+            )}
+            {canCreate && (
+              <Link
+                href={`${basePath}/walk-in-sales`}
+                className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>New Walk-in Sale</span>
+              </Link>
+            )}
           </div>
         </div>
 
@@ -458,7 +466,7 @@ export function WalkInSalesHistoryModule({
                       >
                         <Printer className="w-3.5 h-3.5" />
                       </button>
-                      {sale.outstandingBalanceLkr > 0 && sale.saleStatus !== 'voided' && (
+                      {canEdit && sale.outstandingBalanceLkr > 0 && sale.saleStatus !== 'voided' && (
                         <button
                           type="button"
                           onClick={() => openSettleModal(sale)}
@@ -602,7 +610,7 @@ export function WalkInSalesHistoryModule({
               </div>
             )}
 
-            {detailSale.outstandingBalanceLkr > 0 && (
+            {canEdit && detailSale.outstandingBalanceLkr > 0 && (
               <div className="flex justify-end pt-2">
                 <button
                   type="button"

@@ -8,12 +8,7 @@ import {
 } from './types';
 
 export const OWNER_ONLY_MODULES: readonly DirectorModuleKey[] = [
-  'finance',
-  'expenses',
-  'walkInSales',
   'users',
-  'businessSettings',
-  'auditLogs',
 ] as const;
 
 export interface ModuleDefinition {
@@ -151,27 +146,27 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
   {
     key: 'finance',
     label: 'Finance, Expenses & Profit',
-    description: 'Owner-only ledger for expenses, payment reconciliation, and net margins.',
-    group: 'Owner-Restricted',
-    ownerOnly: true,
+    description: 'Financial ledger, payment reconciliation, and profit margins (Owner-delegable).',
+    group: 'Operations',
+    ownerOnly: false,
     supportsApprove: true,
     supportsExport: true,
   },
   {
     key: 'expenses',
     label: 'Company Expense Management',
-    description: 'Owner-only company expense ledger, categories, receipt uploads, payments, and recurring schedules.',
-    group: 'Owner-Restricted',
-    ownerOnly: true,
+    description: 'Company expense ledger, categories, receipt uploads, payments, and recurring schedules (Owner-delegable).',
+    group: 'Operations',
+    ownerOnly: false,
     supportsApprove: true,
     supportsExport: true,
   },
   {
     key: 'walkInSales',
     label: 'Walk-in Office Sales & POS',
-    description: 'Owner-only direct office point-of-sale billing, partial payments, and walk-in history.',
-    group: 'Owner-Restricted',
-    ownerOnly: true,
+    description: 'Direct office point-of-sale billing, partial payments, and walk-in history (Owner-delegable).',
+    group: 'Operations',
+    ownerOnly: false,
     supportsExport: true,
   },
   {
@@ -184,16 +179,16 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
   {
     key: 'businessSettings',
     label: 'Business Settings',
-    description: 'Owner-only corporate rules, shipping fees, and warehouse thresholds.',
-    group: 'Owner-Restricted',
-    ownerOnly: true,
+    description: 'Corporate details, invoice rules, shipping fees, and warehouse thresholds (Owner-delegable).',
+    group: 'Operations',
+    ownerOnly: false,
   },
   {
     key: 'auditLogs',
     label: 'Complete Audit Logs',
-    description: 'Owner-only immutable log of all cross-workspace actions.',
-    group: 'Owner-Restricted',
-    ownerOnly: true,
+    description: 'Immutable audit trail of cross-workspace operational actions (Owner-delegable).',
+    group: 'Operations',
+    ownerOnly: false,
     supportsExport: true,
   },
 ];

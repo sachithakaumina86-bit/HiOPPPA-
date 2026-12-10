@@ -25,6 +25,7 @@ import {
 } from '@/lib/analytics-utils';
 import {
   createManualOrder,
+  deleteOrderRecord,
   exportToSafeCsv,
   ManagementActor,
   updateOrderStatusAndNotes,
@@ -129,6 +130,8 @@ export function OrdersModule({
   const [creating, setCreating] = useState(false);
 
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<OrderRecord | null>(null);
+  const [deletingOrder, setDeletingOrder] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -140,6 +143,7 @@ export function OrdersModule({
     return map;
   }, [productPricingConfigs]);
 
+  const isOwner = role === 'owner';
   const canCreate = hasPermission('orders', 'create');
   const canEdit = hasPermission('orders', 'edit');
   const canApprovePayment = role === 'owner' || hasPermission('orders', 'approve');
@@ -148,6 +152,24 @@ export function OrdersModule({
   const actor: ManagementActor | null = user && role
     ? { uid: user.uid, email: user.email || 'staff', role }
     : null;
+
+  const confirmDeleteFakeOrder = async () => {
+    if (!actor || !isOwner || !deleteTarget || deletingOrder) return;
+    setDeletingOrder(true);
+    setError(null);
+    try {
+      await deleteOrderRecord(deleteTarget, actor);
+      setNotice(`Permanently deleted order ${deleteTarget.orderId} (${deleteTarget.customerName}).`);
+      if (selectedOrder?.orderId === deleteTarget.orderId) {
+        setSelectedOrder(null);
+      }
+      setDeleteTarget(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to delete order record.'));
+    } finally {
+      setDeletingOrder(false);
+    }
+  };
 
   const dateBounds = useMemo(() => resolveDateBounds(dateRange), [dateRange]);
 
@@ -575,15 +597,28 @@ export function OrdersModule({
                         {ord.orderStatus.replace(/_/g, ' ')}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openOrderModal(ord)}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] font-bold text-[11px] transition-colors"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Inspect</span>
-                      </button>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openOrderModal(ord)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] font-bold text-[11px] transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Inspect</span>
+                        </button>
+                        {isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(ord)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#ffdad6] bg-[#fff5f4] hover:bg-[#ffdad6]/70 text-[#ba1a1a] font-bold text-[11px] transition-colors"
+                            title="Delete fake or invalid order"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -611,6 +646,16 @@ export function OrdersModule({
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(selectedOrder)}
+                    className="px-3 py-1.5 rounded-lg border border-[#ba1a1a]/30 bg-[#fff5f4] hover:bg-[#ffdad6]/70 text-xs font-bold text-[#ba1a1a] inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Order</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => window.print()}
@@ -1172,6 +1217,44 @@ export function OrdersModule({
                 className="px-4 py-2 rounded-lg bg-[#ba1a1a] hover:bg-[#93000a] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60"
               >
                 {savingEdit ? 'Cancelling...' : 'Confirm Cancel Order'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Owner-Only Permanent Order Deletion Modal */}
+      {isOwner && deleteTarget && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/55" onClick={() => setDeleteTarget(null)} />
+          <div className="relative z-10 bg-white rounded-2xl border border-[#ba1a1a]/30 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center gap-2 text-[#ba1a1a]">
+              <Trash2 className="w-5 h-5" />
+              <h3 className="text-base font-extrabold">Delete Incoming Order Permanently</h3>
+            </div>
+            <p className="text-xs text-[#4a554a] leading-relaxed">
+              Are you sure you want to permanently delete order{' '}
+              <strong className="font-mono text-[#171c18]">{deleteTarget.orderId}</strong> from{' '}
+              <strong>{deleteTarget.customerName}</strong> ({currency}{' '}
+              {deleteTarget.total.toLocaleString()})?
+              {deleteTarget.stockDeducted
+                ? ' Warehouse stock deducted by this order will be automatically restored before deletion.'
+                : ' Associated dashboard notification and transaction records will also be removed.'}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold text-[#4a554a]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingOrder}
+                onClick={() => void confirmDeleteFakeOrder()}
+                className="px-4 py-2 rounded-lg bg-[#ba1a1a] hover:bg-[#93000a] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60"
+              >
+                {deletingOrder ? 'Deleting...' : 'Delete Permanently'}
               </button>
             </div>
           </div>

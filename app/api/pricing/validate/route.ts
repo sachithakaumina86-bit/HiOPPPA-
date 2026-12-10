@@ -127,8 +127,10 @@ export async function POST(req: NextRequest) {
     }
     canUseNonRetailPricing = Boolean(dirAccess.permissions.pricing?.view);
     canCreateOrders = Boolean(
-      dirAccess.permissions.orders?.view &&
-        (dirAccess.permissions.orders?.create || dirAccess.permissions.orders?.edit)
+      (dirAccess.permissions.orders?.view &&
+        (dirAccess.permissions.orders?.create || dirAccess.permissions.orders?.edit)) ||
+        (dirAccess.permissions.walkInSales?.view &&
+          (dirAccess.permissions.walkInSales?.create || dirAccess.permissions.walkInSales?.edit))
     );
     if (!canCreateOrders && !canUseNonRetailPricing) {
       return NextResponse.json(

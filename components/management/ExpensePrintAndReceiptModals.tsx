@@ -184,6 +184,9 @@ export function ExpenseDetailModal({
   auditLogs,
   currency,
   actor,
+  canCreate = true,
+  canEdit = true,
+  canDelete = true,
   onClose,
   onEdit,
   onRecordPayment,
@@ -195,6 +198,9 @@ export function ExpenseDetailModal({
   auditLogs: AuditLogRecord[];
   currency: string;
   actor: ManagementActor | null;
+  canCreate?: boolean;
+  canEdit?: boolean;
+  canDelete?: boolean;
   onClose: () => void;
   onEdit: () => void;
   onRecordPayment: () => void;
@@ -292,7 +298,7 @@ export function ExpenseDetailModal({
             </h3>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {expense.outstandingBalanceLkr > 0 && (
+            {actor && canEdit && expense.outstandingBalanceLkr > 0 && (
               <button
                 type="button"
                 onClick={onRecordPayment}
@@ -302,13 +308,15 @@ export function ExpenseDetailModal({
                 <span>Record Payment</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={onEdit}
-              className="h-8 px-3 rounded-lg border border-[#a5d6a7] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold"
-            >
-              Edit Expense
-            </button>
+            {actor && canEdit && (
+              <button
+                type="button"
+                onClick={onEdit}
+                className="h-8 px-3 rounded-lg border border-[#a5d6a7] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold"
+              >
+                Edit Expense
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -427,7 +435,7 @@ export function ExpenseDetailModal({
                 <FileText className="w-3.5 h-3.5" />
                 <span>Supporting Receipts &amp; Bills ({attachments.length})</span>
               </div>
-              {actor && (
+              {actor && (canCreate || canEdit) && (
                 <div>
                   <input
                     ref={uploadInputRef}
@@ -502,28 +510,28 @@ export function ExpenseDetailModal({
                         >
                           <Download className="w-3.5 h-3.5" />
                         </button>
-                        {actor && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReplacingAtt(att);
-                                replaceInputRef.current?.click();
-                              }}
-                              className="p-1.5 rounded-lg bg-white border border-[#e6ebe6] hover:bg-[#e8f5e9] text-[#4a554a]"
-                              title="Replace document"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteAttachment(att)}
-                              className="p-1.5 rounded-lg bg-white border border-[#e6ebe6] hover:bg-[#ffdad6]/50 text-[#ba1a1a]"
-                              title="Delete receipt"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
+                        {actor && canEdit && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplacingAtt(att);
+                              replaceInputRef.current?.click();
+                            }}
+                            className="p-1.5 rounded-lg bg-white border border-[#e6ebe6] hover:bg-[#e8f5e9] text-[#4a554a]"
+                            title="Replace document"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {actor && canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteAttachment(att)}
+                            className="p-1.5 rounded-lg bg-white border border-[#e6ebe6] hover:bg-[#ffdad6]/50 text-[#ba1a1a]"
+                            title="Delete receipt"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
                       </div>
                     </div>
@@ -663,7 +671,7 @@ export function ExpensePrintReportModal({
                 </p>
               </div>
               <div className="text-right text-xs">
-                <div className="font-bold">Owner Financial Ledger</div>
+                <div className="font-bold">Authorized Financial Ledger</div>
                 <div className="text-[#4a554a]">{expenses.length} Expense Record(s)</div>
               </div>
             </div>

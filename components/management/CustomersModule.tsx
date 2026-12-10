@@ -61,6 +61,9 @@ export function CustomersModule({
   const { websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
   const isOwner = role === 'owner';
+  const basePath = isOwner ? '/owner' : '/director';
+  const canViewWalkIn = isOwner || hasPermission('walkInSales', 'view');
+  const canViewFinance = isOwner || hasPermission('finance', 'view');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -135,7 +138,7 @@ export function CustomersModule({
     }
 
     const activeOrders = orders.filter((o) => o.orderStatus !== 'cancelled');
-    const activeWalkIns = isOwner
+    const activeWalkIns = canViewWalkIn
       ? walkInSales.filter((w) => w.saleStatus !== 'voided')
       : [];
 
@@ -204,7 +207,7 @@ export function CustomersModule({
         );
       })
       .sort((a, b) => b.computedLastPurchase.localeCompare(a.computedLastPurchase));
-  }, [customers, isOwner, orders, searchQuery, walkInSales]);
+  }, [canViewWalkIn, customers, orders, searchQuery, walkInSales]);
 
   const historyData = useMemo(() => {
     if (!historyCustomer) return null;
@@ -218,7 +221,7 @@ export function CustomersModule({
       })
       .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 
-    const custWalkIns = isOwner
+    const custWalkIns = canViewWalkIn
       ? walkInSales
           .filter((w) => {
             if (w.customerType === 'guest') return false;
@@ -235,15 +238,16 @@ export function CustomersModule({
       ...custWalkIns.map((w) => w.saleId),
     ]);
 
-    const custPayments = isOwner
-      ? payments
-          .filter(
-            (p) =>
-              p.customerId === historyCustomer.id ||
-              (p.orderId && relatedRefIds.has(p.orderId))
-          )
-          .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-      : [];
+    const custPayments =
+      canViewWalkIn || canViewFinance
+        ? payments
+            .filter(
+              (p) =>
+                p.customerId === historyCustomer.id ||
+                (p.orderId && relatedRefIds.has(p.orderId))
+            )
+            .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
+        : [];
 
     const prodAgg = new Map<
       string,
@@ -322,7 +326,7 @@ export function CustomersModule({
       purchasedProducts: Array.from(prodAgg.values()).sort((a, b) => b.totalLkr - a.totalLkr),
       timeline,
     };
-  }, [historyCustomer, isOwner, orders, payments, walkInSales]);
+  }, [canViewFinance, canViewWalkIn, historyCustomer, orders, payments, walkInSales]);
 
   const openModal = (cust?: EnrichedCustomerRow) => {
     setEditingId(cust?.id);
@@ -420,9 +424,9 @@ export function CustomersModule({
         </div>
 
         <div className="flex items-center gap-2.5">
-          {isOwner && (
+          {canViewWalkIn && (
             <Link
-              href="/owner/walk-in-sales"
+              href={`${basePath}/walk-in-sales`}
               className="h-9 px-3.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
             >
               <Store className="w-3.5 h-3.5" />
@@ -435,7 +439,7 @@ export function CustomersModule({
               onClick={() =>
                 exportToSafeCsv(
                   `hioppa-customers-${new Date().toISOString().slice(0, 10)}.csv`,
-                  isOwner
+                  canViewWalkIn
                     ? [
                         'Name',
                         'Mobile',
@@ -449,7 +453,7 @@ export function CustomersModule({
                       ]
                     : ['Name', 'Mobile', 'Email', 'City', 'District', 'Orders', 'Spent (LKR)', 'Tier'],
                   mergedCustomers.map((c) =>
-                    isOwner
+                    canViewWalkIn
                       ? [
                           c.name,
                           c.phone,
@@ -512,7 +516,7 @@ export function CustomersModule({
                   <th className="py-3 px-4 font-extrabold">Location</th>
                   <th className="py-3 px-4 font-extrabold">Purchases</th>
                   <th className="py-3 px-4 font-extrabold">Total Spent</th>
-                  {isOwner && <th className="py-3 px-4 font-extrabold">Balance Due</th>}
+                  {canViewWalkIn && <th className="py-3 px-4 font-extrabold">Balance Due</th>}
                   <th className="py-3 px-4 font-extrabold">Loyalty</th>
                   <th className="py-3 px-4 font-extrabold text-right">Actions</th>
                 </tr>
@@ -545,7 +549,7 @@ export function CustomersModule({
                       <span className="font-bold text-[#171c18] tabular-nums">
                         {c.computedOrdersCount}
                       </span>
-                      {isOwner && c.computedWalkInCount > 0 && (
+                      {canViewWalkIn && c.computedWalkInCount > 0 && (
                         <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[10px] font-bold">
                           {c.computedWalkInCount} POS
                         </span>
@@ -554,7 +558,7 @@ export function CustomersModule({
                     <td className="py-3 px-4 font-extrabold text-[#1b5e20] tabular-nums">
                       {currency} {c.computedTotalSpent.toLocaleString()}
                     </td>
-                    {isOwner && (
+                    {canViewWalkIn && (
                       <td className="py-3 px-4 tabular-nums">
                         {c.computedOutstanding > 0 ? (
                           <span className="px-2 py-0.5 rounded bg-[#ffdad6]/70 text-[#93000a] font-extrabold text-[11px]">
@@ -797,7 +801,7 @@ export function CustomersModule({
                   {historyCustomer.computedOrdersCount}
                 </div>
                 <span className="text-[10px] text-[#717a6d]">
-                  {isOwner
+                  {canViewWalkIn
                     ? `${historyCustomer.computedOnlineCount} Online · ${historyCustomer.computedWalkInCount} Walk-in`
                     : `${historyCustomer.computedOnlineCount} Online orders`}
                 </span>
@@ -824,35 +828,35 @@ export function CustomersModule({
               </div>
               <div
                 className={`p-3 rounded-xl border ${
-                  isOwner && historyCustomer.computedOutstanding > 0
+                  canViewWalkIn && historyCustomer.computedOutstanding > 0
                     ? 'bg-[#ffdad6]/40 border-[#ba1a1a]/30'
                     : 'bg-[#e8f5e9]/60 border-[#a5d6a7]'
                 }`}
               >
                 <span className="text-[10px] font-bold uppercase text-[#4a554a] block">
-                  {isOwner ? 'Outstanding Balance' : 'Account Standing'}
+                  {canViewWalkIn ? 'Outstanding Balance' : 'Account Standing'}
                 </span>
                 <div
                   className={`text-lg font-extrabold tabular-nums ${
-                    isOwner && historyCustomer.computedOutstanding > 0
+                    canViewWalkIn && historyCustomer.computedOutstanding > 0
                       ? 'text-[#93000a]'
                       : 'text-[#1b5e20]'
                   }`}
                 >
-                  {isOwner
+                  {canViewWalkIn
                     ? `${currency} ${historyCustomer.computedOutstanding.toLocaleString()}`
                     : historyCustomer.loyaltyTier.toUpperCase()}
                 </div>
-                {isOwner && historyCustomer.computedOutstanding > 0 ? (
+                {canViewWalkIn && historyCustomer.computedOutstanding > 0 ? (
                   <Link
-                    href="/owner/walk-in-history"
+                    href={`${basePath}/walk-in-history`}
                     className="text-[10px] font-extrabold text-[#1b5e20] hover:underline"
                   >
                     Settle in Walk-in History &rarr;
                   </Link>
                 ) : (
                   <span className="text-[10px] text-[#388e3c]">
-                    {isOwner ? 'All balances settled' : 'CRM verified'}
+                    {canViewWalkIn ? 'All balances settled' : 'CRM verified'}
                   </span>
                 )}
               </div>
@@ -884,7 +888,7 @@ export function CustomersModule({
                 <Package className="w-3.5 h-3.5" />
                 <span>Purchased Products ({historyData.purchasedProducts.length})</span>
               </button>
-              {isOwner && (
+              {(canViewWalkIn || canViewFinance) && (
                 <button
                   type="button"
                   onClick={() => setHistoryTab('payments')}
@@ -997,7 +1001,7 @@ export function CustomersModule({
                 )
               )}
 
-              {isOwner && historyTab === 'payments' && (
+              {(canViewWalkIn || canViewFinance) && historyTab === 'payments' && (
                 historyData.custPayments.length === 0 ? (
                   <p className="text-xs text-[#4a554a] py-8 text-center">
                     No payment ledger entries recorded for this customer yet.

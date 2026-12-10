@@ -877,7 +877,7 @@
     },
     "ExpenseAttachment": {
       "title": "ExpenseAttachment",
-      "description": "Owner-only receipt and invoice storage metadata linked to a company expense",
+      "description": "Receipt and invoice storage metadata linked to a company expense",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -892,6 +892,21 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "expenseId", "fileName", "contentType", "sizeBytes", "storagePath", "uploadedByUid", "uploadedByEmail", "createdAt", "updatedAt"]
+    },
+    "ExpenseReceiptBlob": {
+      "title": "ExpenseReceiptBlob",
+      "description": "Protected Firestore fallback receipt payload when Cloud Storage access is restricted",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "contentType": { "type": "string", "enum": ["application/pdf", "image/jpeg", "image/jpg", "image/png"] },
+        "sizeBytes": { "type": "number" },
+        "dataUrl": { "type": "string" },
+        "uploadedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "contentType", "sizeBytes", "dataUrl", "uploadedByUid", "createdAt", "updatedAt"]
     },
     "RecurringExpense": {
       "title": "RecurringExpense",
@@ -1326,35 +1341,39 @@
     },
     "/salesTransactions/{txId}": {
       "schema": "SalesTransaction",
-      "description": "Owner-only sales financial ledger"
+      "description": "Sales financial ledger for Owner and authorized Finance Directors"
     },
     "/walkInSales/{saleId}": {
       "schema": "WalkInSale",
-      "description": "Owner-only direct office Walk-in POS sales invoices and settlement history"
+      "description": "Direct office Walk-in POS sales invoices and settlement history"
     },
     "/expenses/{expenseId}": {
       "schema": "ExpenseRecord",
-      "description": "Owner-only company expense ledger"
+      "description": "Company expense ledger for Owner and authorized Directors"
     },
     "/expenseCategories/{categoryId}": {
       "schema": "ExpenseCategory",
-      "description": "Owner-only company expense categories (15 defaults + custom)"
+      "description": "Company expense categories (15 defaults + custom)"
     },
     "/expensePayments/{paymentId}": {
       "schema": "ExpensePayment",
-      "description": "Owner-only expense settlement payment records"
+      "description": "Expense settlement payment records"
     },
     "/expenseAttachments/{attachmentId}": {
       "schema": "ExpenseAttachment",
-      "description": "Owner-only expense receipt attachment metadata"
+      "description": "Expense receipt attachment metadata"
+    },
+    "/expenseReceiptBlobs/{blobId}": {
+      "schema": "ExpenseReceiptBlob",
+      "description": "Protected Firestore fallback receipt payloads for authorized expense uploads"
     },
     "/recurringExpenses/{recurringId}": {
       "schema": "RecurringExpense",
-      "description": "Owner-only recurring expense schedule configurations"
+      "description": "Recurring expense schedule configurations"
     },
     "/payments/{paymentId}": {
       "schema": "PaymentRecord",
-      "description": "Owner-only verified payments and bank deposits"
+      "description": "Verified payments and bank deposits"
     },
     "/returns/{returnId}": {
       "schema": "ReturnRecord",

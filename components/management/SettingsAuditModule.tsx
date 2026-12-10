@@ -23,30 +23,32 @@ import { toSafeUserMessage } from '@/lib/security';
 import { ActivityLogEntry, AuditLogRecord, BusinessSettings } from '@/lib/types';
 
 export function BusinessSettingsView() {
-  const { user, role } = useAdminAuth();
+  const { user, role, hasPermission } = useAdminAuth();
   const [form, setForm] = useState<BusinessSettings>(DEFAULT_BUSINESS_SETTINGS);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const canView = hasPermission('businessSettings', 'view');
+  const canEdit = hasPermission('businessSettings', 'edit');
 
   useEffect(() => {
     const unsub = subscribeBusinessSettings(setForm, (msg) => setError(msg));
     return () => unsub();
   }, []);
 
-  if (role !== 'owner' || !user) return null;
+  if (!user || !role || !canView) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (saving) return;
+    if (saving || !canEdit) return;
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
       await saveBusinessSettings(form, {
         uid: user.uid,
-        email: user.email || 'owner',
-        role: 'owner',
+        email: user.email || 'staff',
+        role,
       });
       setNotice('Saved corporate HI OPPA Business Settings.');
     } catch (err) {
@@ -88,7 +90,7 @@ export function BusinessSettingsView() {
         </div>
         <div>
           <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#1b5e20]">
-            Owner-Only Corporate, Inventory, Order &amp; Dashboard Settings
+            Corporate, Inventory, Order &amp; Dashboard Settings
           </h2>
           <p className="text-xs text-[#4a554a]">
             Configure Matara Headquarters details, warehouse alert thresholds, shipping defaults, notification triggers, and dashboard preferences.
@@ -96,10 +98,17 @@ export function BusinessSettingsView() {
         </div>
       </div>
 
+      {!canEdit && (
+        <div className="p-3.5 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] text-xs font-semibold text-[#4a554a]">
+          Read-only access granted. Contact the Owner to enable editing Business Settings.
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
         className="space-y-6"
       >
+        <fieldset disabled={!canEdit} className="space-y-6 disabled:opacity-90">
         {/* 1. Corporate & Tax Details */}
         <section className="bg-white rounded-2xl border border-[#e6ebe6] p-6 shadow-xs space-y-4">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20] pb-2 border-b border-[#e6ebe6]">
@@ -369,16 +378,19 @@ export function BusinessSettingsView() {
           </section>
         </div>
 
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={saving}
-            className="h-10 px-6 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 disabled:opacity-60"
-          >
-            <Save className="w-4 h-4" />
-            <span>{saving ? 'Saving...' : 'Save Business Settings'}</span>
-          </button>
-        </div>
+        </fieldset>
+        {canEdit && (
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={saving}
+              className="h-10 px-6 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider inline-flex items-center gap-2 disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              <span>{saving ? 'Saving...' : 'Save Business Settings'}</span>
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );
@@ -391,7 +403,9 @@ export function AuditLogsView({
   auditLogs: AuditLogRecord[];
   activityLogs: ActivityLogEntry[];
 }) {
-  const { role } = useAdminAuth();
+  const { role, hasPermission } = useAdminAuth();
+  const canView = hasPermission('auditLogs', 'view');
+  const canExport = hasPermission('auditLogs', 'export');
   const [filterRole, setFilterRole] = useState<'all' | 'owner' | 'director'>('all');
   const [filterModule, setFilterModule] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -442,7 +456,7 @@ export function AuditLogsView({
     };
   }, [activityLogs, auditLogs, filterModule, filterRole, searchQuery]);
 
-  if (role !== 'owner') return null;
+  if (!role || !canView) return null;
 
   return (
     <div className="space-y-6">
@@ -453,37 +467,39 @@ export function AuditLogsView({
           </div>
           <div>
             <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#1b5e20]">
-              Owner-Only Complete Cross-Workspace Audit Logs
+              Complete Cross-Workspace Audit Logs
             </h2>
             <p className="text-xs text-[#4a554a]">
-              Append-only operational &amp; CMS activity stream across Owner and Director accounts with before/after value diffs.
+              Append-only operational{role === 'owner' ? ' & CMS' : ''} activity stream across Owner and Director accounts with before/after value diffs.
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            exportToSafeCsv(
-              `hioppa-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`,
-              ['Timestamp', 'Actor Role', 'Actor Email', 'Module', 'Action', 'Summary', 'Previous Values', 'Updated Values'],
-              combinedLogs.map((l) => [
-                l.createdAt,
-                l.actorRole,
-                l.actorEmail,
-                l.module,
-                l.action,
-                l.summary,
-                l.previousValues || '',
-                l.updatedValues || '',
-              ])
-            )
-          }
-          className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
-        >
-          <Download className="w-3.5 h-3.5" />
-          <span>Export Audit CSV</span>
-        </button>
+        {canExport && (
+          <button
+            type="button"
+            onClick={() =>
+              exportToSafeCsv(
+                `hioppa-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['Timestamp', 'Actor Role', 'Actor Email', 'Module', 'Action', 'Summary', 'Previous Values', 'Updated Values'],
+                combinedLogs.map((l) => [
+                  l.createdAt,
+                  l.actorRole,
+                  l.actorEmail,
+                  l.module,
+                  l.action,
+                  l.summary,
+                  l.previousValues || '',
+                  l.updatedValues || '',
+                ])
+              )
+            }
+            className="h-9 px-4 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export Audit CSV</span>
+          </button>
+        )}
       </div>
 
       {/* Filters */}
@@ -601,7 +617,7 @@ export function AuditLogsView({
           <p>
             Firestore Security Rules allow authenticated Owner and active Director accounts to append
             signed audit events matching their own UID and role, while forbidding all edits or deletions
-            and restricting read access to the Owner only.
+            and restricting full read access to the Owner and authorized accounts.
           </p>
         </div>
       </div>

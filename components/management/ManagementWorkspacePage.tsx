@@ -180,12 +180,12 @@ const SECTION_META: Record<
   finance: {
     moduleKey: 'finance',
     title: 'Finance, Expenses & Profit',
-    subtitle: 'Owner-only sales transactions, operating costs, and bank deposit reconciliation.',
+    subtitle: 'Sales transactions, operating costs, and bank deposit reconciliation.',
   },
   expenses: {
     moduleKey: 'expenses',
     title: 'Company Expense Management',
-    subtitle: 'Owner-only expense ledger, partial payments, receipt vault, categories, recurring bills, and financial reports.',
+    subtitle: 'Expense ledger, partial payments, receipt vault, categories, recurring bills, and financial reports.',
   },
   users: {
     moduleKey: 'users',
@@ -195,12 +195,12 @@ const SECTION_META: Record<
   settings: {
     moduleKey: 'businessSettings',
     title: 'Corporate Business Settings',
-    subtitle: 'Owner-only company registration, warehouse thresholds, and shipping defaults.',
+    subtitle: 'Company registration, warehouse thresholds, and shipping defaults.',
   },
   'audit-logs': {
     moduleKey: 'auditLogs',
     title: 'Complete Cross-Workspace Audit Logs',
-    subtitle: 'Owner-only accountability trail of all Owner and Director operations.',
+    subtitle: 'Immutable accountability trail of Owner and Director operations.',
   },
 };
 
@@ -251,13 +251,16 @@ export function ManagementWorkspacePage({
       );
     }
 
-    if (role === 'owner' || hasPermission('inventory', 'view')) {
+    if (role === 'owner' || hasPermission('inventory', 'view') || hasPermission('walkInSales', 'view')) {
       unsubs.push(
         subscribeManagementCollection<InventoryItem>('inventory', setInventory, {
           orderByField: 'updatedAt',
           direction: 'desc',
         })
       );
+    }
+
+    if (role === 'owner' || hasPermission('inventory', 'view')) {
       unsubs.push(
         subscribeManagementCollection<StockMovement>('stockMovements', setMovements, {
           orderByField: 'createdAt',
@@ -285,7 +288,7 @@ export function ManagementWorkspacePage({
       );
     }
 
-    if (role === 'owner' || hasPermission('customers', 'view')) {
+    if (role === 'owner' || hasPermission('customers', 'view') || hasPermission('walkInSales', 'view')) {
       unsubs.push(
         subscribeManagementCollection<CustomerRecord>('customers', setCustomers, {
           orderByField: 'updatedAt',
@@ -339,11 +342,23 @@ export function ManagementWorkspacePage({
       unsubs.push(subscribeContentRequests(role, user.uid, setContentRequests));
     }
 
-    if (role === 'director' && user?.uid) {
+    if (role === 'owner' || hasPermission('auditLogs', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<AuditLogRecord>('auditLogs', setAuditLogs, {
+          orderByField: 'createdAt',
+          direction: 'desc',
+          maxItems: 200,
+        })
+      );
+    } else if (role === 'director' && user?.uid) {
       unsubs.push(subscribeOwnAuditLogs(user.uid, setAuditLogs));
     }
 
-    if (role === 'owner') {
+    if (role === 'owner' || hasPermission('walkInSales', 'view') || hasPermission('finance', 'view')) {
+      unsubs.push(subscribeWalkInSales(setWalkInSales));
+    }
+
+    if (role === 'owner' || hasPermission('expenses', 'view') || hasPermission('finance', 'view')) {
       unsubs.push(
         subscribeManagementCollection<ExpenseRecord>('expenses', setExpenses, {
           orderByField: 'createdAt',
@@ -355,7 +370,12 @@ export function ManagementWorkspacePage({
         }),
         subscribeExpensePayments(setExpensePayments),
         subscribeExpenseAttachments(setExpenseAttachments),
-        subscribeRecurringExpenses(setRecurringExpenses),
+        subscribeRecurringExpenses(setRecurringExpenses)
+      );
+    }
+
+    if (role === 'owner' || hasPermission('finance', 'view')) {
+      unsubs.push(
         subscribeManagementCollection<PaymentRecord>('payments', setPayments, {
           orderByField: 'createdAt',
           direction: 'desc',
@@ -363,18 +383,17 @@ export function ManagementWorkspacePage({
         subscribeManagementCollection<SalesTransaction>('salesTransactions', setTransactions, {
           orderByField: 'createdAt',
           direction: 'desc',
-        }),
-        subscribeManagementCollection<AuditLogRecord>('auditLogs', setAuditLogs, {
-          orderByField: 'createdAt',
-          direction: 'desc',
-          maxItems: 200,
-        }),
+        })
+      );
+    }
+
+    if (role === 'owner') {
+      unsubs.push(
         subscribeManagementCollection<ActivityLogEntry>('activityLogs', setActivityLogs, {
           orderByField: 'createdAt',
           direction: 'desc',
           maxItems: 100,
-        }),
-        subscribeWalkInSales(setWalkInSales)
+        })
       );
     }
 
@@ -383,6 +402,10 @@ export function ManagementWorkspacePage({
     };
   }, [hasPermission, role, user?.uid, workspaceType]);
 
+  const canViewWalkIn = role === 'owner' || hasPermission('walkInSales', 'view');
+  const canViewFinance = role === 'owner' || hasPermission('finance', 'view');
+  const canViewExpenses = role === 'owner' || hasPermission('expenses', 'view');
+
   const renderSection = () => {
     switch (section) {
       case 'overview':
@@ -390,12 +413,12 @@ export function ManagementWorkspacePage({
           <OverviewDashboardView
             workspaceType={workspaceType}
             orders={orders}
-            walkInSales={role === 'owner' ? walkInSales : []}
+            walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
             inventory={inventory}
             movements={movements}
             customers={customers}
             returnsList={returnsList}
-            expenses={expenses}
+            expenses={canViewExpenses || canViewFinance ? expenses : []}
             purchaseOrders={purchaseOrders}
             auditLogs={auditLogs}
           />
@@ -445,8 +468,8 @@ export function ManagementWorkspacePage({
           <CustomersModule
             customers={customers}
             orders={orders}
-            walkInSales={role === 'owner' ? walkInSales : []}
-            payments={role === 'owner' ? payments : []}
+            walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
+            payments={canViewFinance ? payments : []}
           />
         );
       case 'products':
@@ -491,12 +514,12 @@ export function ManagementWorkspacePage({
         return (
           <ReportsModule
             orders={orders}
-            walkInSales={role === 'owner' ? walkInSales : []}
+            walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
             inventory={inventory}
             purchaseOrders={purchaseOrders}
             suppliers={suppliers}
             customers={customers}
-            expenses={expenses}
+            expenses={canViewExpenses || canViewFinance ? expenses : []}
             expenseCategories={expenseCategories}
             returnsList={returnsList}
             transactions={transactions}
@@ -519,7 +542,7 @@ export function ManagementWorkspacePage({
         return (
           <FinanceModule
             orders={orders}
-            walkInSales={role === 'owner' ? walkInSales : []}
+            walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
             expenses={expenses}
             expenseCategories={expenseCategories}
             payments={payments}
@@ -546,18 +569,23 @@ export function ManagementWorkspacePage({
       case 'settings':
         return <BusinessSettingsView />;
       case 'audit-logs':
-        return <AuditLogsView auditLogs={auditLogs} activityLogs={activityLogs} />;
+        return (
+          <AuditLogsView
+            auditLogs={auditLogs}
+            activityLogs={role === 'owner' ? activityLogs : []}
+          />
+        );
       default:
         return (
           <OverviewDashboardView
             workspaceType={workspaceType}
             orders={orders}
-            walkInSales={role === 'owner' ? walkInSales : []}
+            walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
             inventory={inventory}
             movements={movements}
             customers={customers}
             returnsList={returnsList}
-            expenses={expenses}
+            expenses={canViewExpenses || canViewFinance ? expenses : []}
             purchaseOrders={purchaseOrders}
             auditLogs={auditLogs}
           />

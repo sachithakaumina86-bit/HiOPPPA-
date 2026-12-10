@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -51,6 +52,36 @@ function makeSlug(name: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64) || 'category';
+}
+
+function isAuthorizedExpenseActor(actor: ManagementActor): boolean {
+  return actor.role === 'owner' || actor.role === 'director';
+}
+
+async function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result);
+      else reject(new Error('Unable to read receipt file contents.'));
+    };
+    reader.onerror = () => reject(new Error('Unable to read receipt file contents.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function dataUrlToBlob(dataUrl: string, fallbackType: string): Blob {
+  const commaIdx = dataUrl.indexOf(',');
+  const header = commaIdx >= 0 ? dataUrl.slice(0, commaIdx) : '';
+  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  const mimeMatch = /^data:([^;]+);base64/i.exec(header);
+  const mimeType = mimeMatch?.[1] || fallbackType || 'application/octet-stream';
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mimeType });
 }
 
 export function subscribeExpenseCategories(
@@ -137,8 +168,8 @@ export async function ensureDefaultExpenseCategories(
   existingCategories: ExpenseCategoryRecord[],
   actor: ManagementActor
 ): Promise<number> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can initialize expense categories.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can initialize expense categories.');
   }
   const existingIds = new Set(existingCategories.map((c) => c.id));
   const missing = DEFAULT_EXPENSE_CATEGORIES.filter((def) => !existingIds.has(def.id));
@@ -186,8 +217,8 @@ export async function saveExpenseCategory(
   existingCategories: ExpenseCategoryRecord[],
   actor: ManagementActor
 ): Promise<string> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can manage expense categories.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can manage expense categories.');
   }
   const name = sanitizeSingleLine(input.name, 80);
   if (name.length < 2) {
@@ -251,8 +282,8 @@ export async function toggleExpenseCategoryActive(
   active: boolean,
   actor: ManagementActor
 ): Promise<void> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can update expense categories.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can update expense categories.');
   }
   const safeId = toSafeId(category.id, 'cat');
   try {
@@ -304,8 +335,8 @@ export async function saveCompanyExpense(
   input: SaveCompanyExpenseInput,
   actor: ManagementActor
 ): Promise<{ expenseId: string; expenseNumber: string }> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can record or edit company expenses.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can record or edit company expenses.');
   }
 
   const title = sanitizeSingleLine(input.title, 160);
@@ -483,8 +514,8 @@ export async function recordExpenseFollowUpPayment(
   },
   actor: ManagementActor
 ): Promise<void> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can record expense payments.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can record expense payments.');
   }
 
   const safeExpId = toSafeId(params.expenseId, 'exp');
@@ -606,8 +637,8 @@ export async function deleteCompanyExpense(
   expenseId: string,
   actor: ManagementActor
 ): Promise<void> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can delete expense records.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can delete expense records.');
   }
   const safeId = toSafeId(expenseId, 'exp');
 
@@ -618,18 +649,19 @@ export async function deleteCompanyExpense(
     ]);
 
     const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : null;
-    if (idToken) {
-      for (const attDoc of attSnap.docs) {
-        const storagePath = (attDoc.data() as ExpenseAttachmentRecord).storagePath;
-        if (storagePath) {
-          await fetch(
-            `/api/admin/expense-receipt?path=${encodeURIComponent(storagePath)}`,
-            {
-              method: 'DELETE',
-              headers: { Authorization: `Bearer ${idToken}` },
-            }
-          ).catch(() => {});
-        }
+    for (const attDoc of attSnap.docs) {
+      const storagePath = (attDoc.data() as ExpenseAttachmentRecord).storagePath;
+      if (storagePath && storagePath.startsWith('blob:')) {
+        const blobId = toSafeId(storagePath.slice(5), 'att');
+        await deleteDoc(doc(db, 'expenseReceiptBlobs', blobId)).catch(() => {});
+      } else if (idToken && storagePath) {
+        await fetch(
+          `/api/admin/expense-receipt?path=${encodeURIComponent(storagePath)}`,
+          {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${idToken}` },
+          }
+        ).catch(() => {});
       }
     }
 
@@ -664,8 +696,8 @@ export async function uploadExpenseReceipt(
   file: File,
   actor: ManagementActor
 ): Promise<ExpenseAttachmentRecord> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can upload expense receipts.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can upload expense receipts.');
   }
   const safeExpId = toSafeId(expenseId, 'exp');
   const mimeType = (file.type || '').trim().toLowerCase();
@@ -678,7 +710,7 @@ export async function uploadExpenseReceipt(
 
   const currentUser = auth.currentUser;
   if (!currentUser) {
-    throw new Error('Owner session expired. Please sign in again.');
+    throw new Error('Management authentication session expired. Please sign in again.');
   }
   const idToken = await currentUser.getIdToken();
 
@@ -702,14 +734,39 @@ export async function uploadExpenseReceipt(
 
   const payload = (await res.json()) as {
     uploaded?: boolean;
+    storageDeniedForDirector?: boolean;
     storagePath?: string;
     contentType?: string;
     sizeBytes?: number;
     error?: string;
   };
 
-  if (!res.ok || !payload.uploaded || !payload.storagePath) {
-    throw new Error(payload.error || 'Failed to upload receipt file.');
+  let resolvedStoragePath = payload.storagePath || '';
+  const resolvedContentType = payload.contentType || mimeType;
+  const resolvedSizeBytes = payload.sizeBytes || file.size;
+
+  if (!res.ok || !payload.uploaded || !resolvedStoragePath) {
+    if (res.status === 403 && payload.storageDeniedForDirector && actor.role === 'director') {
+      if (file.size > 650 * 1024) {
+        throw new Error(
+          'Director receipt uploads up to 650 KB are stored in Firestore when Storage rules restrict Director bucket access.'
+        );
+      }
+      const dataUrl = await readFileAsDataUrl(file);
+      await setDoc(doc(db, 'expenseReceiptBlobs', attId), {
+        id: attId,
+        expenseId: safeExpId,
+        contentType: resolvedContentType === 'image/jpg' ? 'image/jpeg' : resolvedContentType,
+        sizeBytes: file.size,
+        dataUrl,
+        uploadedByUid: actor.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      resolvedStoragePath = `blob:${attId}`;
+    } else {
+      throw new Error(payload.error || 'Failed to upload receipt file.');
+    }
   }
 
   const attRef = doc(db, 'expenseAttachments', attId);
@@ -724,9 +781,9 @@ export async function uploadExpenseReceipt(
           id: attId,
           expenseId: safeExpId,
           fileName: sanitizeSingleLine(file.name, 160) || safeFileName,
-          contentType: payload.contentType || mimeType,
-          sizeBytes: payload.sizeBytes || file.size,
-          storagePath: payload.storagePath,
+          contentType: resolvedContentType,
+          sizeBytes: resolvedSizeBytes,
+          storagePath: resolvedStoragePath,
           uploadedByUid: actor.uid,
           uploadedByEmail: actor.email,
           createdAt: serverTimestamp(),
@@ -756,9 +813,9 @@ export async function uploadExpenseReceipt(
       id: attId,
       expenseId: safeExpId,
       fileName: file.name,
-      contentType: payload.contentType || mimeType,
-      sizeBytes: payload.sizeBytes || file.size,
-      storagePath: payload.storagePath,
+      contentType: resolvedContentType,
+      sizeBytes: resolvedSizeBytes,
+      storagePath: resolvedStoragePath,
       uploadedByUid: actor.uid,
       uploadedByEmail: actor.email,
       createdAt: new Date().toISOString(),
@@ -782,24 +839,29 @@ export async function deleteExpenseReceipt(
   attachment: ExpenseAttachmentRecord,
   actor: ManagementActor
 ): Promise<void> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can delete expense receipts.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can delete expense receipts.');
   }
   const safeAttId = toSafeId(attachment.id, 'att');
   const safeExpId = toSafeId(attachment.expenseId, 'exp');
 
-  const currentUser = auth.currentUser;
-  if (currentUser && attachment.storagePath) {
-    const idToken = await currentUser.getIdToken();
-    const res = await fetch(
-      `/api/admin/expense-receipt?path=${encodeURIComponent(attachment.storagePath)}`,
-      {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${idToken}` },
+  if (attachment.storagePath && attachment.storagePath.startsWith('blob:')) {
+    const blobId = toSafeId(attachment.storagePath.slice(5), 'att');
+    await deleteDoc(doc(db, 'expenseReceiptBlobs', blobId)).catch(() => {});
+  } else {
+    const currentUser = auth.currentUser;
+    if (currentUser && attachment.storagePath) {
+      const idToken = await currentUser.getIdToken();
+      const res = await fetch(
+        `/api/admin/expense-receipt?path=${encodeURIComponent(attachment.storagePath)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${idToken}` },
+        }
+      );
+      if (!res.ok) {
+        throw new Error('Unable to remove receipt file from storage.');
       }
-    );
-    if (!res.ok) {
-      throw new Error('Unable to remove receipt file from storage.');
     }
   }
 
@@ -836,8 +898,24 @@ export async function fetchExpenseReceiptBlobUrl(
 ): Promise<{ blobUrl: string; contentType: string }> {
   const currentUser = auth.currentUser;
   if (!currentUser) {
-    throw new Error('Owner authentication required to access receipts.');
+    throw new Error('Management authentication required to access receipts.');
   }
+
+  if (attachment.storagePath.startsWith('blob:')) {
+    const blobId = toSafeId(attachment.storagePath.slice(5), 'att');
+    const snap = await getDoc(doc(db, 'expenseReceiptBlobs', blobId));
+    if (!snap.exists()) {
+      throw new Error('Receipt document could not be found.');
+    }
+    const data = snap.data() as { dataUrl?: string; contentType?: string };
+    if (!data.dataUrl) {
+      throw new Error('Stored receipt data is unavailable.');
+    }
+    const blob = dataUrlToBlob(data.dataUrl, data.contentType || attachment.contentType);
+    const blobUrl = URL.createObjectURL(blob);
+    return { blobUrl, contentType: blob.type || attachment.contentType };
+  }
+
   const idToken = await currentUser.getIdToken();
   const res = await fetch(
     `/api/admin/expense-receipt?path=${encodeURIComponent(attachment.storagePath)}&name=${encodeURIComponent(attachment.fileName)}&download=${download ? '1' : '0'}`,
@@ -873,8 +951,8 @@ export async function saveRecurringExpenseConfig(
   input: SaveRecurringExpenseInput,
   actor: ManagementActor
 ): Promise<string> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can configure recurring expenses.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can configure recurring expenses.');
   }
   const name = sanitizeSingleLine(input.name, 140);
   if (name.length < 2) {
@@ -941,8 +1019,8 @@ export async function toggleRecurringExpenseActive(
   active: boolean,
   actor: ManagementActor
 ): Promise<void> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can update recurring schedules.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can update recurring schedules.');
   }
   const safeId = toSafeId(config.id, 'rec');
   try {
@@ -967,8 +1045,8 @@ export async function deleteRecurringExpenseConfig(
   id: string,
   actor: ManagementActor
 ): Promise<void> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can delete recurring schedules.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can delete recurring schedules.');
   }
   const safeId = toSafeId(id, 'rec');
   try {
@@ -999,8 +1077,8 @@ export async function generateDueRecurringExpenses(
   actor: ManagementActor,
   todayIso: string = new Date().toISOString().slice(0, 10)
 ): Promise<{ generatedCount: number; skippedDuplicates: number }> {
-  if (actor.role !== 'owner') {
-    throw new Error('Only the Owner can generate recurring expenses.');
+  if (!isAuthorizedExpenseActor(actor)) {
+    throw new Error('Only authorized staff can generate recurring expenses.');
   }
 
   let generatedCount = 0;
@@ -1116,8 +1194,8 @@ export async function generateDueRecurringExpenses(
       message: `${generatedCount} scheduled company expense(s) were logged as Unpaid. Review and confirm payment when settled.`,
       category: 'payment',
       severity: 'warning',
-      targetRole: 'owner',
-      linkHref: '/owner/expenses',
+      targetRole: 'all',
+      linkHref: '/expenses',
     });
   }
 

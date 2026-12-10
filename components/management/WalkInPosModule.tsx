@@ -66,13 +66,18 @@ export function WalkInPosModule({
   productPricingConfigs?: ProductPricingConfig[];
   specialQuotations?: SpecialQuotationPrice[];
 }) {
-  const { user, role } = useAdminAuth();
+  const { user, role, hasPermission } = useAdminAuth();
   const { products, categories, brands, websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
+  const basePath = role === 'owner' ? '/owner' : '/director';
+  const canCreate = hasPermission('walkInSales', 'create');
+  const canCreateCustomers = hasPermission('customers', 'create') || canCreate;
+  const canViewCustomers = role === 'owner' || hasPermission('customers', 'view');
+  const canUseNonRetailPricing = role === 'owner' || hasPermission('pricing', 'view');
 
   const actor: ManagementActor | null =
-    user && role === 'owner'
-      ? { uid: user.uid, email: user.email || 'owner', role: 'owner' }
+    user && role && (canCreate || hasPermission('walkInSales', 'view'))
+      ? { uid: user.uid, email: user.email || 'staff', role }
       : null;
 
   // Step 1: Customer Selection State
@@ -187,7 +192,7 @@ export function WalkInPosModule({
         customerId: customerMode === 'registered' ? selectedCustomer?.id : undefined,
         customerEmail: customerMode === 'registered' ? selectedCustomer?.email : undefined,
         customerPhone: customerMode === 'registered' ? selectedCustomer?.phone : undefined,
-        allowNonRetailPrices: true,
+        allowNonRetailPrices: canUseNonRetailPricing,
       });
       return {
         ...line,
@@ -199,7 +204,7 @@ export function WalkInPosModule({
         lineTotalLkr: outcome.ok ? outcome.lineTotalLkr : line.product.priceLkr * line.quantity,
       };
     });
-  }, [cart, customerMode, pricingByProductId, selectedCustomer, specialQuotations, stockByProductId]);
+  }, [canUseNonRetailPricing, cart, customerMode, pricingByProductId, selectedCustomer, specialQuotations, stockByProductId]);
 
   const subtotalLkr = useMemo(
     () => resolvedCart.reduce((sum, l) => sum + l.lineTotalLkr, 0),
@@ -298,7 +303,7 @@ export function WalkInPosModule({
 
   const handleCreateQuickCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!actor || savingCust) return;
+    if (!actor || !canCreateCustomers || savingCust) return;
     setSavingCust(true);
     setError(null);
     try {
@@ -331,7 +336,7 @@ export function WalkInPosModule({
   };
 
   const handleCompleteSale = async () => {
-    if (!actor || submitting) return;
+    if (!actor || !canCreate || submitting) return;
     setError(null);
     setNotice(null);
 
@@ -464,20 +469,22 @@ export function WalkInPosModule({
               Direct Office Walk-in POS Counter
             </h2>
             <p className="text-xs text-[#4a554a]">
-              Owner-only in-person billing, partial payment ledger, and live warehouse stock deduction.
+              Authorized in-person billing, partial payment ledger, and live warehouse stock deduction.
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canViewCustomers && (
+            <Link
+              href={`${basePath}/customers`}
+              className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Users className="w-3.5 h-3.5 text-[#388e3c]" />
+              <span>Customers CRM</span>
+            </Link>
+          )}
           <Link
-            href="/owner/customers"
-            className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
-          >
-            <Users className="w-3.5 h-3.5 text-[#388e3c]" />
-            <span>Customers CRM</span>
-          </Link>
-          <Link
-            href="/owner/walk-in-history"
+            href={`${basePath}/walk-in-history`}
             className="h-9 px-3.5 rounded-lg bg-[#e8f5e9] border border-[#81c784] hover:bg-[#a5d6a7]/40 text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
           >
             <History className="w-3.5 h-3.5" />
@@ -525,17 +532,19 @@ export function WalkInPosModule({
                   <Users className="w-3.5 h-3.5" />
                   <span>Guest Customer</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setAddCustOpen(true);
-                  }}
-                  className="h-8 px-3 rounded-lg border border-[#1b5e20] bg-[#e8f5e9] hover:bg-[#a5d6a7]/40 text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>New Customer</span>
-                </button>
+                {canCreateCustomers && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setAddCustOpen(true);
+                    }}
+                    className="h-8 px-3 rounded-lg border border-[#1b5e20] bg-[#e8f5e9] hover:bg-[#a5d6a7]/40 text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>New Customer</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -620,16 +629,18 @@ export function WalkInPosModule({
                     {matchingCustomers.length === 0 ? (
                       <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] text-xs text-[#4a554a] flex items-center justify-between gap-2">
                         <span>No matching registered customers found.</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setNewCustName(customerQuery);
-                            setAddCustOpen(true);
-                          }}
-                          className="font-bold text-[#1b5e20] hover:underline"
-                        >
-                          + Register Customer
-                        </button>
+                        {canCreateCustomers && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewCustName(customerQuery);
+                              setAddCustOpen(true);
+                            }}
+                            className="font-bold text-[#1b5e20] hover:underline"
+                          >
+                            + Register Customer
+                          </button>
+                        )}
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
@@ -851,7 +862,7 @@ export function WalkInPosModule({
                         </button>
                       </div>
 
-                      {(canWholesale || canBulk || canSpecial) && (
+                      {canUseNonRetailPricing && (canWholesale || canBulk || canSpecial) && (
                         <div className="flex flex-wrap items-center gap-1.5">
                           <select
                             value={
@@ -1149,19 +1160,25 @@ export function WalkInPosModule({
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={submitting || cart.length === 0}
-                onClick={() => void handleCompleteSale()}
-                className="w-full h-11 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
-              >
-                <Receipt className="w-4 h-4" />
-                <span>
-                  {submitting
-                    ? 'Processing Sale & Deducting Stock...'
-                    : 'Complete Walk-in Sale & Issue Receipt'}
-                </span>
-              </button>
+              {canCreate ? (
+                <button
+                  type="button"
+                  disabled={submitting || cart.length === 0}
+                  onClick={() => void handleCompleteSale()}
+                  className="w-full h-11 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] disabled:opacity-50 text-white text-xs font-extrabold uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
+                >
+                  <Receipt className="w-4 h-4" />
+                  <span>
+                    {submitting
+                      ? 'Processing Sale & Deducting Stock...'
+                      : 'Complete Walk-in Sale & Issue Receipt'}
+                  </span>
+                </button>
+              ) : (
+                <div className="p-3 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] text-center text-[11px] font-bold text-[#4a554a]">
+                  View-only Walk-in POS access. Contact the Owner to enable sale creation.
+                </div>
+              )}
             </div>
           </section>
         </div>

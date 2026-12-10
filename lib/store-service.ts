@@ -1,4 +1,4 @@
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { CartItem, OrderRecord } from './types';
 
@@ -119,11 +119,12 @@ export async function submitContactMessage(payload: {
   }
 }
 
-export async function savePublicOrder(order: OrderRecord): Promise<void> {
+export async function savePublicOrder(order: OrderRecord): Promise<boolean> {
   const safeOrderId = order.orderId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
-  if (!safeOrderId) return;
+  if (!safeOrderId) return false;
   try {
-    await setDoc(doc(db, 'orders', safeOrderId), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'orders', safeOrderId), {
       orderId: safeOrderId,
       customerId: order.customerId || 'guest_session',
       customerName: order.customerName.slice(0, 120),
@@ -158,9 +159,27 @@ export async function savePublicOrder(order: OrderRecord): Promise<void> {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
+
+    const notifId = `ord_${safeOrderId}`;
+    const paymentLabel = order.paymentMethod === 'cod' ? 'COD' : 'Bank Transfer';
+    batch.set(doc(db, 'notifications', notifId), {
+      id: notifId,
+      title: 'New Online Order Placed',
+      message: `${safeOrderId} from ${order.customerName.slice(0, 80)} (${order.city.slice(0, 40)}, ${order.district.slice(0, 40)}) — Rs. ${Math.max(0, Math.round(order.total)).toLocaleString()} (${paymentLabel}).`.slice(0, 400),
+      category: 'order',
+      severity: 'info',
+      targetRole: 'all',
+      read: false,
+      linkHref: '/orders',
+      createdAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return true;
   } catch (err) {
     // Non-blocking for customer WhatsApp dispatch, logged without throwing raw errors
     console.warn('Order Firestore sync skipped:', err instanceof Error ? err.message : 'error');
+    return false;
   }
 }
 
