@@ -16,7 +16,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { logAdminActivity, normalizeDoc, stripUndefined, toSafeId } from './cms-service';
+import { logAdminActivity, normalizeDoc, stripUndefined, toExactDocId, toSafeId } from './cms-service';
 import { COMPANY_INFO, SHIPPING_CONFIG } from './catalog';
 import { inferExpenseCostScope } from './expense-validation';
 import { db, handleFirestoreError, OperationType } from './firebase';
@@ -264,7 +264,10 @@ export async function reviewContentChangeRequest(
   if (actor.role !== 'owner') {
     throw new Error('Only the business Owner can approve or reject website content requests.');
   }
-  const safeId = toSafeId(params.request.id, 'req');
+  const safeId = toExactDocId(params.request.id);
+  if (!safeId) {
+    throw new Error('Content request ID is missing or invalid.');
+  }
   const cleanNote = sanitizePlainText(params.reviewNote || '', 600);
   try {
     await updateDoc(doc(db, 'contentRequests', safeId), {
@@ -393,13 +396,10 @@ export async function createSystemNotification(params: {
 }
 
 export async function markNotificationRead(id: string): Promise<void> {
-  const safeId = toSafeId(id, 'ntf');
+  const safeId = toExactDocId(id);
+  if (!safeId) return;
   try {
-    await setDoc(
-      doc(db, 'notifications', safeId),
-      { read: true },
-      { merge: true }
-    );
+    await updateDoc(doc(db, 'notifications', safeId), { read: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `notifications/${safeId}`);
   }
@@ -408,11 +408,16 @@ export async function markNotificationRead(id: string): Promise<void> {
 export async function markAllNotificationsRead(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
   const batch = writeBatch(db);
+  let count = 0;
   for (const id of ids.slice(0, 100)) {
-    const safeId = toSafeId(id, 'ntf');
-    batch.set(doc(db, 'notifications', safeId), { read: true }, { merge: true });
+    const safeId = toExactDocId(id);
+    if (!safeId) continue;
+    batch.update(doc(db, 'notifications', safeId), { read: true });
+    count += 1;
   }
-  await batch.commit();
+  if (count > 0) {
+    await batch.commit();
+  }
 }
 
 export async function saveBusinessSettings(
@@ -532,10 +537,9 @@ export async function adjustInventoryStock(params: {
   unitCostLkr?: number;
   referenceId?: string;
 }, actor: ManagementActor): Promise<void> {
-  const targetId = toSafeId(
-    params.inventoryItem?.id || params.product?.id || '',
-    'inv'
-  );
+  const targetId =
+    toExactDocId(params.inventoryItem?.id || params.product?.id || '') ||
+    toSafeId(params.inventoryItem?.sku || params.product?.sku || '', 'inv');
   const prodId = params.inventoryItem?.productId || params.product?.id || targetId;
   const reason = sanitizeSingleLine(params.reason, 280) || 'Manual stock adjustment';
   const delta = Math.round(params.quantityDelta);
@@ -688,7 +692,7 @@ export async function updateInventoryItemMeta(
   },
   actor: ManagementActor
 ): Promise<void> {
-  const safeId = toSafeId(item.id || item.productId, 'inv');
+  const safeId = toExactDocId(item.id || item.productId) || toSafeId(item.sku, 'inv');
   const refDoc = doc(db, 'inventory', safeId);
   const reorder = Math.max(0, Math.round(item.reorderLevel));
   const { invStatus } = computeStockStatus(Math.max(0, Math.round(item.currentStock)), reorder);
@@ -798,14 +802,14 @@ export async function createManualOrder(params: {
   for (const entry of params.items.slice(0, 50)) {
     const pType = entry.pricingType || 'retail';
     if (pType === 'wholesale' || pType === 'bulk') {
-      const pid = toSafeId(entry.product.id, 'prod');
+      const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
       if (!pricingCache.has(pid)) {
         const snap = await getDoc(doc(db, 'productPricing', pid));
         pricingCache.set(pid, snap.exists() ? (snap.data() as ProductPricingConfig) : null);
       }
     }
     if (pType === 'special_quotation' && entry.specialQuotationId) {
-      const qid = toSafeId(entry.specialQuotationId, 'sq');
+      const qid = toExactDocId(entry.specialQuotationId) || toSafeId(entry.specialQuotationId, 'sq');
       if (!specialQuoteCache.has(qid)) {
         const snap = await getDoc(doc(db, 'specialQuotations', qid));
         specialQuoteCache.set(qid, snap.exists() ? (snap.data() as SpecialQuotationPrice) : null);
@@ -818,9 +822,11 @@ export async function createManualOrder(params: {
   const orderItems: OrderItem[] = params.items.slice(0, 50).map((entry, idx) => {
     const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
     const pType: PricingType = entry.pricingType || 'retail';
-    const pid = toSafeId(entry.product.id, 'prod');
+    const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
     const quoteObj = entry.specialQuotationId
-      ? specialQuoteCache.get(toSafeId(entry.specialQuotationId, 'sq')) || undefined
+      ? specialQuoteCache.get(
+          toExactDocId(entry.specialQuotationId) || toSafeId(entry.specialQuotationId, 'sq')
+        ) || undefined
       : undefined;
 
     const resolved = resolveAuthorizedProductUnitPrice({
@@ -882,7 +888,7 @@ export async function createManualOrder(params: {
   const aggregatedQty = new Map<string, { product: Product; qty: number }>();
   if (shouldDeduct) {
     for (const entry of params.items.slice(0, 50)) {
-      const pid = toSafeId(entry.product.id, 'prod');
+      const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
       const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
       const existing = aggregatedQty.get(pid);
       if (existing) existing.qty += qty;
@@ -1164,7 +1170,10 @@ export async function updateOrderStatusAndNotes(params: {
   shippingFee?: number;
   internalNotes?: string;
 }, actor: ManagementActor): Promise<void> {
-  const safeId = toSafeId(params.order.orderId, 'order');
+  const safeId = toExactDocId(params.order.id || params.order.orderId);
+  if (!safeId) {
+    throw new Error('Order ID is missing or invalid.');
+  }
   const orderRef = doc(db, 'orders', safeId);
   const txRef = doc(db, 'salesTransactions', `tx_${safeId}`);
   const cleanNotes = sanitizePlainText(params.internalNotes ?? params.order.internalNotes ?? '', 600);
@@ -1177,6 +1186,7 @@ export async function updateOrderStatusAndNotes(params: {
   }> = [];
   let couponCodeToIncrement = '';
   let previousStatusLog: OrderStatus = params.order.orderStatus;
+  let canonicalOrderId = toExactDocId(params.order.orderId) || safeId;
   let updatedTotalForAudit = params.order.total;
   let updatedShippingForAudit = params.order.shippingFee;
 
@@ -1187,6 +1197,7 @@ export async function updateOrderStatusAndNotes(params: {
         throw new Error(`Order ${safeId} could not be found.`);
       }
       const liveOrder = orderSnap.data() as OrderRecord;
+      canonicalOrderId = toExactDocId(liveOrder.orderId) || safeId;
       previousStatusLog = liveOrder.orderStatus;
 
       const wasDeducted =
@@ -1220,7 +1231,7 @@ export async function updateOrderStatusAndNotes(params: {
       if (stockDeltaDirection !== 0 && Array.isArray(liveOrder.items)) {
         for (const item of liveOrder.items.slice(0, 50)) {
           if (!item.productId) continue;
-          const pid = toSafeId(item.productId, 'prod');
+          const pid = toExactDocId(item.productId) || toSafeId(item.productId, 'prod');
           const qty = Math.max(1, Math.round(item.quantity || 1));
           const prev = aggregatedItems.get(pid);
           if (prev) prev.qty += qty;
@@ -1390,7 +1401,7 @@ export async function updateOrderStatusAndNotes(params: {
         txRef,
         {
           id: `tx_${safeId}`,
-          orderId: safeId,
+          orderId: canonicalOrderId,
           customerName: sanitizeSingleLine(liveOrder.customerName, 120),
           amountLkr: Math.max(0, Math.round(nextTotal)),
           paymentMethod: liveOrder.paymentMethod,
@@ -1455,8 +1466,8 @@ export async function updateOrderStatusAndNotes(params: {
       module: 'orders',
       action: 'update',
       entityType: 'orders',
-      entityId: safeId,
-      summary: `Updated order ${safeId} status from "${previousStatusLog}" to "${params.orderStatus}" (payment: ${params.paymentStatus}, delivery fee: Rs. ${updatedShippingForAudit.toLocaleString()}, total: Rs. ${updatedTotalForAudit.toLocaleString()}).`,
+      entityId: canonicalOrderId,
+      summary: `Updated order ${canonicalOrderId} status from "${previousStatusLog}" to "${params.orderStatus}" (payment: ${params.paymentStatus}, delivery fee: Rs. ${updatedShippingForAudit.toLocaleString()}, total: Rs. ${updatedTotalForAudit.toLocaleString()}).`,
       previousValues: `status=${previousStatusLog}, payment=${params.order.paymentStatus}, shipping=${params.order.shippingFee}`,
       updatedValues: `status=${params.orderStatus}, payment=${params.paymentStatus}, shipping=${updatedShippingForAudit}`,
     });
@@ -1472,7 +1483,10 @@ export async function deleteOrderRecord(
   if (actor.role !== 'owner') {
     throw new Error('Only the business Owner can delete incoming orders.');
   }
-  const safeId = toSafeId(order.orderId, 'order');
+  const safeId = toExactDocId(order.id || order.orderId);
+  if (!safeId) {
+    throw new Error('Order ID is missing or invalid.');
+  }
   const orderRef = doc(db, 'orders', safeId);
   const txRef = doc(db, 'salesTransactions', `tx_${safeId}`);
   const notifRef = doc(db, 'notifications', `ord_${safeId}`);
@@ -1494,7 +1508,7 @@ export async function deleteOrderRecord(
       if (wasDeducted && Array.isArray(liveOrder.items)) {
         for (const item of liveOrder.items.slice(0, 50)) {
           if (!item.productId) continue;
-          const pid = toSafeId(item.productId, 'prod');
+          const pid = toExactDocId(item.productId) || toSafeId(item.productId, 'prod');
           const qty = Math.max(1, Math.round(item.quantity || 1));
           const prev = aggregatedItems.get(pid);
           if (prev) prev.qty += qty;
@@ -1608,7 +1622,9 @@ export async function saveSupplier(
   supplier: Omit<SupplierRecord, 'id' | 'createdAt' | 'updatedAt'> & { id?: string },
   actor: ManagementActor
 ): Promise<void> {
-  const safeId = toSafeId(supplier.id || supplier.companyName, 'sup');
+  const safeId = supplier.id
+    ? toExactDocId(supplier.id) || toSafeId(supplier.companyName, 'sup')
+    : toSafeId(supplier.companyName, 'sup');
   const cleanName = sanitizeSingleLine(supplier.companyName, 140);
   if (cleanName.length < 2) throw new Error('Supplier company name is required.');
   if (supplier.email && !isValidEmail(supplier.email)) {
@@ -1647,7 +1663,8 @@ export async function saveSupplier(
 }
 
 export async function deleteSupplier(id: string, actor: ManagementActor): Promise<void> {
-  const safeId = toSafeId(id, 'sup');
+  const safeId = toExactDocId(id);
+  if (!safeId) throw new Error('Supplier ID is missing or invalid.');
   try {
     await deleteDoc(doc(db, 'suppliers', safeId));
     await writeAuditLog({
@@ -1667,7 +1684,9 @@ export async function savePurchaseOrder(
   po: Omit<PurchaseOrder, 'createdAt' | 'updatedAt' | 'createdByUid' | 'createdByEmail'>,
   actor: ManagementActor
 ): Promise<void> {
-  const safeId = toSafeId(po.id || po.poNumber, 'po');
+  const safeId = po.id
+    ? toExactDocId(po.id) || toSafeId(po.poNumber, 'po')
+    : toSafeId(po.poNumber, 'po');
   const refDoc = doc(db, 'purchaseOrders', safeId);
   try {
     const snap = await getDoc(refDoc);
@@ -1753,7 +1772,7 @@ export async function receivePurchaseOrder(
       for (const item of livePo.items || []) {
         const remaining = Math.max(0, item.quantityOrdered - (item.quantityReceived || 0));
         if (remaining <= 0 || !item.productId) continue;
-        const pid = toSafeId(item.productId, 'prod');
+        const pid = toExactDocId(item.productId) || toSafeId(item.productId, 'prod');
         const prev = aggregatedInbound.get(pid);
         if (prev) {
           prev.remaining += remaining;
@@ -1950,7 +1969,7 @@ export async function saveReturnRecord(
   ret: Omit<ReturnRecord, 'createdAt' | 'updatedAt'>,
   actor: ManagementActor
 ): Promise<void> {
-  const safeId = toSafeId(ret.id, 'ret');
+  const safeId = toExactDocId(ret.id) || toSafeId(ret.id, 'ret');
   const refDoc = doc(db, 'returns', safeId);
   let existed = false;
 
@@ -1964,7 +1983,9 @@ export async function saveReturnRecord(
         prevStatus !== 'approved' &&
         prevStatus !== 'refunded';
 
-      const pid = ret.productId ? toSafeId(ret.productId, 'prod') : '';
+      const pid = ret.productId
+        ? toExactDocId(ret.productId) || toSafeId(ret.productId, 'prod')
+        : '';
       const shouldRestock = Boolean(becomingApproved && ret.restockInventory && pid);
       const invRef = pid ? doc(db, 'inventory', pid) : null;
       const prodRef = pid ? doc(db, 'products', pid) : null;
@@ -2086,7 +2107,8 @@ export async function submitReturnOperationalReview(
   },
   actor: ManagementActor
 ): Promise<void> {
-  const safeId = toSafeId(params.returnRecord.id, 'ret');
+  const safeId = toExactDocId(params.returnRecord.id);
+  if (!safeId) throw new Error('Return record ID is missing or invalid.');
   const cleanOpNotes = sanitizePlainText(params.operationalNotes, 500);
   const cleanResNotes = sanitizePlainText(
     params.resolutionNotes ?? params.returnRecord.resolutionNotes ?? '',
@@ -2183,7 +2205,7 @@ export async function saveExpenseRecord(
   expense: Omit<ExpenseRecord, 'createdAt' | 'updatedAt' | 'recordedByUid' | 'recordedByEmail'>,
   actor: ManagementActor
 ): Promise<void> {
-  const safeId = toSafeId(expense.id, 'exp');
+  const safeId = toExactDocId(expense.id) || toSafeId(expense.id, 'exp');
   const title = sanitizeSingleLine(expense.title, 160);
   if (title.length < 2) throw new Error('Expense title is required.');
   const finalAmount = Math.max(1, Math.round(expense.finalAmountLkr ?? expense.amountLkr ?? 0));
@@ -2249,7 +2271,8 @@ export async function saveExpenseRecord(
 }
 
 export async function deleteExpenseRecord(id: string, actor: ManagementActor): Promise<void> {
-  const safeId = toSafeId(id, 'exp');
+  const safeId = toExactDocId(id);
+  if (!safeId) throw new Error('Expense ID is missing or invalid.');
   try {
     await deleteDoc(doc(db, 'expenses', safeId));
     await writeAuditLog({
@@ -2269,7 +2292,7 @@ export async function savePaymentRecord(
   payment: Omit<PaymentRecord, 'createdAt' | 'updatedAt' | 'verifiedByEmail'>,
   actor: ManagementActor
 ): Promise<void> {
-  const safeId = toSafeId(payment.id, 'pay');
+  const safeId = toExactDocId(payment.id) || toSafeId(payment.id, 'pay');
   const refDoc = doc(db, 'payments', safeId);
   try {
     const snap = await getDoc(refDoc);

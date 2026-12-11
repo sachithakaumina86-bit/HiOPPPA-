@@ -549,6 +549,7 @@ export interface OrderItem {
 }
 
 export interface OrderRecord {
+  id?: string;
   orderId: string;
   customerId: string;
   customerName: string;
@@ -773,6 +774,7 @@ export interface WalkInPaymentLogEntry {
 }
 
 export interface WalkInSaleRecord {
+  id?: string;
   saleId: string;
   channel: 'walk_in_office';
   customerType: 'registered' | 'guest';

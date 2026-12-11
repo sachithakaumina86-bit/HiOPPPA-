@@ -84,6 +84,14 @@ export function toSafeId(input: string, fallbackPrefix = 'item'): string {
   return cleaned || `${fallbackPrefix}_${Date.now()}`;
 }
 
+export function toExactDocId(input: string): string {
+  return String(input || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 128);
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== 'object') return false;
   if (value instanceof Timestamp || value instanceof Date) return false;

@@ -12,7 +12,7 @@ import {
   setDoc,
   where,
 } from 'firebase/firestore';
-import { normalizeDoc, stripUndefined, toSafeId } from './cms-service';
+import { normalizeDoc, stripUndefined, toExactDocId, toSafeId } from './cms-service';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   createSystemNotification,
@@ -347,13 +347,13 @@ export async function completeWalkInSale(
   const specialQuoteCache = new Map<string, SpecialQuotationPrice | null>();
   for (const line of params.items) {
     const pType = line.pricingType || 'retail';
-    const pid = toSafeId(line.product.id, 'prod');
+    const pid = toExactDocId(line.product.id) || toSafeId(line.product.id, 'prod');
     if ((pType === 'wholesale' || pType === 'bulk') && !pricingCache.has(pid)) {
       const snap = await getDoc(doc(db, 'productPricing', pid));
       pricingCache.set(pid, snap.exists() ? (snap.data() as ProductPricingConfig) : null);
     }
     if (pType === 'special_quotation' && line.specialQuotationId) {
-      const qid = toSafeId(line.specialQuotationId, 'sq');
+      const qid = toExactDocId(line.specialQuotationId) || toSafeId(line.specialQuotationId, 'sq');
       if (!specialQuoteCache.has(qid)) {
         const snap = await getDoc(doc(db, 'specialQuotations', qid));
         specialQuoteCache.set(qid, snap.exists() ? (snap.data() as SpecialQuotationPrice) : null);
@@ -363,7 +363,7 @@ export async function completeWalkInSale(
 
   const customerId =
     params.customerType === 'registered' && params.customer
-      ? toSafeId(params.customer.id, 'cust')
+      ? toExactDocId(params.customer.id) || toSafeId(params.customer.id, 'cust')
       : undefined;
   const customerName =
     params.customerType === 'registered' && params.customer
@@ -383,9 +383,11 @@ export async function completeWalkInSale(
   const saleItems: WalkInSaleItem[] = params.items.map((entry, idx) => {
     const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
     const pType: PricingType = entry.pricingType || 'retail';
-    const pid = toSafeId(entry.product.id, 'prod');
+    const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
     const quoteObj = entry.specialQuotationId
-      ? specialQuoteCache.get(toSafeId(entry.specialQuotationId, 'sq')) || undefined
+      ? specialQuoteCache.get(
+          toExactDocId(entry.specialQuotationId) || toSafeId(entry.specialQuotationId, 'sq')
+        ) || undefined
       : undefined;
 
     const resolved = resolveAuthorizedProductUnitPrice({
@@ -463,7 +465,7 @@ export async function completeWalkInSale(
   // Aggregate unique product quantities for atomic stock deduction
   const aggregatedQty = new Map<string, { product: Product; qty: number }>();
   for (const entry of params.items) {
-    const pid = toSafeId(entry.product.id, 'prod');
+    const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
     const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
     const existing = aggregatedQty.get(pid);
     if (existing) existing.qty += qty;
@@ -809,7 +811,10 @@ export async function recordWalkInFollowUpPayment(
   if (actor.role !== 'owner' && actor.role !== 'director') {
     throw new Error('Only authorized Owner or Director accounts can settle walk-in balance payments.');
   }
-  const safeSaleId = toSafeId(params.sale.saleId, 'wlk');
+  const safeSaleId = toExactDocId(params.sale.id || params.sale.saleId);
+  if (!safeSaleId) {
+    throw new Error('Walk-in sale ID is missing or invalid.');
+  }
   const rawPay = Math.round(Number(params.amountLkr) || 0);
   if (rawPay <= 0) {
     throw new Error('Enter a settlement payment amount greater than zero.');
@@ -860,7 +865,7 @@ export async function recordWalkInFollowUpPayment(
       const txSnap = await tx.get(txRef);
       const custId =
         liveSale.customerType === 'registered' && liveSale.customerId
-          ? toSafeId(liveSale.customerId, 'cust')
+          ? toExactDocId(liveSale.customerId) || toSafeId(liveSale.customerId, 'cust')
           : '';
       const custRef = custId ? doc(db, 'customers', custId) : null;
       const custSnap = custRef ? await tx.get(custRef) : null;
