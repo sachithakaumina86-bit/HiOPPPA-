@@ -444,7 +444,14 @@ export function SuppliersPurchasesModule({
                       {canDeleteSup && actor && (
                         <button
                           type="button"
-                          onClick={() => void deleteSupplier(s.id, actor)}
+                          onClick={() =>
+                            void deleteSupplier(s.id, actor)
+                              .then(() => {
+                                setError(null);
+                                setNotice(`Deleted supplier "${s.companyName}".`);
+                              })
+                              .catch((err) => setError(toSafeUserMessage(err, 'Unable to delete supplier.')))
+                          }
                           className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
                         >
                           <Trash2 className="w-4 h-4" />

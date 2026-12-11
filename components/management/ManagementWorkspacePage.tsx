@@ -7,8 +7,8 @@ import { ContentCoordinationModule } from '@/components/management/ContentCoordi
 import { CustomersModule } from '@/components/management/CustomersModule';
 import { DirectorActivityView } from '@/components/management/DirectorActivityView';
 import { ExpenseManagementModule } from '@/components/management/ExpenseManagementModule';
-import { FinanceModule } from '@/components/management/FinanceModule';
 import { InventoryModule } from '@/components/management/InventoryModule';
+import { NewsletterSubscribersModule } from '@/components/management/NewsletterSubscribersModule';
 import { OrdersModule } from '@/components/management/OrdersModule';
 import { OverviewDashboardView } from '@/components/management/OverviewDashboardView';
 import { PricingManagementModule } from '@/components/management/PricingManagementModule';
@@ -58,6 +58,7 @@ import {
   ExpensePaymentRecord,
   ExpenseRecord,
   InventoryItem,
+  NewsletterSubscriberRecord,
   NotificationRecord,
   OrderRecord,
   PaymentRecord,
@@ -179,13 +180,18 @@ const SECTION_META: Record<
   },
   finance: {
     moduleKey: 'finance',
-    title: 'Finance, Expenses & Profit',
-    subtitle: 'Sales transactions, operating costs, and bank deposit reconciliation.',
+    title: 'Expense & Financial Management',
+    subtitle: 'Unified expense tracking, P&L profit margins, sales ledger, and payment reconciliation.',
   },
   expenses: {
     moduleKey: 'expenses',
-    title: 'Company Expense Management',
-    subtitle: 'Expense ledger, partial payments, receipt vault, categories, recurring bills, and financial reports.',
+    title: 'Expense Management',
+    subtitle: 'Company expenses, partial settlements, receipts, recurring bills, P&L margins, and payment ledger.',
+  },
+  'newsletter-subscribers': {
+    moduleKey: 'newsletterSubscribers',
+    title: 'Newsletter Subscribers',
+    subtitle: 'Owner-only audience directory collected from storefront newsletter signups.',
   },
   users: {
     moduleKey: 'users',
@@ -238,6 +244,7 @@ export function ManagementWorkspacePage({
   const [productPricingConfigs, setProductPricingConfigs] = useState<ProductPricingConfig[]>([]);
   const [specialQuotations, setSpecialQuotations] = useState<SpecialQuotationPrice[]>([]);
   const [walkInSales, setWalkInSales] = useState<WalkInSaleRecord[]>([]);
+  const [newsletterSubscribers, setNewsletterSubscribers] = useState<NewsletterSubscriberRecord[]>([]);
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -251,7 +258,12 @@ export function ManagementWorkspacePage({
       );
     }
 
-    if (role === 'owner' || hasPermission('inventory', 'view') || hasPermission('walkInSales', 'view')) {
+    if (
+      role === 'owner' ||
+      hasPermission('inventory', 'view') ||
+      hasPermission('walkInSales', 'view') ||
+      hasPermission('finance', 'view')
+    ) {
       unsubs.push(
         subscribeManagementCollection<InventoryItem>('inventory', setInventory, {
           orderByField: 'updatedAt',
@@ -368,7 +380,12 @@ export function ManagementWorkspacePage({
           setExpenseCategories(items);
           setCategoriesLoaded(true);
         }),
-        subscribeExpensePayments(setExpensePayments),
+        subscribeExpensePayments(setExpensePayments)
+      );
+    }
+
+    if (role === 'owner' || hasPermission('expenses', 'view')) {
+      unsubs.push(
         subscribeExpenseAttachments(setExpenseAttachments),
         subscribeRecurringExpenses(setRecurringExpenses)
       );
@@ -393,7 +410,16 @@ export function ManagementWorkspacePage({
           orderByField: 'createdAt',
           direction: 'desc',
           maxItems: 100,
-        })
+        }),
+        subscribeManagementCollection<NewsletterSubscriberRecord>(
+          'newsletter_subscribers',
+          setNewsletterSubscribers,
+          {
+            orderByField: 'subscribedAt',
+            direction: 'desc',
+            maxItems: 500,
+          }
+        )
       );
     }
 
@@ -539,19 +565,6 @@ export function ManagementWorkspacePage({
       case 'activity':
         return <DirectorActivityView ownAuditLogs={auditLogs} movements={movements} />;
       case 'finance':
-        return (
-          <FinanceModule
-            orders={orders}
-            walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
-            expenses={expenses}
-            expenseCategories={expenseCategories}
-            payments={payments}
-            transactions={transactions}
-            inventory={inventory}
-            purchaseOrders={purchaseOrders}
-            returnsList={returnsList}
-          />
-        );
       case 'expenses':
         return (
           <ExpenseManagementModule
@@ -562,8 +575,18 @@ export function ManagementWorkspacePage({
             expenseAttachments={expenseAttachments}
             recurringConfigs={recurringExpenses}
             auditLogs={auditLogs}
+            orders={orders}
+            walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
+            payments={canViewFinance ? payments : []}
+            transactions={canViewFinance ? transactions : []}
+            inventory={inventory}
+            purchaseOrders={purchaseOrders}
+            returnsList={returnsList}
+            initialTab={section === 'finance' ? 'profit-ledger' : undefined}
           />
         );
+      case 'newsletter-subscribers':
+        return <NewsletterSubscribersModule subscribers={newsletterSubscribers} />;
       case 'users':
         return <UsersManagementModule />;
       case 'settings':
@@ -593,13 +616,20 @@ export function ManagementWorkspacePage({
     }
   };
 
+  const guardModuleKey: DirectorModuleKey =
+    section === 'expenses' || section === 'finance'
+      ? hasPermission('expenses', 'view')
+        ? 'expenses'
+        : 'finance'
+      : meta.moduleKey;
+
   return (
     <WorkspaceShell
       workspaceType={workspaceType}
       title={meta.title}
       subtitle={meta.subtitle}
     >
-      <PermissionGuard moduleKey={meta.moduleKey} action="view" backHref={backHref}>
+      <PermissionGuard moduleKey={guardModuleKey} action="view" backHref={backHref}>
         {renderSection()}
       </PermissionGuard>
     </WorkspaceShell>

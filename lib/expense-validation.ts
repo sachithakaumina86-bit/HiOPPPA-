@@ -174,10 +174,13 @@ export function resolveExpenseCategoryLabel(
 export function inferExpenseCostScope(
   category: string,
   categoryId?: string,
-  explicitScope?: ExpenseCostScope
+  explicitScope?: ExpenseCostScope | 'operating'
 ): ExpenseCostScope {
-  if (explicitScope === 'landed_import' || explicitScope === 'operating') {
-    return explicitScope;
+  if (explicitScope === 'landed_import') {
+    return 'landed_import';
+  }
+  if (explicitScope === 'operating_overhead' || explicitScope === 'operating') {
+    return 'operating_overhead';
   }
   if (
     categoryId === 'cat_import_shipping' ||
@@ -187,7 +190,7 @@ export function inferExpenseCostScope(
   ) {
     return 'landed_import';
   }
-  return 'operating';
+  return 'operating_overhead';
 }
 
 export function computeExpenseTotals(input: {

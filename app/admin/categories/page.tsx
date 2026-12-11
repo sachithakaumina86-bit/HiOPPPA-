@@ -14,6 +14,7 @@ import {
   toSafeId,
   toSlug,
 } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { CategoryMeta, CmsStatus } from '@/lib/types';
 
 function emptyCategory(): CategoryMeta {
@@ -46,6 +47,7 @@ function CategoriesContent() {
   const [saving, setSaving] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = subscribeAdminCollection<CategoryMeta>('categories', setCategories);
@@ -73,8 +75,12 @@ function CategoriesContent() {
   };
 
   const handleSave = async (statusOverride?: CmsStatus) => {
-    if (!editing || !actor || !editing.name.trim()) return;
+    if (!editing || !actor || !editing.name.trim()) {
+      setError('Please enter a category name before saving.');
+      return;
+    }
     setSaving(true);
+    setError(null);
     try {
       const slug = toSlug(editing.slug || editing.name);
       const id = isNew ? toSafeId(slug) : editing.id || toSafeId(slug);
@@ -103,6 +109,8 @@ function CategoriesContent() {
       });
       setNotice(`Saved category "${payload.name}".`);
       setEditing(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to save category.'));
     } finally {
       setSaving(false);
     }
@@ -110,11 +118,16 @@ function CategoriesContent() {
 
   const handleDelete = async (cat: CategoryMeta) => {
     if (!actor) return;
-    await deleteCategory(cat.id || cat.slug, {
-      ...actor,
-      summary: `Deleted category "${cat.name}"`,
-    });
-    setNotice(`Deleted category "${cat.name}".`);
+    setError(null);
+    try {
+      await deleteCategory(cat.id || cat.slug, {
+        ...actor,
+        summary: `Deleted category "${cat.name}"`,
+      });
+      setNotice(`Deleted category "${cat.name}".`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to delete category.'));
+    }
   };
 
   return (
@@ -145,6 +158,14 @@ function CategoriesContent() {
               {notice}
             </span>
             <button type="button" onClick={() => setNotice(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        {error && (
+          <div className="p-3.5 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs font-semibold text-[#ba1a1a] flex items-center justify-between">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)}>
               <X className="w-4 h-4" />
             </button>
           </div>

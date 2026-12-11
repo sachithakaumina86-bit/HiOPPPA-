@@ -1,24 +1,15 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import Link from 'next/link';
 import {
-  ArrowUpRight,
   Calendar,
-  CheckCircle2,
   CreditCard,
   DollarSign,
   Download,
-  Lock,
-  Pencil,
-  Plus,
-  Receipt,
   RotateCcw,
-  Trash2,
   X,
 } from 'lucide-react';
 import { useCms } from '@/components/CmsContext';
-import { useAdminAuth } from '@/lib/admin-auth';
 import {
   computeFinancialProfitSummary,
   DateFilterPreset,
@@ -27,22 +18,14 @@ import {
   isDateInRange,
   resolveDateBounds,
 } from '@/lib/analytics-utils';
+import { NormalizedExpenseRecord } from '@/lib/expense-validation';
 import {
-  DEFAULT_EXPENSE_CATEGORIES,
-  normalizeExpenseRecord,
-} from '@/lib/expense-validation';
-import {
-  deleteExpenseRecord,
   exportToSafeCsv,
   ManagementActor,
-  saveExpenseRecord,
   savePaymentRecord,
 } from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
 import {
-  ExpenseCategoryRecord,
-  ExpensePaymentMethod,
-  ExpenseRecord,
   InventoryItem,
   OrderRecord,
   PaymentRecord,
@@ -51,10 +34,6 @@ import {
   SalesTransaction,
   WalkInSaleRecord,
 } from '@/lib/types';
-
-function createExpenseId(): string {
-  return `exp_${Date.now().toString(36)}`;
-}
 
 function createPaymentId(): string {
   return `pay_${Date.now().toString(36)}`;
@@ -75,60 +54,47 @@ const DATE_PRESETS: { key: DateFilterPreset; label: string }[] = [
   { key: 'custom', label: 'Custom' },
 ];
 
-export function FinanceModule({
+export function ExpenseFinancialLedgerTab({
   orders,
-  walkInSales = [],
-  expenses,
-  expenseCategories = [],
+  walkInSales,
+  normalizedExpenses,
   payments,
   transactions,
-  inventory = [],
-  purchaseOrders = [],
-  returnsList = [],
+  inventory,
+  purchaseOrders,
+  returnsList,
+  currency,
+  actor,
+  canCreateFinance,
+  canExportFinance,
+  onNotice,
+  onError,
 }: {
   orders: OrderRecord[];
-  walkInSales?: WalkInSaleRecord[];
-  expenses: ExpenseRecord[];
-  expenseCategories?: ExpenseCategoryRecord[];
+  walkInSales: WalkInSaleRecord[];
+  normalizedExpenses: NormalizedExpenseRecord[];
   payments: PaymentRecord[];
   transactions: SalesTransaction[];
-  inventory?: InventoryItem[];
-  purchaseOrders?: PurchaseOrder[];
-  returnsList?: ReturnRecord[];
+  inventory: InventoryItem[];
+  purchaseOrders: PurchaseOrder[];
+  returnsList: ReturnRecord[];
+  currency: string;
+  actor: ManagementActor | null;
+  canCreateFinance: boolean;
+  canExportFinance: boolean;
+  onNotice: (msg: string) => void;
+  onError: (msg: string) => void;
 }) {
-  const { user, role, hasPermission } = useAdminAuth();
-  const { products, websiteSettings } = useCms();
-  const currency = websiteSettings.currencySymbol || 'Rs.';
-  const basePath = role === 'owner' ? '/owner' : '/director';
-  const canCreate = hasPermission('finance', 'create');
-  const canEdit = hasPermission('finance', 'edit');
-  const canDelete = hasPermission('finance', 'delete');
-  const canExport = hasPermission('finance', 'export');
-  const canViewExpenses = role === 'owner' || hasPermission('expenses', 'view');
+  const { products } = useCms();
 
-  const [tab, setTab] = useState<'sales' | 'expenses' | 'payments' | 'refunds'>('sales');
+  const [ledgerSubTab, setLedgerSubTab] = useState<'sales' | 'payments' | 'refunds'>('sales');
   const [payDirectionFilter, setPayDirectionFilter] = useState<'all' | 'inbound' | 'outbound'>('all');
-  const [expCategoryFilter, setExpCategoryFilter] = useState<string>('all');
   const [dateRange, setDateRange] = useState<DateRangeValue>(() => {
     const today = formatIsoDate(new Date());
     return { preset: 'all', startDate: today, endDate: today };
   });
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
 
-  // Expense form modal (Create & Edit)
-  const [expModalOpen, setExpModalOpen] = useState(false);
-  const [editingExpId, setEditingExpId] = useState<string | null>(null);
-  const [expTitle, setExpTitle] = useState('');
-  const [expCat, setExpCat] = useState<string>('import-shipping-related-expenses');
-  const [expAmount, setExpAmount] = useState(15000);
-  const [expVendor, setExpVendor] = useState('');
-  const [expDate, setExpDate] = useState(() => formatIsoDate(new Date()));
-  const [expMethod, setExpMethod] = useState<ExpensePaymentMethod>('bank_transfer');
-  const [expNotes, setExpNotes] = useState('');
-  const [savingExp, setSavingExp] = useState(false);
-
-  // Payment verification modal
+  // Payment verification modal state
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [payOrderId, setPayOrderId] = useState('');
   const [payCustomer, setPayCustomer] = useState('');
@@ -139,10 +105,6 @@ export function FinanceModule({
   const [payStatus, setPayStatus] = useState<PaymentRecord['status']>('verified');
   const [payNotes, setPayNotes] = useState('');
   const [savingPay, setSavingPay] = useState(false);
-
-  const actor: ManagementActor | null = user && role
-    ? { uid: user.uid, email: user.email || 'staff', role }
-    : null;
 
   const dateBounds = useMemo(() => resolveDateBounds(dateRange), [dateRange]);
 
@@ -156,39 +118,13 @@ export function FinanceModule({
     [dateBounds, walkInSales]
   );
 
-  const normalizedExpenses = useMemo(
-    () => expenses.map((e) => normalizeExpenseRecord(e, expenseCategories)),
-    [expenseCategories, expenses]
-  );
-
   const scopedExpenses = useMemo(
     () =>
-      normalizedExpenses.filter(
-        (e) =>
-          isDateInRange(e.expenseDate || e.createdAt, dateBounds) &&
-          (expCategoryFilter === 'all' || e.category === expCategoryFilter)
+      normalizedExpenses.filter((e) =>
+        isDateInRange(e.expenseDate || e.createdAt, dateBounds)
       ),
-    [dateBounds, expCategoryFilter, normalizedExpenses]
+    [dateBounds, normalizedExpenses]
   );
-
-  const availableExpenseCategoryFilters = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const e of normalizedExpenses) {
-      if (!seen.has(e.category)) {
-        seen.set(e.category, e.categoryName);
-      }
-    }
-    return Array.from(seen.entries()).map(([slug, label]) => ({ slug, label }));
-  }, [normalizedExpenses]);
-
-  const selectableCategories = useMemo(() => {
-    if (expenseCategories.length > 0) {
-      return expenseCategories
-        .filter((c) => c.active)
-        .map((c) => ({ slug: c.slug, name: c.name }));
-    }
-    return DEFAULT_EXPENSE_CATEGORIES.map((c) => ({ slug: c.slug, name: c.name }));
-  }, [expenseCategories]);
 
   const scopedPayments = useMemo(
     () =>
@@ -210,7 +146,7 @@ export function FinanceModule({
     [dateBounds, returnsList]
   );
 
-  // Deduplicated Sales Ledger: merge orders + walkInSales + salesTransactions keyed by orderId/saleId without double counting
+  // Deduplicated Sales Ledger: merge orders + walkInSales + salesTransactions without double counting
   const deduplicatedSalesLedger = useMemo(() => {
     const txByOrder = new Map<string, SalesTransaction>();
     for (const tx of transactions) {
@@ -322,66 +258,10 @@ export function FinanceModule({
     [scopedReturns]
   );
 
-  const openNewExpense = () => {
-    setEditingExpId(null);
-    setExpTitle('');
-    setExpCat(selectableCategories[0]?.slug || 'import-shipping-related-expenses');
-    setExpAmount(15000);
-    setExpVendor('');
-    setExpDate(formatIsoDate(new Date()));
-    setExpMethod('bank_transfer');
-    setExpNotes('');
-    setError(null);
-    setExpModalOpen(true);
-  };
-
-  const openEditExpense = (ex: ReturnType<typeof normalizeExpenseRecord>) => {
-    setEditingExpId(ex.id);
-    setExpTitle(ex.title);
-    setExpCat(ex.category);
-    setExpAmount(ex.finalAmountLkr);
-    setExpVendor(ex.vendor);
-    setExpDate(ex.expenseDate);
-    setExpMethod(ex.paymentMethod);
-    setExpNotes(ex.notes || '');
-    setError(null);
-    setExpModalOpen(true);
-  };
-
-  const handleSaveExpense = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!actor || savingExp) return;
-    if (editingExpId ? !canEdit : !canCreate) return;
-    setSavingExp(true);
-    setError(null);
-    try {
-      await saveExpenseRecord(
-        {
-          id: editingExpId || createExpenseId(),
-          title: expTitle,
-          category: expCat,
-          amountLkr: expAmount,
-          vendor: expVendor || 'Operations Vendor',
-          expenseDate: expDate,
-          paymentMethod: expMethod,
-          notes: expNotes,
-        },
-        actor
-      );
-      setNotice(`${editingExpId ? 'Updated' : 'Recorded'} expense "${expTitle}".`);
-      setExpModalOpen(false);
-    } catch (err) {
-      setError(toSafeUserMessage(err, 'Unable to save expense record.'));
-    } finally {
-      setSavingExp(false);
-    }
-  };
-
   const handleSavePayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!actor || !canCreate || savingPay) return;
+    if (!actor || !canCreateFinance || savingPay) return;
     setSavingPay(true);
-    setError(null);
     try {
       await savePaymentRecord(
         {
@@ -397,14 +277,15 @@ export function FinanceModule({
         },
         actor
       );
-      setNotice('Recorded payment ledger entry.');
+      onNotice('Recorded customer/supplier payment verification entry.');
       setPayModalOpen(false);
       setPayOrderId('');
       setPayCustomer('');
       setPayRef('');
       setPayNotes('');
+      setPayAmount(0);
     } catch (err) {
-      setError(toSafeUserMessage(err, 'Unable to save payment record.'));
+      onError(toSafeUserMessage(err, 'Unable to save payment record.'));
     } finally {
       setSavingPay(false);
     }
@@ -412,125 +293,13 @@ export function FinanceModule({
 
   return (
     <div className="space-y-6">
-      {(notice || error) && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs font-semibold flex items-center justify-between gap-3 ${
-            error
-              ? 'bg-[#ffdad6]/60 border-[#ba1a1a]/30 text-[#93000a]'
-              : 'bg-[#e8f5e9] border-[#a5d6a7] text-[#1b5e20]'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>{error || notice}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              setNotice(null);
-              setError(null);
-            }}
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Owner-Only Security Header */}
-      <div className="bg-white rounded-2xl border border-[#a5d6a7] p-5 shadow-xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#1b5e20] text-white flex items-center justify-center shrink-0">
-              <Lock className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#1b5e20]">
-                Finance, Profit, Expenses &amp; Reconciliation
-              </h2>
-              <p className="text-xs text-[#4a554a]">
-                Protected by authenticated executive access control and strict Firestore Security Rules.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {canViewExpenses && (
-              <Link
-                href={`${basePath}/expenses`}
-                className="h-9 px-3 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <Receipt className="w-3.5 h-3.5" />
-                <span>Expense Management</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            )}
-            {canExport && (
-              <button
-                type="button"
-                onClick={() =>
-                  exportToSafeCsv(
-                    `hioppa-finance-expenses-${formatIsoDate(new Date())}.csv`,
-                    [
-                      'Expense ID',
-                      'Date',
-                      'Title',
-                      'Category',
-                      'Vendor',
-                      'Total (LKR)',
-                      'Paid (LKR)',
-                      'Outstanding (LKR)',
-                      'Payment Status',
-                      'Method',
-                      'Notes',
-                    ],
-                    scopedExpenses.map((ex) => [
-                      ex.expenseNumber,
-                      ex.expenseDate,
-                      ex.title,
-                      ex.categoryName,
-                      ex.vendor,
-                      ex.finalAmountLkr,
-                      ex.amountPaidLkr,
-                      ex.outstandingBalanceLkr,
-                      ex.paymentStatus,
-                      ex.paymentMethod,
-                      ex.notes || '',
-                    ])
-                  )
-                }
-                className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5 text-[#388e3c]" />
-                <span>Export Expenses CSV</span>
-              </button>
-            )}
-            {canCreate && (
-              <>
-                <button
-                  type="button"
-                  onClick={openNewExpense}
-                  className="h-9 px-3.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add Expense</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPayModalOpen(true)}
-                  className="h-9 px-3.5 rounded-lg border border-[#1b5e20] bg-[#e8f5e9] hover:bg-[#a5d6a7]/40 text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Log Payment</span>
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Date Filter Bar */}
-        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#e6ebe6]">
+      {/* Financial Period Filter & Actions */}
+      <div className="bg-white rounded-2xl border border-[#e6ebe6] p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Calendar className="w-3.5 h-3.5 text-[#1b5e20]" />
-          <span className="text-[11px] font-bold uppercase text-[#4a554a]">Period:</span>
+          <span className="text-[11px] font-extrabold uppercase text-[#4a554a] mr-1">
+            P&amp;L Period:
+          </span>
           {DATE_PRESETS.map((p) => (
             <button
               key={p.key}
@@ -563,6 +332,44 @@ export function FinanceModule({
             </div>
           )}
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canExportFinance && (
+            <button
+              type="button"
+              onClick={() =>
+                exportToSafeCsv(
+                  `hioppa-sales-ledger-${formatIsoDate(new Date())}.csv`,
+                  ['Date', 'Order / Sale ID', 'Customer', 'Channel', 'Method', 'Amount (LKR)', 'Due (LKR)', 'Status'],
+                  deduplicatedSalesLedger.map((tx) => [
+                    tx.date,
+                    tx.orderId,
+                    tx.customerName,
+                    tx.source,
+                    tx.method,
+                    tx.amountLkr,
+                    tx.balanceLkr || 0,
+                    tx.status,
+                  ])
+                )
+              }
+              className="h-8 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5 text-[#388e3c]" />
+              <span>Export Sales Ledger</span>
+            </button>
+          )}
+          {canCreateFinance && actor && (
+            <button
+              type="button"
+              onClick={() => setPayModalOpen(true)}
+              className="h-8 px-3.5 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Log Customer / Supplier Payment</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Profit & Reconciliation KPI Grid */}
@@ -573,7 +380,7 @@ export function FinanceModule({
             {currency} {profitSummary.grossSales.toLocaleString()}
           </div>
           <div className="text-[10px] text-[#717a6d]">
-            Online: {currency} {profitSummary.onlineGrossSales.toLocaleString()} · POS: {currency}{' '}
+            Online: {currency} {profitSummary.onlineGrossSales.toLocaleString()} &middot; POS: {currency}{' '}
             {profitSummary.walkInGrossSales.toLocaleString()}
             {profitSummary.walkInOutstandingBalance > 0
               ? ` · Due: ${currency} ${profitSummary.walkInOutstandingBalance.toLocaleString()}`
@@ -613,7 +420,7 @@ export function FinanceModule({
             {currency} {profitSummary.totalExpenses.toLocaleString()}
           </div>
           <div className="text-[10px] text-[#717a6d]">
-            {scopedExpenses.length} entries · Paid {currency} {profitSummary.paidExpenses.toLocaleString()}
+            {scopedExpenses.length} entries &middot; Paid {currency} {profitSummary.paidExpenses.toLocaleString()}
             {profitSummary.outstandingExpenses > 0
               ? ` · Unpaid ${currency} ${profitSummary.outstandingExpenses.toLocaleString()}`
               : ''}
@@ -702,12 +509,11 @@ export function FinanceModule({
         </div>
       )}
 
-      {/* Tabs */}
+      {/* Sub-tabs */}
       <div className="flex flex-wrap items-center gap-2">
         {(
           [
             ['sales', `Sales Management (${deduplicatedSalesLedger.length})`, DollarSign],
-            ['expenses', `Expenses (${scopedExpenses.length})`, Receipt],
             ['payments', `Customer & Supplier Payments (${scopedPayments.length})`, CreditCard],
             ['refunds', `Refund Records (${scopedReturns.length})`, RotateCcw],
           ] as const
@@ -715,9 +521,9 @@ export function FinanceModule({
           <button
             key={key}
             type="button"
-            onClick={() => setTab(key)}
+            onClick={() => setLedgerSubTab(key)}
             className={`px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 ${
-              tab === key
+              ledgerSubTab === key
                 ? 'bg-[#1b5e20] text-white'
                 : 'bg-white border border-[#e6ebe6] text-[#4a554a] hover:bg-[#e8f5e9]'
             }`}
@@ -728,8 +534,8 @@ export function FinanceModule({
         ))}
       </div>
 
-      {/* SALES MANAGEMENT TAB (Deduplicated) */}
-      {tab === 'sales' && (
+      {/* SALES MANAGEMENT TAB */}
+      {ledgerSubTab === 'sales' && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           {deduplicatedSalesLedger.length === 0 ? (
             <div className="py-14 text-center text-xs text-[#4a554a]">
@@ -741,7 +547,7 @@ export function FinanceModule({
                 <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
                   <tr>
                     <th className="py-3 px-4 font-extrabold">Date</th>
-                    <th className="py-3 px-4 font-extrabold">Order ID</th>
+                    <th className="py-3 px-4 font-extrabold">Order / Sale ID</th>
                     <th className="py-3 px-4 font-extrabold">Customer</th>
                     <th className="py-3 px-4 font-extrabold">Channel / Method</th>
                     <th className="py-3 px-4 font-extrabold">Amount</th>
@@ -796,142 +602,8 @@ export function FinanceModule({
         </div>
       )}
 
-      {/* EXPENSES TAB (With Category Filter, Paid/Unpaid Status, Edit & Delete) */}
-      {tab === 'expenses' && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setExpCategoryFilter('all')}
-                className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase ${
-                  expCategoryFilter === 'all'
-                    ? 'bg-[#1b5e20] text-white'
-                    : 'bg-white border border-[#e6ebe6] text-[#4a554a]'
-                }`}
-              >
-                All Categories
-              </button>
-              {availableExpenseCategoryFilters.map((cat) => (
-                <button
-                  key={cat.slug}
-                  type="button"
-                  onClick={() => setExpCategoryFilter(cat.slug)}
-                  className={`px-2.5 py-1 rounded-md text-[10px] font-bold uppercase ${
-                    expCategoryFilter === cat.slug
-                      ? 'bg-[#1b5e20] text-white'
-                      : 'bg-white border border-[#e6ebe6] text-[#4a554a]'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-            {canViewExpenses && (
-              <Link
-                href={`${basePath}/expenses`}
-                className="text-[11px] font-bold text-[#1b5e20] hover:underline inline-flex items-center gap-1"
-              >
-                <span>Receipts, Partial Payments &amp; Recurring Rules</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </Link>
-            )}
-          </div>
-
-          <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
-            {scopedExpenses.length === 0 ? (
-              <div className="py-14 text-center text-xs text-[#4a554a]">
-                No operating expenses match this period or category.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
-                    <tr>
-                      <th className="py-3 px-4 font-extrabold">Date &amp; ID</th>
-                      <th className="py-3 px-4 font-extrabold">Title &amp; Notes</th>
-                      <th className="py-3 px-4 font-extrabold">Category</th>
-                      <th className="py-3 px-4 font-extrabold">Vendor</th>
-                      <th className="py-3 px-4 font-extrabold">Total</th>
-                      <th className="py-3 px-4 font-extrabold">Paid / Status</th>
-                      <th className="py-3 px-4 font-extrabold text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#e6ebe6]">
-                    {scopedExpenses.map((ex) => (
-                      <tr key={ex.id} className="hover:bg-[#f5f7f5]/60">
-                        <td className="py-3 px-4 text-[#4a554a] whitespace-nowrap">
-                          <div className="font-semibold text-[#171c18]">{ex.expenseDate}</div>
-                          <div className="text-[10px] font-mono text-[#717a6d]">{ex.expenseNumber}</div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-[#171c18]">{ex.title}</div>
-                          {ex.notes && <div className="text-[11px] text-[#717a6d]">{ex.notes}</div>}
-                        </td>
-                        <td className="py-3 px-4 text-[11px] font-bold text-[#1b5e20]">
-                          {ex.categoryName}
-                        </td>
-                        <td className="py-3 px-4 text-[#4a554a]">{ex.vendor}</td>
-                        <td className="py-3 px-4 font-extrabold text-[#171c18] tabular-nums">
-                          <div>
-                            {currency} {ex.finalAmountLkr.toLocaleString()}
-                          </div>
-                          {ex.outstandingBalanceLkr > 0 && (
-                            <div className="text-[10px] font-bold text-[#ba1a1a]">
-                              Due: {currency} {ex.outstandingBalanceLkr.toLocaleString()}
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-[#1b5e20] tabular-nums">
-                            {currency} {ex.amountPaidLkr.toLocaleString()}
-                          </div>
-                          <span
-                            className={`inline-block mt-0.5 px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
-                              ex.paymentStatus === 'paid'
-                                ? 'bg-[#e8f5e9] text-[#1b5e20]'
-                                : ex.paymentStatus === 'partially_paid'
-                                ? 'bg-[#fff8e1] text-[#8d6e00]'
-                                : 'bg-[#ffdad6]/70 text-[#93000a]'
-                            }`}
-                          >
-                            {ex.paymentStatus.replace('_', ' ')}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right space-x-1 whitespace-nowrap">
-                          {actor && canEdit && (
-                            <button
-                              type="button"
-                              onClick={() => openEditExpense(ex)}
-                              className="p-1.5 rounded-lg text-[#1b5e20] hover:bg-[#e8f5e9] inline-flex"
-                              title="Edit expense"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          {actor && canDelete && (
-                            <button
-                              type="button"
-                              onClick={() => void deleteExpenseRecord(ex.id, actor)}
-                              className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40 inline-flex"
-                              title="Delete expense"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* PAYMENTS TAB (Inbound & Outbound Supplier Payouts) */}
-      {tab === 'payments' && (
+      {/* CUSTOMER & SUPPLIER PAYMENTS TAB */}
+      {ledgerSubTab === 'payments' && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             {(['all', 'inbound', 'outbound'] as const).map((dir) => (
@@ -1003,7 +675,7 @@ export function FinanceModule({
       )}
 
       {/* REFUNDS TAB */}
-      {tab === 'refunds' && (
+      {ledgerSubTab === 'refunds' && (
         <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
           <div className="p-4 bg-[#f5f7f5] border-b border-[#e6ebe6] flex items-center justify-between text-xs">
             <span className="font-bold text-[#4a554a]">
@@ -1054,122 +726,7 @@ export function FinanceModule({
         </div>
       )}
 
-      {/* Expense Modal (Create & Edit) */}
-      {expModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-black/50" onClick={() => setExpModalOpen(false)} />
-          <form
-            onSubmit={handleSaveExpense}
-            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4"
-          >
-            <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
-              <h3 className="text-base font-extrabold text-[#171c18]">
-                {editingExpId ? 'Edit Operating Expense' : 'Log Operating Expense'}
-              </h3>
-              <button type="button" onClick={() => setExpModalOpen(false)}>
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="col-span-2">
-                <label className="font-bold block mb-1">Expense Title *</label>
-                <input
-                  required
-                  value={expTitle}
-                  onChange={(e) => setExpTitle(e.target.value)}
-                  placeholder="Incheon Air Cargo Batch #24"
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Category</label>
-                <select
-                  value={expCat}
-                  onChange={(e) => setExpCat(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                >
-                  {selectableCategories.map((c) => (
-                    <option key={c.slug} value={c.slug}>
-                      {c.name}
-                    </option>
-                  ))}
-                  {!selectableCategories.some((c) => c.slug === expCat) && (
-                    <option value={expCat}>{expCat.replace(/[_-]/g, ' ')}</option>
-                  )}
-                </select>
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Amount (LKR) *</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={expAmount}
-                  onChange={(e) => setExpAmount(Number(e.target.value) || 0)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Vendor / Payee</label>
-                <input
-                  value={expVendor}
-                  onChange={(e) => setExpVendor(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-              <div>
-                <label className="font-bold block mb-1">Date</label>
-                <input
-                  type="date"
-                  value={expDate}
-                  onChange={(e) => setExpDate(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-              <div className="col-span-2">
-                <label className="font-bold block mb-1">Payment Method</label>
-                <select
-                  value={expMethod}
-                  onChange={(e) => setExpMethod(e.target.value as ExpensePaymentMethod)}
-                  className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                >
-                  <option value="bank_transfer">Bank Transfer</option>
-                  <option value="cash">Cash</option>
-                  <option value="card">Card</option>
-                  <option value="cheque">Cheque</option>
-                  <option value="other">Other</option>
-                </select>
-              </div>
-              <div className="col-span-2">
-                <label className="font-bold block mb-1">Notes (Optional)</label>
-                <input
-                  value={expNotes}
-                  onChange={(e) => setExpNotes(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setExpModalOpen(false)}
-                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={savingExp}
-                className="px-5 py-2 rounded-lg bg-[#1b5e20] text-white text-xs font-bold uppercase"
-              >
-                {savingExp ? 'Saving...' : 'Save Expense'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Payment Modal */}
+      {/* LOG PAYMENT RECONCILIATION MODAL */}
       {payModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="fixed inset-0 bg-black/50" onClick={() => setPayModalOpen(false)} />
@@ -1201,7 +758,7 @@ export function FinanceModule({
                   type="number"
                   min={1}
                   required
-                  value={payAmount}
+                  value={payAmount || ''}
                   onChange={(e) => setPayAmount(Number(e.target.value) || 0)}
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 />

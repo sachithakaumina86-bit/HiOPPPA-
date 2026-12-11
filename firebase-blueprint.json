@@ -1405,7 +1405,7 @@
     },
     "/newsletter_subscribers/{subscriberId}": {
       "schema": "NewsletterSubscriber",
-      "description": "Public newsletter signups"
+      "description": "Public write-once newsletter opt-in records (no duplicate overwrites); Owner-only read and delete"
     },
     "/contact_messages/{messageId}": {
       "schema": "ContactMessage",

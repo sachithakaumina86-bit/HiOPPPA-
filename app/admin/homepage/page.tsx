@@ -27,6 +27,7 @@ import {
   saveHomepageSection,
   subscribeAdminCollection,
 } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import {
   BrandMeta,
   CategoryMeta,
@@ -47,6 +48,7 @@ function HomepageBuilderContent() {
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [mediaPickerTarget, setMediaPickerTarget] = useState<
     { type: 'hero-video' | 'hero-image' } | { type: 'slide'; slideIdx: number; mediaType: 'video' | 'image' } | null
   >(null);
@@ -142,10 +144,17 @@ function HomepageBuilderContent() {
 
   const persistOrder = async (nextList: HomepageSection[]) => {
     if (!actor) return;
+    const prevSections = sections;
     const reindexed = nextList.map((s, idx) => ({ ...s, order: idx + 1 }));
+    setError(null);
     setSections(reindexed);
-    await reorderHomepageSections(reindexed, actor);
-    setNotice('Homepage section order saved to Firestore.');
+    try {
+      await reorderHomepageSections(reindexed, actor);
+      setNotice('Homepage section order saved to Firestore.');
+    } catch (err) {
+      setSections(prevSections);
+      setError(toSafeUserMessage(err, 'Unable to save homepage section order.'));
+    }
   };
 
   const moveSection = async (idx: number, direction: -1 | 1) => {
@@ -159,20 +168,26 @@ function HomepageBuilderContent() {
 
   const toggleEnabled = async (sec: HomepageSection) => {
     if (!actor) return;
-    await saveHomepageSection(
-      { ...sec, enabled: !sec.enabled },
-      {
-        ...actor,
-        action: 'update',
-        summary: `${!sec.enabled ? 'Enabled' : 'Disabled'} homepage section "${sec.title}"`,
-      }
-    );
-    setNotice(`${sec.title} ${!sec.enabled ? 'enabled' : 'hidden'} on homepage.`);
+    setError(null);
+    try {
+      await saveHomepageSection(
+        { ...sec, enabled: !sec.enabled },
+        {
+          ...actor,
+          action: 'update',
+          summary: `${!sec.enabled ? 'Enabled' : 'Disabled'} homepage section "${sec.title}"`,
+        }
+      );
+      setNotice(`${sec.title} ${!sec.enabled ? 'enabled' : 'hidden'} on homepage.`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to update homepage section visibility.'));
+    }
   };
 
   const handleSaveEditing = async (statusOverride?: CmsStatus) => {
     if (!editing || !actor) return;
     setSaving(true);
+    setError(null);
     try {
       const payload: HomepageSection = {
         ...editing,
@@ -186,6 +201,8 @@ function HomepageBuilderContent() {
       });
       setNotice(`Saved homepage section "${payload.title}" (${payload.status}).`);
       setEditing(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to save homepage section.'));
     } finally {
       setSaving(false);
     }
@@ -218,6 +235,14 @@ function HomepageBuilderContent() {
               {notice}
             </span>
             <button type="button" onClick={() => setNotice(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        {error && (
+          <div className="p-3.5 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs font-semibold text-[#ba1a1a] flex items-center justify-between">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)}>
               <X className="w-4 h-4" />
             </button>
           </div>

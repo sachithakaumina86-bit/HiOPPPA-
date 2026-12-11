@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  DollarSign,
   Download,
   Eye,
   FileText,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useCms } from '@/components/CmsContext';
 import { ExpenseAnalyticsReportsTab } from '@/components/management/ExpenseAnalyticsReportsTab';
+import { ExpenseFinancialLedgerTab } from '@/components/management/ExpenseFinancialLedgerTab';
 import {
   ExpenseDetailModal,
   ExpensePrintReportModal,
@@ -73,8 +75,15 @@ import {
   ExpensePaymentRecord,
   ExpensePaymentStatus,
   ExpenseRecord,
+  InventoryItem,
+  OrderRecord,
+  PaymentRecord,
+  PurchaseOrder,
   RecurringExpenseConfig,
   RecurringFrequency,
+  ReturnRecord,
+  SalesTransaction,
+  WalkInSaleRecord,
 } from '@/lib/types';
 
 type ExpenseSubTab =
@@ -83,7 +92,8 @@ type ExpenseSubTab =
   | 'payments'
   | 'categories'
   | 'reports'
-  | 'recurring';
+  | 'recurring'
+  | 'profit-ledger';
 
 type OverviewPresetKey =
   | 'today'
@@ -135,6 +145,14 @@ export function ExpenseManagementModule({
   expenseAttachments,
   recurringConfigs,
   auditLogs,
+  orders = [],
+  walkInSales = [],
+  payments = [],
+  transactions = [],
+  inventory = [],
+  purchaseOrders = [],
+  returnsList = [],
+  initialTab,
 }: {
   expenses: ExpenseRecord[];
   categories: ExpenseCategoryRecord[];
@@ -143,15 +161,27 @@ export function ExpenseManagementModule({
   expenseAttachments: ExpenseAttachmentRecord[];
   recurringConfigs: RecurringExpenseConfig[];
   auditLogs: AuditLogRecord[];
+  orders?: OrderRecord[];
+  walkInSales?: WalkInSaleRecord[];
+  payments?: PaymentRecord[];
+  transactions?: SalesTransaction[];
+  inventory?: InventoryItem[];
+  purchaseOrders?: PurchaseOrder[];
+  returnsList?: ReturnRecord[];
+  initialTab?: ExpenseSubTab;
 }) {
   const { user, role, hasPermission } = useAdminAuth();
   const { websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
 
+  const canViewExpenses = role === 'owner' || hasPermission('expenses', 'view');
+  const canViewFinance = role === 'owner' || hasPermission('finance', 'view');
   const canCreate = hasPermission('expenses', 'create');
+  const canCreateFinance = role === 'owner' || hasPermission('finance', 'create');
   const canEdit = hasPermission('expenses', 'edit');
   const canDelete = hasPermission('expenses', 'delete');
   const canExport = hasPermission('expenses', 'export');
+  const canExportFinance = role === 'owner' || hasPermission('finance', 'export');
   const canApprove = hasPermission('expenses', 'approve');
 
   const actor: ManagementActor | null = useMemo(
@@ -162,7 +192,13 @@ export function ExpenseManagementModule({
     [role, user]
   );
 
-  const [tab, setTab] = useState<ExpenseSubTab>('overview');
+  const [tab, setTab] = useState<ExpenseSubTab>(
+    initialTab === 'profit-ledger' && canViewFinance
+      ? 'profit-ledger'
+      : canViewExpenses
+      ? initialTab || 'overview'
+      : 'profit-ledger'
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -364,7 +400,7 @@ export function ExpenseManagementModule({
   const [fPayDate, setFPayDate] = useState(() => formatIsoDate(new Date()));
   const [fPayRef, setFPayRef] = useState('');
   const [fPayNotes, setFPayNotes] = useState('');
-  const [fCostScope, setFCostScope] = useState<ExpenseCostScope>('operating');
+  const [fCostScope, setFCostScope] = useState<ExpenseCostScope>('operating_overhead');
   const [fQueuedFiles, setFQueuedFiles] = useState<File[]>([]);
   const [savingExp, setSavingExp] = useState(false);
 
@@ -825,10 +861,14 @@ export function ExpenseManagementModule({
             </div>
             <div>
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-[#1b5e20]">
-                Company Expense Management System
+                {canViewFinance
+                  ? 'Company Expense, Profit & Financial Management'
+                  : 'Company Expense Management System'}
               </h2>
               <p className="text-xs text-[#4a554a]">
-                Live ledger for company bills, partial settlements, receipt documents, categories, and recurring schedules.
+                {canViewFinance
+                  ? 'Unified ledger for company expenses, partial settlements, receipts, recurring bills, P&L profit margins, sales, and customer/supplier payments.'
+                  : 'Live ledger for company bills, partial settlements, receipt documents, categories, and recurring schedules.'}
               </p>
             </div>
           </div>
@@ -916,24 +956,29 @@ export function ExpenseManagementModule({
 
         {/* Sub-Tabs */}
         <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-[#e6ebe6]">
-          {(
-            [
-              ['overview', 'Overview Dashboard', Layers],
-              ['history', `Expense History (${normalizedExpenses.length})`, Receipt],
-              [
-                'payments',
-                `Payment Tracking${unpaidAndPartialQueue.length > 0 ? ` (${unpaidAndPartialQueue.length} Due)` : ''}`,
-                CreditCard,
-              ],
-              ['categories', `Categories (${categories.length})`, FolderTree],
-              ['reports', 'Analytics & Reports', BarChart3],
-              [
-                'recurring',
-                `Recurring (${recurringConfigs.length})${dueRecurringList.length > 0 ? ` • ${dueRecurringList.length} Due` : ''}`,
-                Repeat,
-              ],
-            ] as const
-          ).map(([key, label, Icon]) => (
+          {[
+            ...(canViewExpenses
+              ? ([
+                  ['overview', 'Overview Dashboard', Layers],
+                  ['history', `Expense History (${normalizedExpenses.length})`, Receipt],
+                  [
+                    'payments',
+                    `Payment Tracking${unpaidAndPartialQueue.length > 0 ? ` (${unpaidAndPartialQueue.length} Due)` : ''}`,
+                    CreditCard,
+                  ],
+                  ['categories', `Categories (${categories.length})`, FolderTree],
+                  ['reports', 'Analytics & Reports', BarChart3],
+                  [
+                    'recurring',
+                    `Recurring (${recurringConfigs.length})${dueRecurringList.length > 0 ? ` • ${dueRecurringList.length} Due` : ''}`,
+                    Repeat,
+                  ],
+                ] as const)
+              : []),
+            ...(canViewFinance
+              ? ([['profit-ledger', 'Profit, Sales & Payments', DollarSign]] as const)
+              : []),
+          ].map(([key, label, Icon]) => (
             <button
               key={key}
               type="button"
@@ -1902,7 +1947,9 @@ export function ExpenseManagementModule({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    void toggleRecurringExpenseActive(cfg, !cfg.active, actor)
+                                    void toggleRecurringExpenseActive(cfg, !cfg.active, actor).catch((err) =>
+                                      setError(toSafeUserMessage(err, 'Unable to update recurring schedule status.'))
+                                    )
                                   }
                                   className="px-2 py-1 rounded border border-[#e6ebe6] text-[10px] font-bold hover:bg-[#e8f5e9]"
                                 >
@@ -1913,7 +1960,11 @@ export function ExpenseManagementModule({
                             {actor && canDelete && (
                               <button
                                 type="button"
-                                onClick={() => void deleteRecurringExpenseConfig(cfg.id, actor)}
+                                onClick={() =>
+                                  void deleteRecurringExpenseConfig(cfg.id, actor).catch((err) =>
+                                    setError(toSafeUserMessage(err, 'Unable to delete recurring schedule.'))
+                                  )
+                                }
                                 className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
                                 title="Delete schedule"
                               >
@@ -1930,6 +1981,29 @@ export function ExpenseManagementModule({
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB 7: UNIFIED PROFIT, SALES LEDGER & CUSTOMER/SUPPLIER PAYMENTS */}
+      {tab === 'profit-ledger' && canViewFinance && (
+        <ExpenseFinancialLedgerTab
+          orders={orders}
+          walkInSales={walkInSales}
+          normalizedExpenses={normalizedExpenses}
+          payments={payments}
+          transactions={transactions}
+          inventory={inventory}
+          purchaseOrders={purchaseOrders}
+          returnsList={returnsList}
+          currency={currency}
+          actor={actor}
+          canCreateFinance={canCreateFinance}
+          canExportFinance={canExportFinance}
+          onNotice={(msg) => {
+            setError(null);
+            setNotice(msg);
+          }}
+          onError={(msg) => setError(msg)}
+        />
       )}
 
       {/* ADD / EDIT EXPENSE MODAL */}
@@ -2031,7 +2105,7 @@ export function ExpenseManagementModule({
                       onChange={(e) => setFCostScope(e.target.value as ExpenseCostScope)}
                       className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                     >
-                      <option value="operating">
+                      <option value="operating_overhead">
                         Operating Overhead Expense (Rent, Salaries, Utilities, Marketing, Office)
                       </option>
                       <option value="landed_import">

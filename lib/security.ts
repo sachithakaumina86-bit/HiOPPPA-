@@ -150,11 +150,30 @@ export function toSafeUserMessage(
   const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   const lower = `${code} ${msg}`.toLowerCase();
 
-  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+  if (
+    lower.includes('permission-denied') ||
+    lower.includes('missing or insufficient permissions') ||
+    lower.includes('storage/unauthorized')
+  ) {
     return 'You do not have permission to perform this action.';
   }
   if (lower.includes('unauthenticated')) {
     return 'Your session has expired. Please sign in again.';
+  }
+  if (lower.includes('invalid-argument') || lower.includes('out-of-range')) {
+    return 'Some submitted fields contain invalid data. Please review your entries and try again.';
+  }
+  if (lower.includes('failed-precondition')) {
+    return 'This action could not be completed due to a database precondition or missing index.';
+  }
+  if (lower.includes('aborted')) {
+    return 'A concurrent update conflicted with your save. Please refresh and try again.';
+  }
+  if (lower.includes('resource-exhausted') || lower.includes('storage/quota-exceeded')) {
+    return 'Usage or storage limit reached temporarily. Please try again later.';
+  }
+  if (lower.includes('deadline-exceeded')) {
+    return 'The database request timed out. Please check your connection and try again.';
   }
   if (lower.includes('not-found')) {
     return 'The requested record could not be found.';
@@ -162,7 +181,7 @@ export function toSafeUserMessage(
   if (lower.includes('already-exists')) {
     return 'A record with these details already exists.';
   }
-  if (lower.includes('unavailable') || lower.includes('network')) {
+  if (lower.includes('unavailable') || lower.includes('network') || lower.includes('client is offline')) {
     return 'Service is temporarily unavailable. Please check your connection and try again.';
   }
   if (lower.includes('auth/email-already-in-use')) {
@@ -179,7 +198,13 @@ export function toSafeUserMessage(
   }
 
   // Never surface serialized internal JSON diagnostics or stack traces
-  if (msg && !msg.startsWith('{') && !msg.includes('authInfo') && msg.length <= 160) {
+  if (
+    msg &&
+    !msg.startsWith('{') &&
+    !msg.includes('authInfo') &&
+    !msg.toLowerCase().includes('bearer ') &&
+    msg.length <= 240
+  ) {
     return msg;
   }
 

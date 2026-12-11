@@ -1234,7 +1234,8 @@ export function OrdersModule({
             <p className="text-xs text-[#4a554a] leading-relaxed">
               Are you sure you want to permanently delete order{' '}
               <strong className="font-mono text-[#171c18]">{deleteTarget.orderId}</strong> from{' '}
-              <strong>{deleteTarget.customerName}</strong> ({currency}{' '}
+              <strong>{deleteTarget.customerName}</strong> ({deleteTarget.customerPhone} &bull;{' '}
+              <span className="uppercase">{deleteTarget.orderStatus}</span> &bull; {currency}{' '}
               {deleteTarget.total.toLocaleString()})?
               {deleteTarget.stockDeducted
                 ? ' Warehouse stock deducted by this order will be automatically restored before deletion.'

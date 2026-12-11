@@ -8,6 +8,7 @@ import {
 } from './types';
 
 export const OWNER_ONLY_MODULES: readonly DirectorModuleKey[] = [
+  'newsletterSubscribers',
   'users',
 ] as const;
 
@@ -170,6 +171,13 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     supportsExport: true,
   },
   {
+    key: 'newsletterSubscribers',
+    label: 'Newsletter Subscribers',
+    description: 'Owner-only view and moderation of storefront email subscribers.',
+    group: 'Owner-Restricted',
+    ownerOnly: true,
+  },
+  {
     key: 'users',
     label: 'Users & Director Access',
     description: 'Owner-only provisioning, deactivation, and permission assignment.',
@@ -240,6 +248,7 @@ export function createDefaultDirectorPermissions(): DirectorPermissions {
     finance: { ...NO_ACCESS },
     expenses: { ...NO_ACCESS },
     walkInSales: { ...NO_ACCESS },
+    newsletterSubscribers: { ...NO_ACCESS },
     users: { ...NO_ACCESS },
     businessSettings: { ...NO_ACCESS },
     auditLogs: { ...NO_ACCESS },

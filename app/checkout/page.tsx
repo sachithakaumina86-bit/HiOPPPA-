@@ -198,25 +198,39 @@ export default function CheckoutPage() {
           })
         ),
       };
-      saveGuestOrderLocal(created);
       await savePublicOrder(created);
+      saveGuestOrderLocal(created);
 
       await emptyCart();
       setConfirmedOrder(created);
 
       const whatsappUrl = makeWhatsAppUrlForOrder(created);
-      const waAnchor = document.createElement('a');
-      waAnchor.href = whatsappUrl;
-      waAnchor.target = '_blank';
-      waAnchor.rel = 'noopener noreferrer';
-      document.body.appendChild(waAnchor);
-      waAnchor.click();
-      waAnchor.remove();
+      let openedWhatsapp = false;
+      try {
+        const waAnchor = document.createElement('a');
+        waAnchor.href = whatsappUrl;
+        waAnchor.target = '_blank';
+        waAnchor.rel = 'noopener noreferrer';
+        document.body.appendChild(waAnchor);
+        waAnchor.click();
+        waAnchor.remove();
+        openedWhatsapp = true;
+      } catch {
+        openedWhatsapp = false;
+      }
 
-      showToast(`Order ${created.orderId} confirmed & dashboard notified! Opening WhatsApp to send order details.`);
+      showToast(
+        openedWhatsapp
+          ? `Order ${created.orderId} saved & dashboard notified! Review and tap Send in WhatsApp to dispatch your order.`
+          : `Order ${created.orderId} saved & dashboard notified! Use the Send via WhatsApp button below to send your order.`
+      );
     } catch (err: unknown) {
+      setSubmissionEpoch((prev) => prev + 1);
       setFormError(
-        toSafeUserMessage(err, 'Unable to complete checkout. Please try again.')
+        toSafeUserMessage(
+          err,
+          'Unable to submit order to store database. Your cart was preserved — please try again.'
+        )
       );
     } finally {
       setSubmitting(false);
@@ -256,7 +270,7 @@ export default function CheckoutPage() {
                 Order Reference:{' '}
                 <strong className="font-mono text-[#1b5e20]">{confirmedOrder.orderId}</strong>
                 <span className="ml-2 text-[11px] text-[#717a6d]">
-                  (Receipt saved in this browser session)
+                  (Saved in store system &amp; this browser session)
                 </span>
               </p>
             </div>
@@ -271,8 +285,9 @@ export default function CheckoutPage() {
                   <span>Direct WhatsApp Order Dispatch ({contactSettings.whatsappDisplay})</span>
                 </h2>
                 <p className="text-xs text-[#4a554a] mt-0.5">
-                  Your order details have been formatted for WhatsApp and a live order alert has been
-                  sent to the store dashboard. If WhatsApp did not open automatically, click below to send your order now.
+                  Your order is saved and a live alert has been sent to the dashboard. Review the
+                  pre-filled WhatsApp message below and tap <strong>Send</strong> in WhatsApp. If
+                  WhatsApp did not open automatically, click the button to retry or copy the message.
                 </p>
               </div>
               <a

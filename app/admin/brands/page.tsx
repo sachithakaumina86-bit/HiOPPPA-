@@ -14,6 +14,7 @@ import {
   toSafeId,
   toSlug,
 } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { BrandMeta, CategoryMeta, CmsStatus } from '@/lib/types';
 
 function emptyBrand(): BrandMeta {
@@ -47,6 +48,7 @@ function BrandsContent() {
   const [saving, setSaving] = useState(false);
   const [mediaTarget, setMediaTarget] = useState<'logoImage' | 'coverImage' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const u1 = subscribeAdminCollection<BrandMeta>('brands', setBrands);
@@ -65,8 +67,12 @@ function BrandsContent() {
   const actor = user ? { uid: user.uid, email: user.email || 'owner' } : undefined;
 
   const handleSave = async (statusOverride?: CmsStatus) => {
-    if (!editing || !actor || !editing.name.trim()) return;
+    if (!editing || !actor || !editing.name.trim()) {
+      setError('Please enter a brand name before saving.');
+      return;
+    }
     setSaving(true);
+    setError(null);
     try {
       const slug = toSlug(editing.slug || editing.name);
       const id = isNew ? toSafeId(slug) : editing.id || toSafeId(slug);
@@ -92,6 +98,8 @@ function BrandsContent() {
       });
       setNotice(`Saved brand "${payload.name}".`);
       setEditing(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to save brand.'));
     } finally {
       setSaving(false);
     }
@@ -99,11 +107,16 @@ function BrandsContent() {
 
   const handleDelete = async (brand: BrandMeta) => {
     if (!actor) return;
-    await deleteBrand(brand.id || brand.slug, {
-      ...actor,
-      summary: `Deleted brand "${brand.name}"`,
-    });
-    setNotice(`Deleted brand "${brand.name}".`);
+    setError(null);
+    try {
+      await deleteBrand(brand.id || brand.slug, {
+        ...actor,
+        summary: `Deleted brand "${brand.name}"`,
+      });
+      setNotice(`Deleted brand "${brand.name}".`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to delete brand.'));
+    }
   };
 
   return (
@@ -135,6 +148,14 @@ function BrandsContent() {
               {notice}
             </span>
             <button type="button" onClick={() => setNotice(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        {error && (
+          <div className="p-3.5 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs font-semibold text-[#ba1a1a] flex items-center justify-between">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)}>
               <X className="w-4 h-4" />
             </button>
           </div>

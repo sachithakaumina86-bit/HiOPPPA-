@@ -1471,7 +1471,7 @@ export function NotificationsCenterView({
         label: 'Pending Payments & Slips',
         count: pendingTransfers.length + pendingPayRecords.length,
         detail: 'Awaiting bank transfer verification',
-        href: canViewFinance ? `${basePath}/finance` : `${basePath}/orders`,
+        href: canViewFinance ? `${basePath}/expenses` : `${basePath}/orders`,
       },
       {
         id: 'live-pending-returns',

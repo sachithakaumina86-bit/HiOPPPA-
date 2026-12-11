@@ -1,5 +1,6 @@
 import { doc, serverTimestamp, setDoc, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
+import { isValidEmail } from './security';
 import { CartItem, OrderRecord } from './types';
 
 const GUEST_CART_KEY = 'hi_oppa_guest_cart_v1';
@@ -80,15 +81,26 @@ export function getGuestOrdersLocal(): OrderRecord[] {
 
 export async function saveNewsletterSubscription(email: string, source: string): Promise<void> {
   const normalized = email.trim().toLowerCase();
+  if (!isValidEmail(normalized)) {
+    throw new Error('Please enter a valid email address.');
+  }
+  const cleanSource = source.trim().slice(0, 60) || 'storefront';
   const id = normalized.replace(/[^a-z0-9_-]/g, '_').slice(0, 120);
   const path = `newsletter_subscribers/${id}`;
   try {
     await setDoc(doc(db, 'newsletter_subscribers', id), {
       email: normalized,
-      source: source.slice(0, 60),
+      source: cleanSource,
       subscribedAt: serverTimestamp(),
     });
   } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (code.includes('permission-denied') || code.includes('already-exists')) {
+      throw new Error('This email address is already subscribed to HI OPPA updates.');
+    }
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
@@ -119,23 +131,40 @@ export async function submitContactMessage(payload: {
   }
 }
 
-export async function savePublicOrder(order: OrderRecord): Promise<boolean> {
+export async function savePublicOrder(order: OrderRecord): Promise<void> {
   const safeOrderId = order.orderId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
-  if (!safeOrderId) return false;
+  if (!safeOrderId) {
+    throw new Error('Unable to generate a valid order reference ID.');
+  }
+
+  const customerName = order.customerName.trim().slice(0, 120);
+  const customerEmail = (order.customerEmail || 'guest@hioppa.lk').trim().slice(0, 160);
+  const customerPhone = order.customerPhone.trim().slice(0, 30);
+  const district = order.district.trim().slice(0, 60);
+  const city = order.city.trim().slice(0, 80);
+  const addressLine = order.addressLine.trim().slice(0, 300);
+  const items = (order.items || []).slice(0, 50);
+
+  if (customerName.length < 2 || customerPhone.length < 5 || district.length < 1 || city.length < 1 || addressLine.length < 2 || items.length === 0) {
+    throw new Error('Please complete all required delivery details and ensure your cart is not empty.');
+  }
+
+  const couponCode = order.couponCode?.trim().slice(0, 32);
+
   try {
     const batch = writeBatch(db);
     batch.set(doc(db, 'orders', safeOrderId), {
       orderId: safeOrderId,
       customerId: order.customerId || 'guest_session',
-      customerName: order.customerName.slice(0, 120),
-      customerEmail: order.customerEmail.slice(0, 160),
-      customerPhone: order.customerPhone.slice(0, 30),
-      district: order.district.slice(0, 60),
-      city: order.city.slice(0, 80),
-      addressLine: order.addressLine.slice(0, 300),
-      postalCode: (order.postalCode || '').slice(0, 20),
-      deliveryNotes: (order.deliveryNotes || '').slice(0, 500),
-      ...(order.couponCode ? { couponCode: order.couponCode.slice(0, 32) } : {}),
+      customerName,
+      customerEmail: customerEmail.length >= 3 ? customerEmail : 'guest@hioppa.lk',
+      customerPhone,
+      district,
+      city,
+      addressLine,
+      postalCode: (order.postalCode || '').trim().slice(0, 20),
+      deliveryNotes: (order.deliveryNotes || '').trim().slice(0, 500),
+      ...(couponCode ? { couponCode } : {}),
       subtotal: Math.max(0, Math.round(order.subtotal)),
       shippingFee: Math.max(0, Math.round(order.shippingFee)),
       discount: Math.max(0, Math.round(order.discount)),
@@ -145,7 +174,7 @@ export async function savePublicOrder(order: OrderRecord): Promise<boolean> {
       orderStatus: 'pending',
       itemCount: Math.max(1, Math.round(order.itemCount)),
       source: 'website',
-      items: (order.items || []).slice(0, 50).map((it) => ({
+      items: items.map((it) => ({
         id: String(it.id).slice(0, 80),
         orderId: safeOrderId,
         customerId: String(it.customerId || 'guest_session').slice(0, 60),
@@ -165,7 +194,7 @@ export async function savePublicOrder(order: OrderRecord): Promise<boolean> {
     batch.set(doc(db, 'notifications', notifId), {
       id: notifId,
       title: 'New Online Order Placed',
-      message: `${safeOrderId} from ${order.customerName.slice(0, 80)} (${order.city.slice(0, 40)}, ${order.district.slice(0, 40)}) — Rs. ${Math.max(0, Math.round(order.total)).toLocaleString()} (${paymentLabel}).`.slice(0, 400),
+      message: `${safeOrderId} from ${customerName.slice(0, 80)} (${city.slice(0, 40)}, ${district.slice(0, 40)}) — Rs. ${Math.max(0, Math.round(order.total)).toLocaleString()} (${paymentLabel}).`.slice(0, 400),
       category: 'order',
       severity: 'info',
       targetRole: 'all',
@@ -175,11 +204,8 @@ export async function savePublicOrder(order: OrderRecord): Promise<boolean> {
     });
 
     await batch.commit();
-    return true;
   } catch (err) {
-    // Non-blocking for customer WhatsApp dispatch, logged without throwing raw errors
-    console.warn('Order Firestore sync skipped:', err instanceof Error ? err.message : 'error');
-    return false;
+    handleFirestoreError(err, OperationType.CREATE, `orders/${safeOrderId}`);
   }
 }
 

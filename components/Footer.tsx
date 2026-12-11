@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, CheckCircle2, Mail, MessageCircle, Phone } from 'lucide-react';
 import { toTelHref, toWhatsAppHref } from '@/lib/cms-service';
-import { toSafeHref } from '@/lib/security';
+import { toSafeHref, toSafeUserMessage } from '@/lib/security';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { useCms } from './CmsContext';
 import { SocialLinks } from './SocialLinks';
@@ -37,8 +37,8 @@ export function Footer() {
       setSubscribed(true);
       setEmail('');
       showToast('Gamsahamnida! You are subscribed to HI OPPA direct import updates.');
-    } catch {
-      showToast('Could not complete subscription right now.', 'error');
+    } catch (err) {
+      showToast(toSafeUserMessage(err, 'Could not complete subscription right now.'), 'error');
     } finally {
       setSubmitting(false);
     }

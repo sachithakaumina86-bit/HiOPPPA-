@@ -13,6 +13,7 @@ import {
   toSafeId,
   toSlug,
 } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { CmsCollection, CmsStatus, Product } from '@/lib/types';
 
 function emptyCollection(): CmsCollection {
@@ -44,6 +45,7 @@ function CollectionsContent() {
   const [saving, setSaving] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const u1 = subscribeAdminCollection<CmsCollection>('collections', setCollections);
@@ -69,8 +71,12 @@ function CollectionsContent() {
   const actor = user ? { uid: user.uid, email: user.email || 'owner' } : undefined;
 
   const handleSave = async (statusOverride?: CmsStatus) => {
-    if (!editing || !actor || !editing.title.trim()) return;
+    if (!editing || !actor || !editing.title.trim()) {
+      setError('Please enter a collection title before saving.');
+      return;
+    }
     setSaving(true);
+    setError(null);
     try {
       const slug = toSlug(editing.slug || editing.title);
       const id = isNew ? toSafeId(slug) : editing.id;
@@ -91,6 +97,8 @@ function CollectionsContent() {
       });
       setNotice(`Saved collection "${payload.title}".`);
       setEditing(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to save collection.'));
     } finally {
       setSaving(false);
     }
@@ -98,11 +106,16 @@ function CollectionsContent() {
 
   const handleDelete = async (col: CmsCollection) => {
     if (!actor) return;
-    await deleteCollection(col.id, {
-      ...actor,
-      summary: `Deleted collection "${col.title}"`,
-    });
-    setNotice(`Deleted collection "${col.title}".`);
+    setError(null);
+    try {
+      await deleteCollection(col.id, {
+        ...actor,
+        summary: `Deleted collection "${col.title}"`,
+      });
+      setNotice(`Deleted collection "${col.title}".`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to delete collection.'));
+    }
   };
 
   return (
@@ -134,6 +147,14 @@ function CollectionsContent() {
               {notice}
             </span>
             <button type="button" onClick={() => setNotice(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        {error && (
+          <div className="p-3.5 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs font-semibold text-[#ba1a1a] flex items-center justify-between">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)}>
               <X className="w-4 h-4" />
             </button>
           </div>

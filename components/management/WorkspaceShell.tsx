@@ -14,7 +14,6 @@ import {
   ChevronDown,
   ClipboardCheck,
   Clock,
-  DollarSign,
   ExternalLink,
   FileCheck2,
   FolderTree,
@@ -22,6 +21,7 @@ import {
   Layers,
   LayoutDashboard,
   LogOut,
+  Mail,
   Menu,
   Package,
   Receipt,
@@ -73,6 +73,7 @@ export type WorkspaceSectionSlug =
   | 'activity'
   | 'finance'
   | 'expenses'
+  | 'newsletter-subscribers'
   | 'users'
   | 'settings'
   | 'audit-logs';
@@ -123,8 +124,8 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Owner Governance',
     items: [
-      { slug: 'finance', moduleKey: 'finance', label: 'Finance & Expenses', icon: DollarSign },
       { slug: 'expenses', moduleKey: 'expenses', label: 'Expense Management', icon: ReceiptText },
+      { slug: 'newsletter-subscribers', moduleKey: 'newsletterSubscribers', label: 'Newsletter Subscribers', icon: Mail },
       { slug: 'users', moduleKey: 'users', label: 'Director Users & RBAC', icon: UserCog },
       { slug: 'settings', moduleKey: 'businessSettings', label: 'Business Settings', icon: Settings },
       { slug: 'audit-logs', moduleKey: 'auditLogs', label: 'Complete Audit Logs', icon: Activity },
@@ -170,7 +171,12 @@ export function WorkspaceShell({
     return `${basePath}${linkHref}`;
   };
 
+  const canViewNotifications = workspaceType === 'owner' || hasPermission('notifications', 'view');
+
   useEffect(() => {
+    if (!canViewNotifications) {
+      return;
+    }
     const unsub = subscribeManagementCollection<NotificationRecord>(
       'notifications',
       (items) => {
@@ -183,11 +189,16 @@ export function WorkspaceShell({
       { orderByField: 'createdAt', direction: 'desc', maxItems: 25 }
     );
     return () => unsub();
-  }, [workspaceType]);
+  }, [canViewNotifications, workspaceType]);
+
+  const visibleNotifications = useMemo(
+    () => (canViewNotifications ? notifications : []),
+    [canViewNotifications, notifications]
+  );
 
   const unreadCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
-    [notifications]
+    () => visibleNotifications.filter((n) => !n.read).length,
+    [visibleNotifications]
   );
 
   const visibleGroups = useMemo(() => {
@@ -199,6 +210,13 @@ export function WorkspaceShell({
         }
         if (workspaceType !== 'owner' && isOwnerOnlyModule(item.moduleKey)) {
           return false;
+        }
+        if (item.slug === 'expenses') {
+          return (
+            workspaceType === 'owner' ||
+            hasPermission('expenses', 'view') ||
+            hasPermission('finance', 'view')
+          );
         }
         return workspaceType === 'owner' || hasPermission(item.moduleKey, 'view');
       }),
@@ -366,96 +384,98 @@ export function WorkspaceShell({
                 <span className="hidden sm:inline">View Storefront</span>
               </Link>
 
-              <div className="relative">
-                <button
-                  type="button"
-                  aria-label="System Notifications"
-                  onClick={() => setNotifOpen((p) => !p)}
-                  className="relative p-2 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-[#171c18] transition-colors"
-                >
-                  <Bell className="w-4 h-4 text-[#1b5e20]" />
-                  {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#4caf50] text-white text-[9px] font-extrabold flex items-center justify-center">
-                      {Math.min(9, unreadCount)}
-                    </span>
-                  )}
-                </button>
+              {canViewNotifications && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-label="System Notifications"
+                    onClick={() => setNotifOpen((p) => !p)}
+                    className="relative p-2 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-[#171c18] transition-colors"
+                  >
+                    <Bell className="w-4 h-4 text-[#1b5e20]" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#4caf50] text-white text-[9px] font-extrabold flex items-center justify-center">
+                        {Math.min(9, unreadCount)}
+                      </span>
+                    )}
+                  </button>
 
-                {notifOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-10"
-                      onClick={() => setNotifOpen(false)}
-                    />
-                    <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl border border-[#e6ebe6] shadow-xl z-20 p-4">
-                      <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#e6ebe6]">
-                        <span className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20] flex items-center gap-1.5">
-                          <ClipboardCheck className="w-3.5 h-3.5" />
-                          <span>Operations Alerts</span>
-                        </span>
-                        {unreadCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void markAllNotificationsRead(
-                                notifications.filter((n) => !n.read).map((n) => n.id)
-                              )
-                            }
-                            className="text-[10px] font-bold text-[#388e3c] hover:underline"
-                          >
-                            Mark all read
-                          </button>
-                        )}
-                      </div>
-                      {notifications.length === 0 ? (
-                        <p className="text-xs text-[#4a554a] py-4 text-center">
-                          No operational notifications yet.
-                        </p>
-                      ) : (
-                        <ul className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                          {notifications.slice(0, 8).map((n) => (
-                            <li
-                              key={n.id}
-                              onClick={() => {
-                                if (!n.read) void markNotificationRead(n.id);
-                                setNotifOpen(false);
-                                router.push(resolveNotificationHref(n.linkHref));
-                              }}
-                              className={`text-xs p-2.5 rounded-lg border cursor-pointer transition-colors ${
-                                n.read
-                                  ? 'bg-[#f5f7f5] border-[#e6ebe6]'
-                                  : 'bg-[#e8f5e9]/70 border-[#a5d6a7]'
-                              }`}
+                  {notifOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-10"
+                        onClick={() => setNotifOpen(false)}
+                      />
+                      <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl border border-[#e6ebe6] shadow-xl z-20 p-4">
+                        <div className="flex items-center justify-between pb-2 mb-2 border-b border-[#e6ebe6]">
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20] flex items-center gap-1.5">
+                            <ClipboardCheck className="w-3.5 h-3.5" />
+                            <span>Operations Alerts</span>
+                          </span>
+                          {unreadCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void markAllNotificationsRead(
+                                  visibleNotifications.filter((n) => !n.read).map((n) => n.id)
+                                )
+                              }
+                              className="text-[10px] font-bold text-[#388e3c] hover:underline"
                             >
-                              <div className="flex items-center justify-between gap-2 mb-0.5">
-                                <span className="text-[10px] font-bold uppercase text-[#1b5e20]">
-                                  {n.category} &bull; {n.severity}
-                                </span>
-                                <span className="text-[10px] text-[#717a6d]">
-                                  {n.createdAt
-                                    ? new Date(n.createdAt).toLocaleDateString()
-                                    : ''}
-                                </span>
-                              </div>
-                              <p className="font-bold text-[#171c18]">{n.title}</p>
-                              <p className="text-[11px] text-[#4a554a] leading-snug">{n.message}</p>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      <div className="pt-2 mt-2 border-t border-[#e6ebe6] text-center">
-                        <Link
-                          href={`${basePath}/notifications`}
-                          onClick={() => setNotifOpen(false)}
-                          className="text-[11px] font-bold text-[#1b5e20] hover:underline"
-                        >
-                          Open Notifications Center &rarr;
-                        </Link>
+                              Mark all read
+                            </button>
+                          )}
+                        </div>
+                        {visibleNotifications.length === 0 ? (
+                          <p className="text-xs text-[#4a554a] py-4 text-center">
+                            No operational notifications yet.
+                          </p>
+                        ) : (
+                          <ul className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                            {visibleNotifications.slice(0, 8).map((n) => (
+                              <li
+                                key={n.id}
+                                onClick={() => {
+                                  if (!n.read) void markNotificationRead(n.id);
+                                  setNotifOpen(false);
+                                  router.push(resolveNotificationHref(n.linkHref));
+                                }}
+                                className={`text-xs p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                                  n.read
+                                    ? 'bg-[#f5f7f5] border-[#e6ebe6]'
+                                    : 'bg-[#e8f5e9]/70 border-[#a5d6a7]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 mb-0.5">
+                                  <span className="text-[10px] font-bold uppercase text-[#1b5e20]">
+                                    {n.category} &bull; {n.severity}
+                                  </span>
+                                  <span className="text-[10px] text-[#717a6d]">
+                                    {n.createdAt
+                                      ? new Date(n.createdAt).toLocaleDateString()
+                                      : ''}
+                                  </span>
+                                </div>
+                                <p className="font-bold text-[#171c18]">{n.title}</p>
+                                <p className="text-[11px] text-[#4a554a] leading-snug">{n.message}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <div className="pt-2 mt-2 border-t border-[#e6ebe6] text-center">
+                          <Link
+                            href={`${basePath}/notifications`}
+                            onClick={() => setNotifOpen(false)}
+                            className="text-[11px] font-bold text-[#1b5e20] hover:underline"
+                          >
+                            Open Notifications Center &rarr;
+                          </Link>
+                        </div>
                       </div>
-                    </div>
-                  </>
-                )}
-              </div>
+                    </>
+                  )}
+                </div>
+              )}
 
               <div className="relative">
                 <button

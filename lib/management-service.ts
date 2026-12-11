@@ -18,6 +18,7 @@ import {
 } from 'firebase/firestore';
 import { logAdminActivity, normalizeDoc, stripUndefined, toSafeId } from './cms-service';
 import { COMPANY_INFO, SHIPPING_CONFIG } from './catalog';
+import { inferExpenseCostScope } from './expense-validation';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
   isValidEmail,
@@ -37,6 +38,7 @@ import {
   CustomerRecord,
   ExpenseRecord,
   InventoryItem,
+  NewsletterSubscriberRecord,
   NotificationRecord,
   OrderItem,
   OrderRecord,
@@ -468,46 +470,53 @@ export async function syncInventoryFromProducts(
   products: Product[],
   actor: ManagementActor
 ): Promise<number> {
-  const existingSnap = await getDocs(collection(db, 'inventory'));
-  const existingIds = new Set(existingSnap.docs.map((d) => d.id));
-  const missing = products.filter((p) => p.id && !existingIds.has(p.id));
-  if (missing.length === 0) return 0;
+  try {
+    const existingSnap = await getDocs(collection(db, 'inventory'));
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const missing = products.filter((p) => p.id && !existingIds.has(p.id));
+    if (missing.length === 0) return 0;
 
-  const batch = writeBatch(db);
-  for (const p of missing.slice(0, 150)) {
-    const qty = Math.max(0, Math.round(p.stockQuantity || 0));
-    const reorderLevel = 10;
-    const { invStatus } = computeStockStatus(qty, reorderLevel);
-    batch.set(doc(db, 'inventory', p.id), {
-      id: p.id,
-      productId: p.id,
-      sku: sanitizeSingleLine(p.sku || p.id.toUpperCase(), 64),
-      productName: sanitizeSingleLine(p.name, 200),
-      brand: sanitizeSingleLine(p.brand, 120),
-      category: sanitizeSingleLine(p.mainCategoryLabel || p.mainCategory, 120),
-      currentStock: qty,
-      reservedStock: 0,
-      reorderLevel,
-      unitCostLkr: 0,
-      sellingPriceLkr: Math.max(0, Math.round(p.priceLkr || 0)),
-      warehouseLocation: 'Matara Main Warehouse',
-      batchCode: sanitizeSingleLine(p.lotCode || '', 80),
-      status: invStatus,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    const batch = writeBatch(db);
+    for (const p of missing.slice(0, 150)) {
+      const qty = Math.max(0, Math.round(p.stockQuantity || 0));
+      const reorderLevel = 10;
+      const { invStatus } = computeStockStatus(qty, reorderLevel);
+      batch.set(
+        doc(db, 'inventory', p.id),
+        stripUndefined({
+          id: p.id,
+          productId: p.id,
+          sku: sanitizeSingleLine(p.sku || p.id.toUpperCase(), 64),
+          productName: sanitizeSingleLine(p.name, 200),
+          brand: sanitizeSingleLine(p.brand, 120),
+          category: sanitizeSingleLine(p.mainCategoryLabel || p.mainCategory, 120),
+          currentStock: qty,
+          reservedStock: 0,
+          reorderLevel,
+          unitCostLkr: actor.role === 'owner' ? 0 : undefined,
+          sellingPriceLkr: Math.max(0, Math.round(p.priceLkr || 0)),
+          warehouseLocation: 'Matara Main Warehouse',
+          batchCode: sanitizeSingleLine(p.lotCode || '', 80),
+          status: invStatus,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    }
+
+    await batch.commit();
+    await writeAuditLog({
+      actor,
+      module: 'inventory',
+      action: 'sync',
+      entityType: 'inventory',
+      entityId: 'catalog_sync',
+      summary: `Initialized ${missing.length} inventory warehouse records from shared products catalog.`,
     });
+    return missing.length;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'inventory');
   }
-
-  await batch.commit();
-  await writeAuditLog({
-    actor,
-    module: 'inventory',
-    action: 'sync',
-    entityType: 'inventory',
-    entityId: 'catalog_sync',
-    summary: `Initialized ${missing.length} inventory warehouse records from shared products catalog.`,
-  });
-  return missing.length;
 }
 
 export async function adjustInventoryStock(params: {
@@ -590,7 +599,9 @@ export async function adjustInventoryStock(params: {
         unitCostLkr:
           actor.role === 'owner'
             ? Math.max(0, Math.round(params.unitCostLkr ?? invData?.unitCostLkr ?? 0))
-            : Math.max(0, Math.round(invData?.unitCostLkr ?? 0)),
+            : typeof invData?.unitCostLkr === 'number'
+            ? Math.max(0, Math.round(invData.unitCostLkr))
+            : undefined,
         sellingPriceLkr: Math.max(
           0,
           Math.round(prodData?.priceLkr ?? invData?.sellingPriceLkr ?? params.product?.priceLkr ?? 0)
@@ -683,9 +694,15 @@ export async function updateInventoryItemMeta(
   const { invStatus } = computeStockStatus(Math.max(0, Math.round(item.currentStock)), reorder);
   try {
     const snap = await getDoc(refDoc);
-    const existingCost = snap.exists() ? Math.max(0, Math.round(snap.data().unitCostLkr || 0)) : 0;
+    const existingRawCost = snap.exists() ? snap.data()?.unitCostLkr : undefined;
+    const hasExistingNumericCost = typeof existingRawCost === 'number';
+    const existingCost = hasExistingNumericCost ? Math.max(0, Math.round(existingRawCost)) : 0;
     const resolvedUnitCost =
-      actor.role === 'owner' ? Math.max(0, Math.round(item.unitCostLkr || 0)) : existingCost;
+      actor.role === 'owner'
+        ? Math.max(0, Math.round(item.unitCostLkr || 0))
+        : hasExistingNumericCost
+        ? existingCost
+        : undefined;
 
     await setDoc(
       refDoc,
@@ -715,11 +732,11 @@ export async function updateInventoryItemMeta(
       entityId: safeId,
       summary:
         actor.role === 'owner'
-          ? `Updated inventory cost/threshold for ${item.productName} (cost: Rs. ${resolvedUnitCost.toLocaleString()}, reorder: ${reorder}).`
+          ? `Updated inventory cost/threshold for ${item.productName} (cost: Rs. ${(resolvedUnitCost ?? 0).toLocaleString()}, reorder: ${reorder}).`
           : `Updated warehouse threshold/batch for ${item.productName} (reorder: ${reorder}, warehouse: ${sanitizeSingleLine(item.warehouseLocation, 80)}).`,
       updatedValues:
         actor.role === 'owner'
-          ? `unitCost=${resolvedUnitCost}, reorder=${reorder}`
+          ? `unitCost=${resolvedUnitCost ?? 0}, reorder=${reorder}`
           : `reorder=${reorder}, batch=${sanitizeSingleLine(item.batchCode || '', 80)}`,
     });
   } catch (err) {
@@ -959,7 +976,12 @@ export async function createManualOrder(params: {
                 currentStock: clampedStock,
                 reservedStock: invData?.reservedStock ?? 0,
                 reorderLevel,
-                unitCostLkr: Math.max(0, Math.round(invData?.unitCostLkr ?? 0)),
+                unitCostLkr:
+                  typeof invData?.unitCostLkr === 'number'
+                    ? Math.max(0, Math.round(invData.unitCostLkr))
+                    : actor.role === 'owner'
+                    ? 0
+                    : undefined,
                 sellingPriceLkr: Math.max(
                   0,
                   Math.round(prodData?.priceLkr ?? invData?.sellingPriceLkr ?? entry.fallbackProd.priceLkr ?? 0)
@@ -1358,6 +1380,12 @@ export async function updateOrderStatusAndNotes(params: {
       const createdAtVal =
         txSnap.exists() && txSnap.data()?.createdAt ? txSnap.data().createdAt : serverTimestamp();
 
+      const rawTxDate =
+        typeof params.order.createdAt === 'string' ? params.order.createdAt.trim().slice(0, 10) : '';
+      const safeTxDate = /^\d{4}-\d{2}-\d{2}$/.test(rawTxDate)
+        ? rawTxDate
+        : new Date().toISOString().slice(0, 10);
+
       tx.set(
         txRef,
         {
@@ -1367,7 +1395,7 @@ export async function updateOrderStatusAndNotes(params: {
           amountLkr: Math.max(0, Math.round(nextTotal)),
           paymentMethod: liveOrder.paymentMethod,
           paymentStatus: txPaid,
-          transactionDate: (params.order.createdAt || new Date().toISOString()).slice(0, 10),
+          transactionDate: safeTxDate,
           recordedByEmail: actor.email,
           createdAt: createdAtVal,
         },
@@ -1399,10 +1427,17 @@ export async function updateOrderStatusAndNotes(params: {
 
     // Best-effort coupon usage counter increment on first confirmation (guarded against Director without coupons.edit)
     if (couponCodeToIncrement) {
-      await updateDoc(doc(db, 'coupons', toSafeId(couponCodeToIncrement, 'cp')), {
-        usedCount: increment(1),
-        updatedAt: serverTimestamp(),
-      }).catch(() => {});
+      const cleanCouponDocId = couponCodeToIncrement
+        .trim()
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '')
+        .slice(0, 32);
+      if (cleanCouponDocId) {
+        await updateDoc(doc(db, 'coupons', cleanCouponDocId), {
+          usedCount: increment(1),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
     }
 
     for (const alert of triggeredAlerts) {
@@ -1791,7 +1826,9 @@ export async function receivePurchaseOrder(
               unitCostLkr:
                 actor.role === 'owner'
                   ? Math.max(0, Math.round(entry.meta.unitCostLkr > 0 ? entry.meta.unitCostLkr : invData?.unitCostLkr ?? 0))
-                  : Math.max(0, Math.round(invData?.unitCostLkr ?? 0)),
+                  : typeof invData?.unitCostLkr === 'number'
+                  ? Math.max(0, Math.round(invData.unitCostLkr))
+                  : undefined,
               sellingPriceLkr: Math.max(
                 0,
                 Math.round(prodData?.priceLkr ?? invData?.sellingPriceLkr ?? 0)
@@ -2187,6 +2224,7 @@ export async function saveExpenseRecord(
       outstandingBalanceLkr: outstanding,
       paymentDate: expense.expenseDate,
       attachmentCount: prev?.attachmentCount ?? 0,
+      costScope: inferExpenseCostScope(expense.category, expense.categoryId, expense.costScope),
       notes: sanitizePlainText(expense.notes || '', 400),
       recordedByUid: prev?.recordedByUid || actor.uid,
       recordedByEmail: prev?.recordedByEmail || actor.email,
@@ -2259,6 +2297,33 @@ export async function savePaymentRecord(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `payments/${safeId}`);
+  }
+}
+
+export async function deleteNewsletterSubscriber(
+  subscriber: NewsletterSubscriberRecord,
+  actor: ManagementActor
+): Promise<void> {
+  if (actor.role !== 'owner') {
+    throw new Error('Only the business Owner can delete newsletter subscriber records.');
+  }
+  const safeId = sanitizeSingleLine(subscriber.id, 128);
+  if (!safeId || !/^[a-zA-Z0-9_-]+$/.test(safeId)) {
+    throw new Error('Invalid newsletter subscriber ID.');
+  }
+  const subRef = doc(db, 'newsletter_subscribers', safeId);
+  try {
+    await deleteDoc(subRef);
+    await writeAuditLog({
+      actor,
+      module: 'newsletterSubscribers',
+      action: 'delete',
+      entityType: 'newsletter_subscribers',
+      entityId: safeId,
+      summary: `Removed newsletter subscriber ${subscriber.email} (source: ${subscriber.source || 'storefront'}).`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `newsletter_subscribers/${safeId}`);
   }
 }
 

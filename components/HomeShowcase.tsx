@@ -32,7 +32,7 @@ import {
 import { formatLkr } from '@/lib/catalog';
 import { HERO_DEFAULT_VIDEO_URL } from '@/lib/cms-defaults';
 import { resolveHeroVideoUrl, toTelHref, toWhatsAppHref } from '@/lib/cms-service';
-import { toSafeHref } from '@/lib/security';
+import { toSafeHref, toSafeUserMessage } from '@/lib/security';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { HomepageSection } from '@/lib/types';
 import { useCms } from './CmsContext';
@@ -130,8 +130,8 @@ export function HomeShowcase() {
       await saveNewsletterSubscription(data.email || newsletterEmail.trim(), 'homepage');
       setNewsletterEmail('');
       showToast('Gamsahamnida! You are subscribed to HI OPPA updates.');
-    } catch {
-      showToast('Unable to save subscription right now.', 'error');
+    } catch (err) {
+      showToast(toSafeUserMessage(err, 'Unable to save subscription right now.'), 'error');
     } finally {
       setNewsletterBusy(false);
     }

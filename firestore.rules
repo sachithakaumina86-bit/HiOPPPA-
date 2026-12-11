@@ -52,6 +52,7 @@ service cloud.firestore {
     function hasDirectorPermission(moduleKey, action) {
       return hasActiveDirectorProfile()
         && moduleKey != 'users'
+        && moduleKey != 'newsletterSubscribers'
         && (moduleKey in get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions)
         && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey].view == true
         && get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data.permissions[moduleKey][action] == true;
@@ -580,7 +581,7 @@ service cloud.firestore {
         && (!('attachmentCount' in data) || isNonNegNumber(data.attachmentCount))
         && (!('recurringConfigId' in data) || isValidString(data.recurringConfigId, 0, 128))
         && (!('recurringDueDate' in data) || isValidString(data.recurringDueDate, 0, 20))
-        && (!('costScope' in data) || (data.costScope == 'operating_overhead' || data.costScope == 'landed_import'))
+        && (!('costScope' in data) || (data.costScope == 'operating_overhead' || data.costScope == 'landed_import' || data.costScope == 'operating'))
         && (!('notes' in data) || isValidString(data.notes, 0, 400))
         && isValidString(data.recordedByUid, 1, 128)
         && isValidString(data.recordedByEmail, 3, 160)
@@ -695,7 +696,7 @@ service cloud.firestore {
         && (!('description' in data) || isValidString(data.description, 0, 400))
         && isNonNegNumber(data.baseAmountLkr) && data.baseAmountLkr > 0
         && data.amountLkr == data.baseAmountLkr
-        && (data.costScope == 'operating_overhead' || data.costScope == 'landed_import')
+        && (data.costScope == 'operating_overhead' || data.costScope == 'landed_import' || data.costScope == 'operating')
         && (data.frequency == 'weekly' || data.frequency == 'monthly' || data.frequency == 'yearly')
         && isValidString(data.startDate, 4, 20)
         && isValidString(data.nextDueDate, 4, 20)
@@ -963,7 +964,17 @@ service cloud.firestore {
 
     // Shared Public CMS & Operational Catalog Collections
     match /products/{productId} {
-      allow get: if isValidId(productId) && (existing().status == 'published' || isOwnerAdmin() || hasDirectorPermission('products', 'view'));
+      allow get: if isValidId(productId) && (
+        existing().status == 'published'
+        || isOwnerAdmin()
+        || hasDirectorPermission('products', 'view')
+        || hasDirectorPermission('inventory', 'view')
+        || hasDirectorPermission('walkInSales', 'view')
+        || hasDirectorPermission('orders', 'edit')
+        || hasDirectorPermission('orders', 'approve')
+        || hasDirectorPermission('purchaseOrders', 'approve')
+        || hasDirectorPermission('returns', 'approve')
+      );
       allow list: if resource.data.status == 'published' || isOwnerAdmin() || hasDirectorPermission('products', 'view');
       allow create: if isValidId(productId)
         && (isOwnerAdmin() || hasDirectorPermission('products', 'create'))
@@ -1348,8 +1359,20 @@ service cloud.firestore {
     }
 
     match /inventory/{invId} {
-      allow get: if isValidId(invId) && (isOwner() || hasDirectorPermission('inventory', 'view'));
-      allow list: if isOwner() || hasDirectorPermission('inventory', 'view');
+      allow get: if isValidId(invId) && (
+        isOwner()
+        || hasDirectorPermission('inventory', 'view')
+        || hasDirectorPermission('walkInSales', 'view')
+        || hasDirectorPermission('finance', 'view')
+        || hasDirectorPermission('orders', 'edit')
+        || hasDirectorPermission('orders', 'approve')
+        || hasDirectorPermission('purchaseOrders', 'approve')
+        || hasDirectorPermission('returns', 'approve')
+      );
+      allow list: if isOwner()
+        || hasDirectorPermission('inventory', 'view')
+        || hasDirectorPermission('walkInSales', 'view')
+        || hasDirectorPermission('finance', 'view');
       allow create: if isValidId(invId)
         && isValidInventoryItem(incoming(), invId)
         && incoming().createdAt == request.time
@@ -1382,7 +1405,7 @@ service cloud.firestore {
               || hasDirectorPermission('returns', 'approve')
               || hasDirectorPermission('walkInSales', 'create')
               || hasDirectorPermission('walkInSales', 'edit'))
-            && ((!('unitCostLkr' in incoming()) && !('unitCostLkr' in existing()))
+            && ((!('unitCostLkr' in existing()) && (!('unitCostLkr' in incoming()) || incoming().unitCostLkr == 0))
               || ('unitCostLkr' in incoming() && 'unitCostLkr' in existing() && incoming().unitCostLkr == existing().unitCostLkr)))
         );
       allow delete: if isValidId(invId) && (isOwner() || hasDirectorPermission('inventory', 'delete'));
@@ -1448,7 +1471,14 @@ service cloud.firestore {
     }
 
     match /customers/{custId} {
-      allow get: if isValidId(custId) && (isOwner() || hasDirectorPermission('customers', 'view') || hasDirectorPermission('walkInSales', 'view'));
+      allow get: if isValidId(custId) && (
+        isOwner()
+        || hasDirectorPermission('customers', 'view')
+        || hasDirectorPermission('walkInSales', 'view')
+        || hasDirectorPermission('orders', 'create')
+        || hasDirectorPermission('orders', 'edit')
+        || hasDirectorPermission('orders', 'approve')
+      );
       allow list: if isOwner() || hasDirectorPermission('customers', 'view') || hasDirectorPermission('walkInSales', 'view');
       allow create: if isValidId(custId)
         && isValidCustomerRecord(incoming(), custId)
@@ -1746,7 +1776,8 @@ service cloud.firestore {
           (isOwner() && incoming().actorRole == 'owner')
           || (hasActiveDirectorProfile()
             && incoming().actorRole == 'director'
-            && incoming().module != 'users')
+            && incoming().module != 'users'
+            && incoming().module != 'newsletterSubscribers')
         );
       allow update, delete: if false;
     }
@@ -1786,7 +1817,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Public write-only newsletter and contact concierge intake
+    // Public write-once newsletter intake (duplicates rejected via update: false) & contact concierge intake
     match /newsletter_subscribers/{subscriberId} {
       allow get: if isValidId(subscriberId) && isOwnerAdmin();
       allow list: if isOwnerAdmin();
@@ -1794,9 +1825,11 @@ service cloud.firestore {
         && incoming().keys().hasAll(['email', 'source', 'subscribedAt'])
         && incoming().keys().hasOnly(['email', 'source', 'subscribedAt'])
         && isValidString(incoming().email, 5, 160)
+        && incoming().email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
         && isValidString(incoming().source, 1, 60)
         && incoming().subscribedAt == request.time;
-      allow update, delete: if isValidId(subscriberId) && isOwnerAdmin();
+      allow update: if false;
+      allow delete: if isValidId(subscriberId) && isOwnerAdmin();
     }
 
     match /contact_messages/{messageId} {

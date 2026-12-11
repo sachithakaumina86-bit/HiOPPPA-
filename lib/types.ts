@@ -598,6 +598,7 @@ export type DirectorModuleKey =
   | 'finance'
   | 'expenses'
   | 'walkInSales'
+  | 'newsletterSubscribers'
   | 'users'
   | 'businessSettings'
   | 'auditLogs';
@@ -821,7 +822,7 @@ export type ExpensePaymentMethod = 'cash' | 'bank_transfer' | 'card' | 'cheque' 
 
 export type ExpensePaymentStatus = 'paid' | 'partially_paid' | 'unpaid';
 
-export type ExpenseCostScope = 'operating' | 'landed_import';
+export type ExpenseCostScope = 'operating_overhead' | 'landed_import';
 
 export type RecurringFrequency = 'weekly' | 'monthly' | 'yearly';
 
@@ -1049,3 +1050,9 @@ export interface BusinessSettings {
   updatedAt?: string;
 }
 
+export interface NewsletterSubscriberRecord {
+  id: string;
+  email: string;
+  source: string;
+  subscribedAt?: string;
+}

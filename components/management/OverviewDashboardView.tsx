@@ -877,22 +877,13 @@ export function OverviewDashboardView({
               Financial Overview
             </h3>
             <div className="flex flex-wrap items-center gap-3">
-              {canViewExpenses && (
+              {(canViewExpenses || canViewFinance) && (
                 <Link
                   href={`${basePath}/expenses`}
                   className="text-[11px] font-bold text-[#1b5e20] hover:underline flex items-center gap-1"
                 >
                   <Receipt className="w-3 h-3" />
-                  <span>Expense Management</span>
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
-              )}
-              {canViewFinance && (
-                <Link
-                  href={`${basePath}/finance`}
-                  className="text-[11px] font-bold text-[#388e3c] hover:underline flex items-center gap-1"
-                >
-                  <span>Open Finance &amp; Ledger</span>
+                  <span>Open Expense Management &amp; Ledger</span>
                   <ArrowRight className="w-3 h-3" />
                 </Link>
               )}

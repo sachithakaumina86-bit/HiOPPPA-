@@ -36,6 +36,7 @@ import {
   DEFAULT_WEBSITE_SETTINGS,
   DEFAULT_DIRECTOR_EMAIL,
   HERO_DEFAULT_VIDEO_URL,
+  OWNER_FIREBASE_UID,
 } from './cms-defaults';
 import { auth, db, handleFirestoreError, OperationType, storage } from './firebase';
 import {
@@ -354,9 +355,14 @@ let catalogSyncPromise: Promise<void> | null = null;
 
 async function autoSyncCatalogIfNeeded(actor?: { uid: string; email: string }): Promise<void> {
   if (catalogInitializedCache) return;
+  const activeUid = actor?.uid || auth.currentUser?.uid || '';
+  if (activeUid !== OWNER_FIREBASE_UID) {
+    // Only the primary Owner can initialize Owner-only storefront singleton documents
+    return;
+  }
   if (!catalogSyncPromise) {
     const effectiveActor = actor || {
-      uid: auth.currentUser?.uid || 'system',
+      uid: activeUid || OWNER_FIREBASE_UID,
       email: auth.currentUser?.email || 'hioppa.lk@gmail.com',
     };
     catalogSyncPromise = ensureStorefrontSynced(effectiveActor)
@@ -375,7 +381,39 @@ export async function saveProduct(
   actor?: { uid: string; email: string; action: string; summary: string }
 ): Promise<void> {
   await autoSyncCatalogIfNeeded(actor);
-  return saveEntityDoc('products', product.id, product, actor);
+  const safeName = (product.name || 'HI OPPA Korean Product').trim().slice(0, 200) || 'HI OPPA Korean Product';
+  const safeId = toSafeId(product.id || product.slug || safeName, 'prod');
+  const safeBrand = (product.brand || 'HI OPPA').trim().slice(0, 120) || 'HI OPPA';
+  const safeMainCategory = (product.mainCategory || 'k-beauty').trim().slice(0, 120) || 'k-beauty';
+  const safeMainCategoryLabel = (product.mainCategoryLabel || safeMainCategory).trim().slice(0, 120) || 'K-Beauty';
+  const normalizedProduct: Product = {
+    ...product,
+    id: safeId,
+    slug: toSlug(product.slug || safeName) || safeId,
+    sku: (product.sku || safeId.toUpperCase()).trim().slice(0, 64) || safeId.toUpperCase(),
+    name: safeName,
+    brand: safeBrand,
+    brandSlug: toSlug(product.brandSlug || safeBrand) || 'hi-oppa',
+    mainCategory: safeMainCategory,
+    mainCategoryLabel: safeMainCategoryLabel,
+    subcategory: (product.subcategory || safeMainCategoryLabel).trim().slice(0, 120) || safeMainCategoryLabel,
+    shortDescription: (product.shortDescription || safeName).trim().slice(0, 500) || safeName,
+    description: (product.description || product.shortDescription || safeName).trim().slice(0, 6000) || safeName,
+    priceLkr: Math.max(0, Math.round(Number(product.priceLkr) || 0)),
+    originTag: (product.originTag || 'Seoul, South Korea').trim().slice(0, 80) || 'Seoul, South Korea',
+    stockQuantity: Math.max(0, Math.round(Number(product.stockQuantity) || 0)),
+    availabilityStatus: product.availabilityStatus || 'in_stock',
+    rating: Math.min(5, Math.max(0, Number.isFinite(Number(product.rating)) ? Number(product.rating) : 5)),
+    reviewCount: Math.max(0, Math.round(Number(product.reviewCount) || 0)),
+    lotCode: (product.lotCode || 'KR-BATCH-01').trim().slice(0, 80) || 'KR-BATCH-01',
+    packSummary: (product.packSummary || 'Standard Pack').trim().slice(0, 120) || 'Standard Pack',
+    benefits: Array.isArray(product.benefits) ? product.benefits.slice(0, 40) : [],
+    usageSteps: Array.isArray(product.usageSteps) ? product.usageSteps.slice(0, 20) : [],
+    keyIngredients: Array.isArray(product.keyIngredients) ? product.keyIngredients.slice(0, 40) : [],
+    variants: Array.isArray(product.variants) ? product.variants.slice(0, 30) : [],
+    status: product.status || 'published',
+  };
+  return saveEntityDoc('products', safeId, normalizedProduct, actor);
 }
 
 export async function deleteProduct(
@@ -470,31 +508,35 @@ export async function reorderHomepageSections(
   sections: HomepageSection[],
   actor?: { uid: string; email: string }
 ): Promise<void> {
-  await autoSyncCatalogIfNeeded(actor);
-  const batch = writeBatch(db);
-  for (let i = 0; i < sections.length; i++) {
-    const s = sections[i];
-    const refDoc = doc(db, 'homepageSections', s.id);
-    const snap = await getDoc(refDoc);
-    const cleaned = stripUndefined({ ...s, order: i + 1 }) as Record<string, unknown>;
-    delete cleaned.createdAt;
-    delete cleaned.updatedAt;
-    batch.set(refDoc, {
-      ...cleaned,
-      createdAt: snap.exists() ? snap.data().createdAt || serverTimestamp() : serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-  await batch.commit();
-  if (actor) {
-    await logAdminActivity({
-      actorUid: actor.uid,
-      actorEmail: actor.email,
-      action: 'reorder',
-      entityType: 'homepageSections',
-      entityId: 'all',
-      summary: 'Updated homepage section display order.',
-    });
+  try {
+    await autoSyncCatalogIfNeeded(actor);
+    const batch = writeBatch(db);
+    for (let i = 0; i < sections.length; i++) {
+      const s = sections[i];
+      const refDoc = doc(db, 'homepageSections', s.id);
+      const snap = await getDoc(refDoc);
+      const cleaned = stripUndefined({ ...s, order: i + 1 }) as Record<string, unknown>;
+      delete cleaned.createdAt;
+      delete cleaned.updatedAt;
+      batch.set(refDoc, {
+        ...cleaned,
+        createdAt: snap.exists() ? snap.data().createdAt || serverTimestamp() : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    if (actor) {
+      await logAdminActivity({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        action: 'reorder',
+        entityType: 'homepageSections',
+        entityId: 'all',
+        summary: 'Updated homepage section display order.',
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'homepageSections');
   }
 }
 

@@ -104,11 +104,16 @@ function PoliciesContent() {
 
   const handleDelete = async (policy: WebsitePolicy) => {
     if (!actor) return;
-    await deletePolicy(policy.id, {
-      ...actor,
-      summary: `Deleted policy "${policy.title}"`,
-    });
-    setNotice(`Deleted policy "${policy.title}".`);
+    setError(null);
+    try {
+      await deletePolicy(policy.id, {
+        ...actor,
+        summary: `Deleted policy "${policy.title}"`,
+      });
+      setNotice(`Deleted policy "${policy.title}".`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to delete policy.'));
+    }
   };
 
   return (
@@ -139,6 +144,14 @@ function PoliciesContent() {
               {notice}
             </span>
             <button type="button" onClick={() => setNotice(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        {error && (
+          <div className="p-3.5 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs font-semibold text-[#ba1a1a] flex items-center justify-between">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)}>
               <X className="w-4 h-4" />
             </button>
           </div>

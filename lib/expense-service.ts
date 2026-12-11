@@ -753,16 +753,19 @@ export async function uploadExpenseReceipt(
         );
       }
       const dataUrl = await readFileAsDataUrl(file);
-      await setDoc(doc(db, 'expenseReceiptBlobs', attId), {
-        id: attId,
-        expenseId: safeExpId,
-        contentType: resolvedContentType === 'image/jpg' ? 'image/jpeg' : resolvedContentType,
-        sizeBytes: file.size,
-        dataUrl,
-        uploadedByUid: actor.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      try {
+        await setDoc(doc(db, 'expenseReceiptBlobs', attId), {
+          id: attId,
+          contentType: resolvedContentType === 'image/jpg' ? 'image/jpeg' : resolvedContentType,
+          sizeBytes: file.size,
+          dataUrl,
+          uploadedByUid: actor.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (blobErr) {
+        handleFirestoreError(blobErr, OperationType.CREATE, `expenseReceiptBlobs/${attId}`);
+      }
       resolvedStoragePath = `blob:${attId}`;
     } else {
       throw new Error(payload.error || 'Failed to upload receipt file.');
@@ -1086,118 +1089,122 @@ export async function generateDueRecurringExpenses(
 
   const dueConfigs = configs.filter((c) => c.active && c.nextDueDate && c.nextDueDate <= todayIso);
 
-  for (const cfg of dueConfigs) {
-    let cursorDueDate = cfg.nextDueDate;
-    // Cap catch-up loops per click at 12 periods to avoid runaway schedules
-    let safety = 0;
-    while (cursorDueDate && cursorDueDate <= todayIso && safety < 12) {
-      safety += 1;
-      const dueTag = cursorDueDate.replace(/-/g, '');
-      const expId = toSafeId(`exp_rec_${cfg.id.slice(0, 40)}_${dueTag}`, 'exp');
-      const recRef = doc(db, 'recurringExpenses', cfg.id);
-      const expRef = doc(db, 'expenses', expId);
-      const nextDate = computeNextDueDate(cursorDueDate, cfg.frequency);
+  try {
+    for (const cfg of dueConfigs) {
+      let cursorDueDate = cfg.nextDueDate;
+      // Cap catch-up loops per click at 12 periods to avoid runaway schedules
+      let safety = 0;
+      while (cursorDueDate && cursorDueDate <= todayIso && safety < 12) {
+        safety += 1;
+        const dueTag = cursorDueDate.replace(/-/g, '');
+        const expId = toSafeId(`exp_rec_${cfg.id.slice(0, 40)}_${dueTag}`, 'exp');
+        const recRef = doc(db, 'recurringExpenses', cfg.id);
+        const expRef = doc(db, 'expenses', expId);
+        const nextDate = computeNextDueDate(cursorDueDate, cfg.frequency);
 
-      const createdThisIteration = await runTransaction(db, async (tx) => {
-        const [recSnap, expSnap] = await Promise.all([tx.get(recRef), tx.get(expRef)]);
-        if (!recSnap.exists()) return 'stop' as const;
-        const liveRec = recSnap.data() as RecurringExpenseConfig;
-        if (!liveRec.active || liveRec.nextDueDate !== cursorDueDate) {
-          return 'stop' as const;
-        }
+        const createdThisIteration = await runTransaction(db, async (tx) => {
+          const [recSnap, expSnap] = await Promise.all([tx.get(recRef), tx.get(expRef)]);
+          if (!recSnap.exists()) return 'stop' as const;
+          const liveRec = recSnap.data() as RecurringExpenseConfig;
+          if (!liveRec.active || liveRec.nextDueDate !== cursorDueDate) {
+            return 'stop' as const;
+          }
 
-        if (expSnap.exists()) {
-          // Advance nextDueDate so schedule doesn't stay stuck on an already-generated date
+          if (expSnap.exists()) {
+            // Advance nextDueDate so schedule doesn't stay stuck on an already-generated date
+            tx.update(recRef, {
+              nextDueDate: nextDate,
+              lastGeneratedDate: cursorDueDate,
+              updatedAt: serverTimestamp(),
+            });
+            return 'duplicate' as const;
+          }
+
+          const amount = Math.max(1, Math.round(liveRec.amountLkr || 0));
+          const expNum = `EXP-REC-${dueTag.slice(-6)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
+
+          tx.set(
+            expRef,
+            stripUndefined({
+              id: expId,
+              expenseNumber: expNum,
+              title: sanitizeSingleLine(liveRec.name, 160),
+              category: makeSlug(liveRec.categoryName || liveRec.categoryId),
+              categoryId: liveRec.categoryId,
+              categoryName: liveRec.categoryName,
+              description: sanitizePlainText(
+                liveRec.description || `Scheduled ${liveRec.frequency} recurring expense (${cursorDueDate})`,
+                800
+              ),
+              baseAmountLkr: amount,
+              additionalChargesLkr: 0,
+              taxLkr: 0,
+              discountLkr: 0,
+              finalAmountLkr: amount,
+              amountLkr: amount,
+              vendor: sanitizeSingleLine(liveRec.vendor || 'Recurring Payee', 120),
+              referenceNumber: `REC-${dueTag}`,
+              expenseDate: cursorDueDate,
+              paymentMethod: 'bank_transfer',
+              paymentStatus: 'unpaid',
+              amountPaidLkr: 0,
+              outstandingBalanceLkr: amount,
+              paymentDate: '',
+              paymentReference: '',
+              paymentNotes: 'Generated from recurring schedule — awaiting Owner payment confirmation.',
+              attachmentCount: 0,
+              recurringConfigId: cfg.id,
+              recurringDueDate: cursorDueDate,
+              costScope: inferExpenseCostScope(liveRec.categoryId, liveRec.categoryId, liveRec.costScope),
+              notes: sanitizePlainText(liveRec.notes || '', 400),
+              recordedByUid: actor.uid,
+              recordedByEmail: actor.email,
+              updatedByEmail: actor.email,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+
           tx.update(recRef, {
             nextDueDate: nextDate,
             lastGeneratedDate: cursorDueDate,
             updatedAt: serverTimestamp(),
           });
-          return 'duplicate' as const;
-        }
 
-        const amount = Math.max(1, Math.round(liveRec.amountLkr || 0));
-        const expNum = `EXP-REC-${dueTag.slice(-6)}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
-
-        tx.set(
-          expRef,
-          stripUndefined({
-            id: expId,
-            expenseNumber: expNum,
-            title: sanitizeSingleLine(liveRec.name, 160),
-            category: makeSlug(liveRec.categoryName || liveRec.categoryId),
-            categoryId: liveRec.categoryId,
-            categoryName: liveRec.categoryName,
-            description: sanitizePlainText(
-              liveRec.description || `Scheduled ${liveRec.frequency} recurring expense (${cursorDueDate})`,
-              800
-            ),
-            baseAmountLkr: amount,
-            additionalChargesLkr: 0,
-            taxLkr: 0,
-            discountLkr: 0,
-            finalAmountLkr: amount,
-            amountLkr: amount,
-            vendor: sanitizeSingleLine(liveRec.vendor || 'Recurring Payee', 120),
-            referenceNumber: `REC-${dueTag}`,
-            expenseDate: cursorDueDate,
-            paymentMethod: 'bank_transfer',
-            paymentStatus: 'unpaid',
-            amountPaidLkr: 0,
-            outstandingBalanceLkr: amount,
-            paymentDate: '',
-            paymentReference: '',
-            paymentNotes: 'Generated from recurring schedule — awaiting Owner payment confirmation.',
-            attachmentCount: 0,
-            recurringConfigId: cfg.id,
-            recurringDueDate: cursorDueDate,
-            costScope: inferExpenseCostScope(liveRec.categoryId, liveRec.categoryId, liveRec.costScope),
-            notes: sanitizePlainText(liveRec.notes || '', 400),
-            recordedByUid: actor.uid,
-            recordedByEmail: actor.email,
-            updatedByEmail: actor.email,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
-        );
-
-        tx.update(recRef, {
-          nextDueDate: nextDate,
-          lastGeneratedDate: cursorDueDate,
-          updatedAt: serverTimestamp(),
+          return 'created' as const;
         });
 
-        return 'created' as const;
-      });
-
-      if (createdThisIteration === 'stop') break;
-      if (createdThisIteration === 'duplicate') {
-        skippedDuplicates += 1;
-      } else {
-        generatedCount += 1;
+        if (createdThisIteration === 'stop') break;
+        if (createdThisIteration === 'duplicate') {
+          skippedDuplicates += 1;
+        } else {
+          generatedCount += 1;
+        }
+        cursorDueDate = nextDate;
       }
-      cursorDueDate = nextDate;
     }
-  }
 
-  if (generatedCount > 0) {
-    await writeAuditLog({
-      actor,
-      module: 'expenses',
-      action: 'generate_recurring',
-      entityType: 'recurringExpenses',
-      entityId: 'batch',
-      summary: `Generated ${generatedCount} unpaid recurring expense entry/entries due up to ${todayIso}.`,
-    });
-    await createSystemNotification({
-      title: `${generatedCount} Recurring Expense(s) Due`,
-      message: `${generatedCount} scheduled company expense(s) were logged as Unpaid. Review and confirm payment when settled.`,
-      category: 'payment',
-      severity: 'warning',
-      targetRole: 'all',
-      linkHref: '/expenses',
-    });
-  }
+    if (generatedCount > 0) {
+      await writeAuditLog({
+        actor,
+        module: 'expenses',
+        action: 'generate_recurring',
+        entityType: 'recurringExpenses',
+        entityId: 'batch',
+        summary: `Generated ${generatedCount} unpaid recurring expense entry/entries due up to ${todayIso}.`,
+      });
+      await createSystemNotification({
+        title: `${generatedCount} Recurring Expense(s) Due`,
+        message: `${generatedCount} scheduled company expense(s) were logged as Unpaid. Review and confirm payment when settled.`,
+        category: 'payment',
+        severity: 'warning',
+        targetRole: 'all',
+        linkHref: '/expenses',
+      });
+    }
 
-  return { generatedCount, skippedDuplicates };
+    return { generatedCount, skippedDuplicates };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'recurringExpenses');
+  }
 }

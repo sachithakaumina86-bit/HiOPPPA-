@@ -14,6 +14,7 @@ import {
   toSafeId,
   toSlug,
 } from '@/lib/cms-service';
+import { toSafeUserMessage } from '@/lib/security';
 import { BrandMeta, CategoryMeta, CmsOffer, CmsStatus, Product } from '@/lib/types';
 
 function emptyOffer(): CmsOffer {
@@ -52,6 +53,7 @@ function OffersContent() {
   const [saving, setSaving] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubs = [
@@ -66,8 +68,12 @@ function OffersContent() {
   const actor = user ? { uid: user.uid, email: user.email || 'owner' } : undefined;
 
   const handleSave = async (statusOverride?: CmsStatus) => {
-    if (!editing || !actor || !editing.title.trim()) return;
+    if (!editing || !actor || !editing.title.trim()) {
+      setError('Please enter an offer title before saving.');
+      return;
+    }
     setSaving(true);
+    setError(null);
     try {
       const slug = toSlug(editing.slug || editing.title);
       const id = isNew ? toSafeId(slug) : editing.id;
@@ -86,6 +92,8 @@ function OffersContent() {
       });
       setNotice(`Saved offer "${payload.title}".`);
       setEditing(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to save special offer.'));
     } finally {
       setSaving(false);
     }
@@ -93,11 +101,16 @@ function OffersContent() {
 
   const handleDelete = async (offer: CmsOffer) => {
     if (!actor) return;
-    await deleteOffer(offer.id, {
-      ...actor,
-      summary: `Deleted offer "${offer.title}"`,
-    });
-    setNotice(`Deleted offer "${offer.title}".`);
+    setError(null);
+    try {
+      await deleteOffer(offer.id, {
+        ...actor,
+        summary: `Deleted offer "${offer.title}"`,
+      });
+      setNotice(`Deleted offer "${offer.title}".`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to delete special offer.'));
+    }
   };
 
   const targetChoices = editing
@@ -139,6 +152,14 @@ function OffersContent() {
               {notice}
             </span>
             <button type="button" onClick={() => setNotice(null)}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+        {error && (
+          <div className="p-3.5 rounded-xl bg-[#ffdad6]/60 border border-[#ba1a1a]/30 text-xs font-semibold text-[#ba1a1a] flex items-center justify-between">
+            <span>{error}</span>
+            <button type="button" onClick={() => setError(null)}>
               <X className="w-4 h-4" />
             </button>
           </div>

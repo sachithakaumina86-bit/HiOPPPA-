@@ -450,7 +450,14 @@ export function ReturnsCouponsModule({
                     {canEditCp && (
                       <button
                         type="button"
-                        onClick={() => void saveCouponRecord({ ...cp, active: !cp.active }, actor)}
+                        onClick={() =>
+                          void saveCouponRecord({ ...cp, active: !cp.active }, actor)
+                            .then(() => {
+                              setError(null);
+                              setNotice(`Coupon ${cp.code} ${!cp.active ? 'activated' : 'paused'}.`);
+                            })
+                            .catch((err) => setError(toSafeUserMessage(err, 'Unable to update coupon status.')))
+                        }
                         className="px-3 py-1.5 rounded-lg border border-[#e6ebe6] text-xs font-bold hover:border-[#1b5e20]"
                       >
                         {cp.active ? 'Pause' : 'Activate'}
@@ -459,7 +466,14 @@ export function ReturnsCouponsModule({
                     {canDeleteCp && (
                       <button
                         type="button"
-                        onClick={() => void deleteCouponRecord(cp.code, actor)}
+                        onClick={() =>
+                          void deleteCouponRecord(cp.code, actor)
+                            .then(() => {
+                              setError(null);
+                              setNotice(`Deleted coupon ${cp.code}.`);
+                            })
+                            .catch((err) => setError(toSafeUserMessage(err, 'Unable to delete coupon.')))
+                        }
                         className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
                       >
                         <Trash2 className="w-4 h-4" />

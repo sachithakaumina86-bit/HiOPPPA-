@@ -29,6 +29,7 @@ const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
   'activity',
   'finance',
   'expenses',
+  'newsletter-subscribers',
   'users',
   'settings',
   'audit-logs',

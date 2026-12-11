@@ -58,15 +58,20 @@ function SocialLinksContent() {
 
   const handleToggleEnabled = async (item: SocialLinkItem) => {
     if (!actor) return;
-    await saveSocialLink(
-      { ...item, enabled: !item.enabled },
-      {
-        ...actor,
-        action: 'update',
-        summary: `${item.enabled ? 'Disabled' : 'Enabled'} social link ${item.label}`,
-      }
-    );
-    setNotice(`${item.label} ${item.enabled ? 'hidden from' : 'shown on'} storefront.`);
+    setError(null);
+    try {
+      await saveSocialLink(
+        { ...item, enabled: !item.enabled },
+        {
+          ...actor,
+          action: 'update',
+          summary: `${item.enabled ? 'Disabled' : 'Enabled'} social link ${item.label}`,
+        }
+      );
+      setNotice(`${item.label} ${item.enabled ? 'hidden from' : 'shown on'} storefront.`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to update social media channel.'));
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -106,11 +111,16 @@ function SocialLinksContent() {
 
   const handleDelete = async (item: SocialLinkItem) => {
     if (!actor) return;
-    await deleteSocialLink(item.id, {
-      ...actor,
-      summary: `Removed social link "${item.label}"`,
-    });
-    setNotice(`Deleted social link "${item.label}".`);
+    setError(null);
+    try {
+      await deleteSocialLink(item.id, {
+        ...actor,
+        summary: `Removed social link "${item.label}"`,
+      });
+      setNotice(`Deleted social link "${item.label}".`);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to delete social media channel.'));
+    }
   };
 
   return (

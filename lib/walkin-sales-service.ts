@@ -559,7 +559,12 @@ export async function completeWalkInSale(
               currentStock: clampedStock,
               reservedStock: invData?.reservedStock ?? 0,
               reorderLevel,
-              unitCostLkr: Math.max(0, Math.round(invData?.unitCostLkr ?? 0)),
+              unitCostLkr:
+                typeof invData?.unitCostLkr === 'number'
+                  ? Math.max(0, Math.round(invData.unitCostLkr))
+                  : actor.role === 'owner'
+                  ? 0
+                  : undefined,
               sellingPriceLkr: Math.max(
                 0,
                 Math.round(
