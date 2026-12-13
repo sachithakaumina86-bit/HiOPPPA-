@@ -1143,7 +1143,7 @@ service cloud.firestore {
     }
 
     match /invoices/{invoiceId} {
-      function isValidInvoice(d) {
+      function isValidInvoiceCommon(d) {
         return d.keys().hasAll([
             'id', 'invoiceNumber', 'isDraftNumber', 'status', 'issueDate', 'dueDate',
             'paymentTerms', 'currency', 'customerSnapshot', 'items', 'itemCount',
@@ -1159,24 +1159,25 @@ service cloud.firestore {
             'items', 'itemCount', 'subtotalLkr', 'lineDiscountTotalLkr',
             'invoiceDiscountType', 'invoiceDiscountValue', 'invoiceDiscountAmountLkr',
             'taxRatePercent', 'taxAmountLkr', 'additionalChargeLkr', 'grandTotalLkr',
+            'amountPaidLkr', 'outstandingBalanceLkr', 'paymentCount', 'lastPaymentAt',
             'notes', 'termsAndConditions', 'createdByUid', 'createdByEmail',
-            'createdByRole', 'updatedByUid', 'updatedByEmail', 'issuedAt',
-            'issuedByUid', 'issuedByEmail', 'createdAt', 'updatedAt'
+            'createdByRole', 'updatedByUid', 'updatedByEmail',
+            'issuedAt', 'issuedByUid', 'issuedByEmail',
+            'sentAt', 'sentByUid', 'sentByEmail',
+            'cancelledAt', 'cancelledByUid', 'cancelledByEmail', 'cancellationReason',
+            'createdAt', 'updatedAt'
           ])
           && d.id == invoiceId
           && d.invoiceNumber is string && d.invoiceNumber.size() >= 4 && d.invoiceNumber.size() <= 48
           && d.isDraftNumber is bool
           && (
-            (d.status == 'draft' && d.isDraftNumber == true && !('sequenceNumber' in d) && !('issuedAt' in d))
-            || (d.status == 'issued'
+            (d.status == 'draft' && d.isDraftNumber == true && !('sequenceNumber' in d) && !('issuedAt' in d) && (!('amountPaidLkr' in d) || d.amountPaidLkr == 0))
+            || (d.status in ['issued', 'sent', 'partially_paid', 'paid', 'cancelled']
               && d.isDraftNumber == false
-              && d.sequenceNumber is int && d.sequenceNumber >= 1
-              && d.issuedAt == request.time
-              && d.issuedByUid == request.auth.uid
-              && d.issuedByEmail is string && d.issuedByEmail.size() >= 3 && d.issuedByEmail.size() <= 160
-              && existsAfter(/databases/$(database)/documents/invoiceCounters/main)
-              && getAfter(/databases/$(database)/documents/invoiceCounters/main).data.lastSequence == d.sequenceNumber
-              && getAfter(/databases/$(database)/documents/invoiceCounters/main).data.lastInvoiceId == invoiceId)
+              && d.sequenceNumber is number && d.sequenceNumber >= 1
+              && d.issuedAt is timestamp
+              && d.issuedByUid is string && d.issuedByUid.size() >= 1 && d.issuedByUid.size() <= 128
+              && d.issuedByEmail is string && d.issuedByEmail.size() >= 3 && d.issuedByEmail.size() <= 160)
           )
           && d.issueDate is string && d.issueDate.size() >= 10 && d.issueDate.size() <= 20
           && d.dueDate is string && d.dueDate.size() >= 10 && d.dueDate.size() <= 20
@@ -1189,28 +1190,72 @@ service cloud.firestore {
           && d.customerSnapshot is map
           && d.customerSnapshot.keys().hasAll(['customerType', 'name', 'phone'])
           && d.customerSnapshot.keys().hasOnly(['customerId', 'customerType', 'name', 'companyName', 'phone', 'email', 'addressLine', 'city', 'district', 'taxId'])
-          && (d.customerSnapshot.customerType == 'registered' || d.customerSnapshot.customerType == 'manual')
+          && d.customerSnapshot.customerType in ['registered', 'manual']
           && d.customerSnapshot.name is string && d.customerSnapshot.name.size() >= 2 && d.customerSnapshot.name.size() <= 140
           && d.customerSnapshot.phone is string && d.customerSnapshot.phone.size() >= 7 && d.customerSnapshot.phone.size() <= 30
           && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
-          && d.itemCount is int && d.itemCount == d.items.size()
+          && d.itemCount is number && d.itemCount == d.items.size()
           && d.subtotalLkr is number && d.subtotalLkr >= 0 && d.subtotalLkr <= 100000000
           && d.lineDiscountTotalLkr is number && d.lineDiscountTotalLkr >= 0 && d.lineDiscountTotalLkr <= 100000000
-          && (d.invoiceDiscountType == 'fixed' || d.invoiceDiscountType == 'percentage')
+          && d.invoiceDiscountType in ['fixed', 'percentage']
           && d.invoiceDiscountValue is number && d.invoiceDiscountValue >= 0
           && d.invoiceDiscountAmountLkr is number && d.invoiceDiscountAmountLkr >= 0 && d.invoiceDiscountAmountLkr <= 100000000
           && d.taxRatePercent is number && d.taxRatePercent >= 0 && d.taxRatePercent <= 100
           && d.taxAmountLkr is number && d.taxAmountLkr >= 0 && d.taxAmountLkr <= 100000000
           && d.additionalChargeLkr is number && d.additionalChargeLkr >= 0 && d.additionalChargeLkr <= 100000000
           && d.grandTotalLkr is number && d.grandTotalLkr >= 0 && d.grandTotalLkr <= 100000000
+          && (!('amountPaidLkr' in d) || (d.amountPaidLkr is number && d.amountPaidLkr >= 0 && d.amountPaidLkr <= d.grandTotalLkr))
+          && (!('outstandingBalanceLkr' in d) || (d.outstandingBalanceLkr is number && d.outstandingBalanceLkr >= 0 && d.outstandingBalanceLkr <= d.grandTotalLkr))
+          && (!('paymentCount' in d) || (d.paymentCount is number && d.paymentCount >= 0 && d.paymentCount <= 5000))
+          && (!('lastPaymentAt' in d) || d.lastPaymentAt is timestamp)
+          && (!('sentAt' in d) || d.sentAt is timestamp)
+          && (!('sentByUid' in d) || (d.sentByUid is string && d.sentByUid.size() <= 128))
+          && (!('sentByEmail' in d) || (d.sentByEmail is string && d.sentByEmail.size() <= 160))
+          && (!('cancelledAt' in d) || d.cancelledAt is timestamp)
+          && (!('cancelledByUid' in d) || (d.cancelledByUid is string && d.cancelledByUid.size() <= 128))
+          && (!('cancelledByEmail' in d) || (d.cancelledByEmail is string && d.cancelledByEmail.size() <= 160))
+          && (!('cancellationReason' in d) || (d.cancellationReason is string && d.cancellationReason.size() <= 400))
           && (!('notes' in d) || (d.notes is string && d.notes.size() <= 2000))
           && (!('termsAndConditions' in d) || (d.termsAndConditions is string && d.termsAndConditions.size() <= 2500))
           && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
           && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
-          && (d.createdByRole == 'owner' || d.createdByRole == 'director')
+          && d.createdByRole in ['owner', 'director']
           && (!('updatedByUid' in d) || (d.updatedByUid is string && d.updatedByUid.size() >= 1 && d.updatedByUid.size() <= 128))
           && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160))
           && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      function isFinalisingInvoiceWithCounter(d) {
+        return d.status == 'issued'
+          && d.issuedAt == request.time
+          && d.issuedByUid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/invoiceCounters/main)
+          && getAfter(/databases/$(database)/documents/invoiceCounters/main).data.lastSequence == d.sequenceNumber
+          && getAfter(/databases/$(database)/documents/invoiceCounters/main).data.lastInvoiceId == invoiceId;
+      }
+
+      function canDirInvUpdate() {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        let perms = p.permissions.invoices;
+        let prevStatus = resource.data.status;
+        let nextStatus = request.resource.data.status;
+        let isReversal = ('amountPaidLkr' in resource.data)
+          && ('amountPaidLkr' in request.resource.data)
+          && request.resource.data.amountPaidLkr < resource.data.amountPaidLkr;
+        return exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+          && p.active == true
+          && p.role == 'director'
+          && p.email == request.auth.token.email
+          && ('invoices' in p.permissions)
+          && perms.view == true
+          && (
+            (prevStatus == 'draft' && nextStatus == 'draft' && perms.edit == true)
+            || (prevStatus == 'draft' && nextStatus == 'issued' && (perms.create == true || perms.edit == true))
+            || (prevStatus != 'draft' && prevStatus != 'cancelled' && (
+              ((nextStatus == 'cancelled' || isReversal) && perms.approve == true)
+              || (nextStatus != 'cancelled' && !isReversal && (perms.create == true || perms.edit == true || perms.approve == true))
+            ))
+          );
       }
 
       allow get: if invoiceId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('invoices', 'view'));
@@ -1218,20 +1263,45 @@ service cloud.firestore {
       allow create: if invoiceId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && request.auth != null
         && (isOwner() || hasDirPerm('invoices', 'create'))
-        && isValidInvoice(request.resource.data)
+        && isValidInvoiceCommon(request.resource.data)
+        && (request.resource.data.status == 'draft' || isFinalisingInvoiceWithCounter(request.resource.data))
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       allow update: if invoiceId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && request.auth != null
-        && (isOwner() || hasDirPerm('invoices', 'edit'))
-        && resource.data.status == 'draft'
-        && isValidInvoice(request.resource.data)
+        && isValidInvoiceCommon(request.resource.data)
         && request.resource.data.createdByUid == resource.data.createdByUid
         && request.resource.data.createdByEmail == resource.data.createdByEmail
         && request.resource.data.createdByRole == resource.data.createdByRole
         && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && (isOwner() || canDirInvUpdate())
+        && (
+          (resource.data.status == 'draft' && (request.resource.data.status == 'draft' || isFinalisingInvoiceWithCounter(request.resource.data)))
+          || (
+            resource.data.status != 'draft'
+            && resource.data.status != 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'amountPaidLkr', 'outstandingBalanceLkr', 'paymentCount', 'lastPaymentAt',
+              'sentAt', 'sentByUid', 'sentByEmail',
+              'cancelledAt', 'cancelledByUid', 'cancelledByEmail', 'cancellationReason',
+              'updatedByUid', 'updatedByEmail', 'updatedAt'
+            ])
+            && (
+              request.resource.data.status != 'cancelled'
+              || (
+                request.resource.data.amountPaidLkr == 0
+                && request.resource.data.outstandingBalanceLkr == 0
+                && request.resource.data.cancelledAt == request.time
+                && request.resource.data.cancelledByUid == request.auth.uid
+                && request.resource.data.cancellationReason is string
+                && request.resource.data.cancellationReason.size() >= 3
+                && request.resource.data.cancellationReason.size() <= 400
+              )
+            )
+          )
+        );
       allow delete: if invoiceId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && resource.data.status == 'draft'
         && (isOwner() || hasDirPerm('invoices', 'delete'));
@@ -1486,6 +1556,16 @@ service cloud.firestore {
         return d.keys().hasAll(['id', 'direction', 'method', 'amountLkr', 'status', 'referenceNumber', 'createdAt', 'updatedAt'])
           && d.id == payId
           && (!('customerId' in d) || (d.customerId is string && d.customerId.size() <= 128))
+          && (!('invoiceId' in d) || (d.invoiceId is string && d.invoiceId.size() >= 1 && d.invoiceId.size() <= 128))
+          && (!('invoiceNumber' in d) || (d.invoiceNumber is string && d.invoiceNumber.size() >= 4 && d.invoiceNumber.size() <= 48))
+          && (!('receiptNumber' in d) || (d.receiptNumber is string && d.receiptNumber.size() >= 4 && d.receiptNumber.size() <= 48))
+          && (!('paymentDate' in d) || (d.paymentDate is string && d.paymentDate.size() >= 10 && d.paymentDate.size() <= 20))
+          && (!('recordedByUid' in d) || (d.recordedByUid is string && d.recordedByUid.size() <= 128))
+          && (!('recordedByEmail' in d) || (d.recordedByEmail is string && d.recordedByEmail.size() <= 160))
+          && (!('reversalReason' in d) || (d.reversalReason is string && d.reversalReason.size() >= 3 && d.reversalReason.size() <= 400))
+          && (!('reversedByUid' in d) || (d.reversedByUid is string && d.reversedByUid.size() <= 128))
+          && (!('reversedByEmail' in d) || (d.reversedByEmail is string && d.reversedByEmail.size() <= 160))
+          && (!('idempotencyKey' in d) || (d.idempotencyKey is string && d.idempotencyKey.size() <= 80))
           && (d.direction == 'inbound' || d.direction == 'outbound')
           && d.method is string && d.method.size() >= 1 && d.method.size() <= 30
           && d.amountLkr is number && d.amountLkr >= 0 && d.amountLkr <= 100000000
@@ -1494,14 +1574,58 @@ service cloud.firestore {
           && d.createdAt is timestamp && d.updatedAt is timestamp;
       }
 
-      allow get: if payId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('finance', 'view') || hasDirPerm('walkInSales', 'view'));
-      allow list: if isOwner() || hasDirPerm('finance', 'view') || hasDirPerm('walkInSales', 'view');
+      function canDirPayCreate(hasValidInvId) {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+          && p.active == true && p.role == 'director' && p.email == request.auth.token.email
+          && (
+            (('finance' in p.permissions) && p.permissions.finance.view == true && p.permissions.finance.create == true)
+            || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && (p.permissions.walkInSales.create == true || p.permissions.walkInSales.edit == true))
+            || (hasValidInvId && ('invoices' in p.permissions) && p.permissions.invoices.view == true
+                && (p.permissions.invoices.create == true || p.permissions.invoices.edit == true || p.permissions.invoices.approve == true))
+          );
+      }
+
+      function canDirPayUpdate(isInvReversal) {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+          && p.active == true && p.role == 'director' && p.email == request.auth.token.email
+          && (
+            (('finance' in p.permissions) && p.permissions.finance.view == true && p.permissions.finance.edit == true)
+            || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && p.permissions.walkInSales.edit == true)
+            || (isInvReversal && ('invoices' in p.permissions) && p.permissions.invoices.view == true && p.permissions.invoices.approve == true)
+          );
+      }
+
+      allow get: if payId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('finance', 'view') || hasDirPerm('walkInSales', 'view')
+            || (hasDirPerm('invoices', 'view') && resource.data.invoiceId is string && resource.data.invoiceId != ''));
+      allow list: if isOwner() || hasDirPerm('finance', 'view') || hasDirPerm('walkInSales', 'view')
+        || (hasDirPerm('invoices', 'view') && resource.data.invoiceId is string && resource.data.invoiceId != '');
       allow create: if payId.matches('^[a-zA-Z0-9_-]{1,128}$')
-        && (isOwner() || hasDirPerm('finance', 'create') || hasDirPerm('walkInSales', 'create') || hasDirPerm('walkInSales', 'edit'))
+        && (
+          isOwner()
+          || canDirPayCreate(
+            ('invoiceId' in request.resource.data)
+            && request.resource.data.invoiceId is string
+            && request.resource.data.invoiceId.matches('^[a-zA-Z0-9_-]{1,128}$')
+          )
+        )
         && isValidPaymentRecord(request.resource.data)
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
       allow update: if payId.matches('^[a-zA-Z0-9_-]{1,128}$')
-        && (isOwner() || hasDirPerm('finance', 'edit') || hasDirPerm('walkInSales', 'edit'))
+        && (
+          isOwner()
+          || canDirPayUpdate(
+            ('invoiceId' in resource.data)
+            && resource.data.invoiceId is string
+            && request.resource.data.invoiceId == resource.data.invoiceId
+            && request.resource.data.amountLkr == resource.data.amountLkr
+            && request.resource.data.status == 'refunded'
+            && request.resource.data.reversalReason is string
+            && request.resource.data.reversalReason.size() >= 3
+          )
+        )
         && isValidPaymentRecord(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
       allow delete: if payId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('finance', 'delete'));

@@ -174,11 +174,11 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (existingSnap.exists && existingSnap.data?.status === 'issued') {
+        if (existingSnap.exists && existingSnap.data?.status !== 'draft') {
           await rollbackFirestoreTransaction(actor.idToken, txId);
           return NextResponse.json(
             {
-              error: `Invoice ${String(existingSnap.data.invoiceNumber || targetInvoiceId)} has already been finalised and is locked against edits.`,
+              error: `Invoice ${String(existingSnap.data?.invoiceNumber || targetInvoiceId)} has already been finalised and is locked against draft edits.`,
             },
             { status: 409 }
           );
@@ -295,11 +295,11 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (existingInvoiceSnap.exists && existingInvoiceSnap.data?.status === 'issued') {
+      if (existingInvoiceSnap.exists && existingInvoiceSnap.data?.status !== 'draft') {
         await rollbackFirestoreTransaction(actor.idToken, txId);
         return NextResponse.json(
           {
-            error: `Invoice ${String(existingInvoiceSnap.data.invoiceNumber || targetInvoiceId)} is already finalised and locked.`,
+            error: `Invoice ${String(existingInvoiceSnap.data?.invoiceNumber || targetInvoiceId)} is already finalised and locked.`,
           },
           { status: 409 }
         );
@@ -322,6 +322,9 @@ export async function POST(req: NextRequest) {
         sequenceNumber: nextSequence,
         status: 'issued',
         ...computed,
+        amountPaidLkr: 0,
+        outstandingBalanceLkr: computed.grandTotalLkr,
+        paymentCount: 0,
         createdByUid:
           existingInvoiceSnap.exists && typeof existingInvoiceSnap.data?.createdByUid === 'string'
             ? existingInvoiceSnap.data.createdByUid

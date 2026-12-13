@@ -314,6 +314,48 @@ export async function commitFirestoreTransaction(
   return (await res.json()) as { commitTime?: string };
 }
 
+export async function runFirestoreRestQuery(
+  idToken: string,
+  structuredQuery: Record<string, unknown>
+): Promise<Array<{ id: string; data: Record<string, unknown>; createTime?: string; updateTime?: string }>> {
+  const res = await fetch(`${getFirestoreRestBaseUrl()}/documents:runQuery`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ structuredQuery }),
+    cache: 'no-store',
+  });
+
+  if (!res.ok) {
+    throw await parseErrorResponse(res);
+  }
+
+  const rows = (await res.json()) as Array<{ document?: FirestoreRestDocument }>;
+  const results: Array<{
+    id: string;
+    data: Record<string, unknown>;
+    createTime?: string;
+    updateTime?: string;
+  }> = [];
+
+  for (const row of rows) {
+    if (!row.document?.name) continue;
+    const segments = row.document.name.split('/');
+    const docId = segments[segments.length - 1] || '';
+    if (!docId) continue;
+    results.push({
+      id: docId,
+      data: decodeFirestoreFields(row.document.fields),
+      createTime: row.document.createTime,
+      updateTime: row.document.updateTime,
+    });
+  }
+
+  return results;
+}
+
 export function isRetryableTransactionError(err: unknown): boolean {
   if (!(err instanceof FirestoreRestError)) return false;
   return (

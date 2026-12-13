@@ -35,6 +35,8 @@ export interface VerifiedInvoiceActor {
   idToken: string;
   canCreate: boolean;
   canEdit: boolean;
+  canApprove: boolean;
+  canExport: boolean;
   canUseNonRetailPricing: boolean;
   canReadOrders: boolean;
   canReadWalkInSales: boolean;
@@ -46,7 +48,7 @@ export type AuthInvoiceOutcome =
 
 export async function authenticateInvoiceActor(
   req: NextRequest,
-  requiredAction: 'view' | 'create' | 'edit' | 'create_or_edit'
+  requiredAction: 'view' | 'create' | 'edit' | 'create_or_edit' | 'approve'
 ): Promise<AuthInvoiceOutcome> {
   const idToken = extractBearerToken(req.headers.get('authorization'));
   if (!idToken) {
@@ -84,6 +86,8 @@ export async function authenticateInvoiceActor(
         idToken,
         canCreate: true,
         canEdit: true,
+        canApprove: true,
+        canExport: true,
         canUseNonRetailPricing: true,
         canReadOrders: true,
         canReadWalkInSales: true,
@@ -109,7 +113,9 @@ export async function authenticateInvoiceActor(
         ? hasView && Boolean(invPerms?.create)
         : requiredAction === 'edit'
           ? hasView && Boolean(invPerms?.edit)
-          : hasView && Boolean(invPerms?.create || invPerms?.edit);
+          : requiredAction === 'approve'
+            ? hasView && Boolean(invPerms?.approve)
+            : hasView && Boolean(invPerms?.create || invPerms?.edit);
 
   if (!hasRequiredAction) {
     return {
@@ -128,6 +134,8 @@ export async function authenticateInvoiceActor(
       idToken,
       canCreate: hasView && Boolean(invPerms?.create),
       canEdit: hasView && Boolean(invPerms?.edit),
+      canApprove: hasView && Boolean(invPerms?.approve),
+      canExport: hasView && Boolean(invPerms?.export),
       canUseNonRetailPricing: Boolean(dirAccess.permissions.pricing?.view),
       canReadOrders: Boolean(dirAccess.permissions.orders?.view),
       canReadWalkInSales: Boolean(dirAccess.permissions.walkInSales?.view),

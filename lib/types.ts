@@ -934,15 +934,26 @@ export interface ExpenseRecord {
 export interface PaymentRecord {
   id: string;
   orderId?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  receiptNumber?: string;
   customerId?: string;
   customerName?: string;
   direction: 'inbound' | 'outbound';
-  method: PaymentMethod | 'card' | 'cash' | 'other';
+  method: PaymentMethod | 'card' | 'cash' | 'online_payment' | 'other';
   amountLkr: number;
   status: 'verified' | 'pending' | 'failed' | 'refunded';
   referenceNumber: string;
+  paymentDate?: string;
   notes?: string;
   verifiedByEmail?: string;
+  recordedByUid?: string;
+  recordedByEmail?: string;
+  idempotencyKey?: string;
+  reversalReason?: string;
+  reversedAt?: string;
+  reversedByUid?: string;
+  reversedByEmail?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -1059,7 +1070,13 @@ export interface BusinessSettings {
   updatedAt?: string;
 }
 
-export type InvoiceStatus = 'draft' | 'issued';
+export type InvoiceStatus =
+  | 'draft'
+  | 'issued'
+  | 'sent'
+  | 'partially_paid'
+  | 'paid'
+  | 'cancelled';
 
 export type InvoiceItemType = 'erp_product' | 'manual_item';
 
@@ -1119,6 +1136,17 @@ export interface InvoiceRecord {
   taxAmountLkr: number;
   additionalChargeLkr: number;
   grandTotalLkr: number;
+  amountPaidLkr?: number;
+  outstandingBalanceLkr?: number;
+  paymentCount?: number;
+  lastPaymentAt?: string;
+  sentAt?: string;
+  sentByUid?: string;
+  sentByEmail?: string;
+  cancelledAt?: string;
+  cancelledByUid?: string;
+  cancelledByEmail?: string;
+  cancellationReason?: string;
   notes?: string;
   termsAndConditions?: string;
   createdByUid: string;

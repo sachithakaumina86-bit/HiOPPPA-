@@ -173,9 +173,10 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
   {
     key: 'invoices',
     label: 'Invoices & Billing',
-    description: 'Create draft invoices, issue sequentially numbered official invoices, and export PDFs (Owner-delegable).',
+    description: 'Create draft invoices, issue official invoices, export PDFs, record payments, and approve cancellations/reversals.',
     group: 'Operations',
     ownerOnly: false,
+    supportsApprove: true,
     supportsExport: true,
   },
   {

@@ -3,11 +3,15 @@ import {
   InvoiceCustomerSnapshot,
   InvoiceItemRecord,
   InvoiceItemType,
+  InvoiceRecord,
+  InvoiceStatus,
   PricingType,
 } from './types';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_LINE_ITEMS = 50;
+
+export type InvoicePaymentMethod = 'cash' | 'bank_transfer' | 'card' | 'online_payment';
 
 export function toMinorUnits(amount: number): number {
   if (!Number.isFinite(amount)) return 0;
@@ -361,3 +365,201 @@ export function validateAndComputeInvoice(input: InvoiceValidationInput): Invoic
     },
   };
 }
+
+export function getInvoiceAmountPaid(inv: Pick<InvoiceRecord, 'amountPaidLkr'>): number {
+  const raw = Number(inv.amountPaidLkr ?? 0);
+  return Number.isFinite(raw) && raw > 0 ? fromMinorUnits(toMinorUnits(raw)) : 0;
+}
+
+export function getInvoiceOutstandingBalance(
+  inv: Pick<InvoiceRecord, 'status' | 'grandTotalLkr' | 'amountPaidLkr' | 'outstandingBalanceLkr'>
+): number {
+  if (inv.status === 'draft' || inv.status === 'cancelled') {
+    return 0;
+  }
+  const grandMinor = Math.max(0, toMinorUnits(Number(inv.grandTotalLkr || 0)));
+  const paidMinor = Math.max(0, toMinorUnits(getInvoiceAmountPaid(inv)));
+  if (typeof inv.outstandingBalanceLkr === 'number' && Number.isFinite(inv.outstandingBalanceLkr)) {
+    const storedMinor = Math.max(0, toMinorUnits(inv.outstandingBalanceLkr));
+    // Guard against stale legacy discrepancy by keeping consistency with grandTotal - paid when possible
+    return fromMinorUnits(Math.min(grandMinor, storedMinor));
+  }
+  return fromMinorUnits(Math.max(0, grandMinor - paidMinor));
+}
+
+export function isInvoiceOverdue(
+  inv: Pick<InvoiceRecord, 'status' | 'dueDate' | 'grandTotalLkr' | 'amountPaidLkr' | 'outstandingBalanceLkr'>,
+  todayIso?: string
+): boolean {
+  if (inv.status === 'draft' || inv.status === 'paid' || inv.status === 'cancelled') {
+    return false;
+  }
+  const outstanding = getInvoiceOutstandingBalance(inv);
+  if (outstanding <= 0) return false;
+  if (!inv.dueDate || !isValidIsoDateString(inv.dueDate)) return false;
+  const cmpDate = todayIso && isValidIsoDateString(todayIso) ? todayIso : new Date().toISOString().slice(0, 10);
+  return inv.dueDate < cmpDate;
+}
+
+export function computePostPaymentInvoiceState(params: {
+  grandTotalLkr: number;
+  currentAmountPaidLkr: number;
+  paymentDeltaLkr: number;
+  wasSentPreviously: boolean;
+}): {
+  amountPaidLkr: number;
+  outstandingBalanceLkr: number;
+  nextStatus: Exclude<InvoiceStatus, 'draft' | 'cancelled'>;
+} {
+  const grandMinor = Math.max(0, toMinorUnits(params.grandTotalLkr));
+  const currentMinor = Math.max(0, toMinorUnits(params.currentAmountPaidLkr));
+  const deltaMinor = toMinorUnits(params.paymentDeltaLkr);
+  const nextPaidMinor = Math.max(0, Math.min(grandMinor, currentMinor + deltaMinor));
+  const nextOutstandingMinor = Math.max(0, grandMinor - nextPaidMinor);
+
+  let nextStatus: Exclude<InvoiceStatus, 'draft' | 'cancelled'>;
+  if (nextOutstandingMinor === 0 && grandMinor > 0) {
+    nextStatus = 'paid';
+  } else if (nextOutstandingMinor === 0 && grandMinor === 0 && deltaMinor > 0) {
+    nextStatus = 'paid';
+  } else if (nextPaidMinor > 0) {
+    nextStatus = 'partially_paid';
+  } else {
+    nextStatus = params.wasSentPreviously ? 'sent' : 'issued';
+  }
+
+  return {
+    amountPaidLkr: fromMinorUnits(nextPaidMinor),
+    outstandingBalanceLkr: fromMinorUnits(nextOutstandingMinor),
+    nextStatus,
+  };
+}
+
+export interface InvoicePaymentValidationInput {
+  amountLkr: number;
+  method: InvoicePaymentMethod;
+  paymentDate: string;
+  referenceNumber?: string;
+  notes?: string;
+  outstandingBalanceLkr: number;
+}
+
+export function validateInvoicePaymentInput(
+  input: InvoicePaymentValidationInput
+):
+  | {
+      valid: true;
+      data: {
+        amountLkr: number;
+        method: InvoicePaymentMethod;
+        paymentDate: string;
+        referenceNumber: string;
+        notes?: string;
+      };
+    }
+  | { valid: false; error: string } {
+  const allowedMethods: InvoicePaymentMethod[] = [
+    'cash',
+    'bank_transfer',
+    'card',
+    'online_payment',
+  ];
+  const method = allowedMethods.includes(input.method) ? input.method : null;
+  if (!method) {
+    return { valid: false, error: 'Select a valid payment method.' };
+  }
+
+  const paymentDate = sanitizeSingleLine(input.paymentDate || '', 20);
+  if (!isValidIsoDateString(paymentDate)) {
+    return { valid: false, error: 'Payment date must be a valid YYYY-MM-DD date.' };
+  }
+
+  const amountMinor = toMinorUnits(Number(input.amountLkr || 0));
+  const outstandingMinor = toMinorUnits(Math.max(0, Number(input.outstandingBalanceLkr || 0)));
+
+  if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
+    return { valid: false, error: 'Payment amount must be greater than zero.' };
+  }
+  if (outstandingMinor <= 0) {
+    return { valid: false, error: 'This invoice has no remaining balance due.' };
+  }
+  if (amountMinor > outstandingMinor) {
+    return {
+      valid: false,
+      error: `Payment amount (${fromMinorUnits(amountMinor).toFixed(2)}) cannot exceed the outstanding balance (${fromMinorUnits(outstandingMinor).toFixed(2)}).`,
+    };
+  }
+
+  const refClean = sanitizeSingleLine(input.referenceNumber || '', 100);
+  if ((method === 'bank_transfer' || method === 'online_payment' || method === 'card') && refClean.length < 2) {
+    return {
+      valid: false,
+      error: 'Enter a transaction or slip reference number for non-cash payments.',
+    };
+  }
+
+  const fallbackRef = `CASH-${paymentDate.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const notes = sanitizePlainText(input.notes || '', 400) || undefined;
+
+  return {
+    valid: true,
+    data: {
+      amountLkr: fromMinorUnits(amountMinor),
+      method,
+      paymentDate,
+      referenceNumber: refClean || fallbackRef,
+      ...(notes ? { notes } : {}),
+    },
+  };
+}
+
+export function generateReceiptNumber(referenceDate?: Date): string {
+  const d = referenceDate || new Date();
+  const ymd = d.toISOString().slice(0, 10).replace(/-/g, '');
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let suffix = '';
+  for (let i = 0; i < 5; i++) {
+    suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return `HI-RCP-${ymd}-${suffix}`;
+}
+
+export function formatInvoicePaymentMethodLabel(method?: string): string {
+  switch (method) {
+    case 'cash':
+      return 'Cash';
+    case 'bank_transfer':
+      return 'Bank Transfer';
+    case 'card':
+      return 'Card Payment';
+    case 'online_payment':
+      return 'Online Payment';
+    case 'cod':
+      return 'Cash on Delivery';
+    default:
+      return 'Other';
+  }
+}
+
+export function formatInvoiceStatusLabel(status: InvoiceStatus, overdue = false): string {
+  if (overdue && status !== 'paid' && status !== 'cancelled' && status !== 'draft') {
+    return status === 'partially_paid' ? 'Overdue (Partial)' : 'Overdue';
+  }
+  switch (status) {
+    case 'draft':
+      return 'Draft';
+    case 'issued':
+      return 'Issued';
+    case 'sent':
+      return 'Sent';
+    case 'partially_paid':
+      return 'Partially Paid';
+    case 'paid':
+      return 'Paid';
+    case 'cancelled':
+      return 'Cancelled';
+    default:
+      return String(status);
+  }
+}
+

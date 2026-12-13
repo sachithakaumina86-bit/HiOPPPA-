@@ -459,6 +459,7 @@ export function ManagementWorkspacePage({
 
   const canViewOrders = role === 'owner' || hasPermission('orders', 'view');
   const canViewWalkIn = role === 'owner' || hasPermission('walkInSales', 'view');
+  const canViewInvoices = role === 'owner' || hasPermission('invoices', 'view');
   const canViewPricing = role === 'owner' || hasPermission('pricing', 'view');
   const canViewFinance = role === 'owner' || hasPermission('finance', 'view');
   const canViewExpenses = role === 'owner' || hasPermission('expenses', 'view');
@@ -539,6 +540,8 @@ export function ManagementWorkspacePage({
             orders={orders}
             walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
             payments={canViewFinance ? payments : []}
+            invoices={canViewInvoices ? invoices : []}
+            businessSettings={businessSettings}
           />
         );
       case 'products':

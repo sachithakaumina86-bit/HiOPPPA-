@@ -7,13 +7,18 @@ import {
   onSnapshot,
   orderBy,
   query,
+  where,
 } from 'firebase/firestore';
 import { normalizeDoc } from './cms-service';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
-import { ComputedInvoiceData, InvoiceValidationInput } from './invoice-validation';
+import {
+  ComputedInvoiceData,
+  InvoicePaymentMethod,
+  InvoiceValidationInput,
+} from './invoice-validation';
 import { ManagementActor, writeAuditLog } from './management-service';
 import { toSafeUserMessage } from './security';
-import { InvoiceRecord } from './types';
+import { InvoiceRecord, InvoiceStatus, PaymentRecord } from './types';
 
 export interface InvoiceValidateResponse {
   validated: boolean;
@@ -29,8 +34,21 @@ export interface InvoiceSaveResponse {
   invoiceId: string;
   invoiceNumber: string;
   sequenceNumber?: number;
-  status: 'draft' | 'issued';
+  status: InvoiceStatus;
   computed: ComputedInvoiceData;
+}
+
+export interface InvoicePaymentResponse {
+  ok: boolean;
+  idempotentReplay?: boolean;
+  payment: PaymentRecord;
+  invoiceUpdate?: {
+    id: string;
+    status: InvoiceStatus;
+    amountPaidLkr: number;
+    outstandingBalanceLkr: number;
+    paymentCount: number;
+  };
 }
 
 async function getActiveIdToken(): Promise<string> {
@@ -57,6 +75,29 @@ export function subscribeInvoices(
     },
     (err) => {
       onError?.(toSafeUserMessage(err, 'Unable to load invoices.'));
+    }
+  );
+}
+
+export function subscribeInvoicePayments(
+  callback: (items: PaymentRecord[]) => void,
+  onError?: (message: string) => void
+): () => void {
+  const q = query(
+    collection(db, 'payments'),
+    where('invoiceId', '!=', ''),
+    limit(300)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => normalizeDoc<PaymentRecord>(d.data(), d.id))
+        .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      callback(list);
+    },
+    (err) => {
+      onError?.(toSafeUserMessage(err, 'Unable to load invoice payments.'));
     }
   );
 }
@@ -111,6 +152,117 @@ export async function saveOrFinaliseInvoice(params: {
   }
 
   return json as InvoiceSaveResponse;
+}
+
+export async function updateInvoiceLifecycleStatus(params: {
+  action: 'mark_sent' | 'cancel';
+  invoiceId: string;
+  reason?: string;
+}): Promise<{ ok: boolean; status: InvoiceStatus }> {
+  const token = await getActiveIdToken();
+  const res = await fetch('/api/invoices/status', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(params),
+  });
+
+  const json = (await res.json()) as { ok?: boolean; status?: InvoiceStatus; error?: string };
+  if (!res.ok || !json.ok || !json.status) {
+    throw new Error(json.error || 'Unable to update invoice status.');
+  }
+  return { ok: true, status: json.status };
+}
+
+export async function fetchInvoicePaymentsByInvoiceId(
+  invoiceId: string
+): Promise<PaymentRecord[]> {
+  const token = await getActiveIdToken();
+  const res = await fetch(
+    `/api/invoices/payments?invoiceId=${encodeURIComponent(invoiceId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      cache: 'no-store',
+    }
+  );
+  const json = (await res.json()) as { ok?: boolean; payments?: PaymentRecord[]; error?: string };
+  if (!res.ok || !json.ok) {
+    throw new Error(json.error || 'Unable to load payment history.');
+  }
+  return json.payments || [];
+}
+
+export async function recordInvoicePayment(params: {
+  invoiceId: string;
+  amountLkr: number;
+  method: InvoicePaymentMethod;
+  paymentDate: string;
+  referenceNumber?: string;
+  notes?: string;
+  idempotencyKey: string;
+}): Promise<InvoicePaymentResponse> {
+  const token = await getActiveIdToken();
+  const res = await fetch('/api/invoices/payments', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      action: 'record',
+      ...params,
+    }),
+  });
+  const json = (await res.json()) as Partial<InvoicePaymentResponse> & { error?: string };
+  if (!res.ok || !json.ok || !json.payment) {
+    throw new Error(json.error || 'Unable to record invoice payment.');
+  }
+  return json as InvoicePaymentResponse;
+}
+
+export async function reverseInvoicePayment(params: {
+  invoiceId: string;
+  paymentId: string;
+  reason: string;
+}): Promise<{
+  ok: boolean;
+  status: InvoiceStatus;
+  amountPaidLkr: number;
+  outstandingBalanceLkr: number;
+}> {
+  const token = await getActiveIdToken();
+  const res = await fetch('/api/invoices/payments', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      action: 'reverse',
+      ...params,
+    }),
+  });
+  const json = (await res.json()) as {
+    ok?: boolean;
+    status?: InvoiceStatus;
+    amountPaidLkr?: number;
+    outstandingBalanceLkr?: number;
+    error?: string;
+  };
+  if (!res.ok || !json.ok || !json.status) {
+    throw new Error(json.error || 'Unable to reverse payment.');
+  }
+  return {
+    ok: true,
+    status: json.status,
+    amountPaidLkr: Number(json.amountPaidLkr || 0),
+    outstandingBalanceLkr: Number(json.outstandingBalanceLkr || 0),
+  };
 }
 
 export async function deleteDraftInvoice(

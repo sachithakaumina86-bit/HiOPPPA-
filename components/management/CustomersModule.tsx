@@ -7,7 +7,11 @@ import {
   CheckCircle2,
   CreditCard,
   Download,
+  Eye,
+  FileDown,
+  FileText,
   History,
+  Loader2,
   Mail,
   MapPin,
   Package,
@@ -21,12 +25,25 @@ import {
   X,
 } from 'lucide-react';
 import { useCms } from '@/components/CmsContext';
+import {
+  InvoicePaymentHistoryModal,
+  InvoiceStatusBadge,
+  RecordInvoicePaymentModal,
+} from '@/components/management/InvoicePaymentModals';
+import { InvoicePreviewModal } from '@/components/management/InvoicePreviewModal';
 import { WalkInReceiptModal } from '@/components/management/WalkInReceiptModal';
 import { useAdminAuth } from '@/lib/admin-auth';
+import { downloadInvoicePdf, InvoicePdfContext } from '@/lib/invoice-pdf';
+import {
+  getInvoiceAmountPaid,
+  getInvoiceOutstandingBalance,
+} from '@/lib/invoice-validation';
 import { exportToSafeCsv, ManagementActor } from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
 import {
+  BusinessSettings,
   CustomerRecord,
+  InvoiceRecord,
   OrderRecord,
   PaymentRecord,
   WalkInSaleRecord,
@@ -51,19 +68,30 @@ export function CustomersModule({
   orders,
   walkInSales = [],
   payments = [],
+  invoices = [],
+  businessSettings = null,
 }: {
   customers: CustomerRecord[];
   orders: OrderRecord[];
   walkInSales?: WalkInSaleRecord[];
   payments?: PaymentRecord[];
+  invoices?: InvoiceRecord[];
+  businessSettings?: BusinessSettings | null;
 }) {
   const { user, role, hasPermission } = useAdminAuth();
-  const { websiteSettings } = useCms();
+  const { websiteSettings, contactSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
   const isOwner = role === 'owner';
   const basePath = isOwner ? '/owner' : '/director';
   const canViewWalkIn = isOwner || hasPermission('walkInSales', 'view');
   const canViewFinance = isOwner || hasPermission('finance', 'view');
+  const canViewInvoices = isOwner || hasPermission('invoices', 'view');
+  const canRecordInvoicePayment =
+    isOwner ||
+    hasPermission('invoices', 'create') ||
+    hasPermission('invoices', 'edit') ||
+    hasPermission('invoices', 'approve');
+  const canApproveInvoice = isOwner || hasPermission('invoices', 'approve');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -80,14 +108,44 @@ export function CustomersModule({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Customer Purchase History drawer/modal
+  // Customer Purchase & Invoice History drawer/modal
   const [historyCustomer, setHistoryCustomer] = useState<EnrichedCustomerRow | null>(null);
-  const [historyTab, setHistoryTab] = useState<'transactions' | 'products' | 'payments'>('transactions');
+  const [historyTab, setHistoryTab] = useState<
+    'transactions' | 'products' | 'payments' | 'invoices'
+  >('transactions');
   const [receiptSale, setReceiptSale] = useState<WalkInSaleRecord | null>(null);
+  const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null);
+  const [paymentHistoryInvoiceId, setPaymentHistoryInvoiceId] = useState<string | null>(null);
+  const [recordPaymentInvoiceId, setRecordPaymentInvoiceId] = useState<string | null>(null);
+  const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
 
   const canCreate = hasPermission('customers', 'create');
   const canEdit = hasPermission('customers', 'edit');
   const canExport = hasPermission('customers', 'export');
+
+  const pdfContext: InvoicePdfContext = useMemo(
+    () => ({ businessSettings, websiteSettings, contactSettings }),
+    [businessSettings, contactSettings, websiteSettings]
+  );
+
+  const activePreviewInvoice = useMemo(
+    () => (previewInvoiceId ? invoices.find((i) => i.id === previewInvoiceId) || null : null),
+    [invoices, previewInvoiceId]
+  );
+  const activePaymentHistoryInvoice = useMemo(
+    () =>
+      paymentHistoryInvoiceId
+        ? invoices.find((i) => i.id === paymentHistoryInvoiceId) || null
+        : null,
+    [invoices, paymentHistoryInvoiceId]
+  );
+  const activeRecordPaymentInvoice = useMemo(
+    () =>
+      recordPaymentInvoiceId
+        ? invoices.find((i) => i.id === recordPaymentInvoiceId) || null
+        : null,
+    [invoices, recordPaymentInvoiceId]
+  );
 
   const actor: ManagementActor | null = user && role
     ? { uid: user.uid, email: user.email || 'staff', role }
@@ -249,6 +307,17 @@ export function CustomersModule({
             .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
         : [];
 
+    const custInvoices = canViewInvoices
+      ? invoices
+          .filter((inv) => {
+            const im = normalizeMobileKey(inv.customerSnapshot?.phone || '');
+            return inv.customerId === historyCustomer.id || (custMobile && im && im === custMobile);
+          })
+          .sort((a, b) =>
+            (b.createdAt || b.issueDate || '').localeCompare(a.createdAt || a.issueDate || '')
+          )
+      : [];
+
     const prodAgg = new Map<
       string,
       { productId: string; name: string; sku: string; qty: number; totalLkr: number }
@@ -323,10 +392,23 @@ export function CustomersModule({
       custOrders,
       custWalkIns,
       custPayments,
+      custInvoices,
       purchasedProducts: Array.from(prodAgg.values()).sort((a, b) => b.totalLkr - a.totalLkr),
       timeline,
     };
-  }, [canViewFinance, canViewWalkIn, historyCustomer, orders, payments, walkInSales]);
+  }, [canViewFinance, canViewInvoices, canViewWalkIn, historyCustomer, invoices, orders, payments, walkInSales]);
+
+  const handleDownloadCustomerInvoicePdf = async (inv: InvoiceRecord) => {
+    setDownloadingInvoiceId(inv.id);
+    setError(null);
+    try {
+      await downloadInvoicePdf(inv, pdfContext);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to generate invoice PDF.'));
+    } finally {
+      setDownloadingInvoiceId(null);
+    }
+  };
 
   const openModal = (cust?: EnrichedCustomerRow) => {
     setEditingId(cust?.id);
@@ -902,6 +984,20 @@ export function CustomersModule({
                   <span>Payment History ({historyData.custPayments.length})</span>
                 </button>
               )}
+              {canViewInvoices && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryTab('invoices')}
+                  className={`px-3 py-2 text-xs font-bold border-b-2 inline-flex items-center gap-1.5 ${
+                    historyTab === 'invoices'
+                      ? 'border-[#1b5e20] text-[#1b5e20]'
+                      : 'border-transparent text-[#4a554a]'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Invoices ({historyData.custInvoices.length})</span>
+                </button>
+              )}
             </div>
 
             {/* Body */}
@@ -1045,6 +1141,115 @@ export function CustomersModule({
                   </div>
                 )
               )}
+              {canViewInvoices && historyTab === 'invoices' && (
+                historyData.custInvoices.length === 0 ? (
+                  <div className="py-10 text-center space-y-2 text-xs">
+                    <FileText className="w-7 h-7 text-[#81c784] mx-auto" />
+                    <p className="font-bold text-[#171c18]">
+                      No invoices found for this customer
+                    </p>
+                    <p className="text-[#4a554a]">
+                      Create an official invoice in the Invoices module to see customer billing history here.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                        <tr>
+                          <th className="py-2.5 px-3 font-extrabold">Invoice #</th>
+                          <th className="py-2.5 px-3 font-extrabold">Issue / Due</th>
+                          <th className="py-2.5 px-3 font-extrabold">Status</th>
+                          <th className="py-2.5 px-3 font-extrabold text-right">Total</th>
+                          <th className="py-2.5 px-3 font-extrabold text-right">Paid</th>
+                          <th className="py-2.5 px-3 font-extrabold text-right">Balance</th>
+                          <th className="py-2.5 px-3 font-extrabold text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#e6ebe6]">
+                        {historyData.custInvoices.map((inv) => {
+                          const invPaid = getInvoiceAmountPaid(inv);
+                          const invBalance = getInvoiceOutstandingBalance(inv);
+                          const invCurrency = inv.currency || currency;
+                          return (
+                            <tr key={inv.id} className="hover:bg-[#f5f7f5]/60">
+                              <td className="py-2.5 px-3 font-mono font-extrabold text-[#1b5e20]">
+                                {inv.invoiceNumber}
+                              </td>
+                              <td className="py-2.5 px-3 text-[#4a554a] tabular-nums">
+                                <div>{inv.issueDate}</div>
+                                <div className="text-[10px] text-[#717a6d]">
+                                  Due: {inv.dueDate}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <InvoiceStatusBadge invoice={inv} />
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-bold text-[#171c18] tabular-nums">
+                                {invCurrency} {inv.grandTotalLkr.toLocaleString('en-LK', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-bold text-[#1b5e20] tabular-nums">
+                                {invCurrency} {invPaid.toLocaleString('en-LK', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </td>
+                              <td
+                                className={`py-2.5 px-3 text-right font-extrabold tabular-nums ${
+                                  invBalance > 0 && inv.status !== 'cancelled'
+                                    ? 'text-[#93000a]'
+                                    : 'text-[#1b5e20]'
+                                }`}
+                              >
+                                {invCurrency} {invBalance.toLocaleString('en-LK', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewInvoiceId(inv.id)}
+                                  className="px-2 py-1 rounded-lg border border-[#e6ebe6] bg-white hover:bg-[#e8f5e9] text-[#171c18] text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  <Eye className="w-3 h-3 text-[#1b5e20]" />
+                                  <span>Preview</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={downloadingInvoiceId === inv.id}
+                                  onClick={() => void handleDownloadCustomerInvoicePdf(inv)}
+                                  className="px-2 py-1 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  {downloadingInvoiceId === inv.id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <FileDown className="w-3 h-3" />
+                                  )}
+                                  <span>PDF</span>
+                                </button>
+                                {inv.status !== 'draft' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPaymentHistoryInvoiceId(inv.id)}
+                                    className="px-2 py-1 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1"
+                                  >
+                                    <CreditCard className="w-3 h-3" />
+                                    <span>Payments</span>
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              )}
             </div>
           </div>
         </div>
@@ -1055,6 +1260,60 @@ export function CustomersModule({
         <WalkInReceiptModal
           sale={receiptSale}
           onClose={() => setReceiptSale(null)}
+        />
+      )}
+
+      {/* Invoice Preview & Payment Modals inside Customer History */}
+      {activePreviewInvoice && (
+        <InvoicePreviewModal
+          invoice={activePreviewInvoice}
+          businessSettings={businessSettings}
+          onClose={() => setPreviewInvoiceId(null)}
+          onRecordPayment={
+            canRecordInvoicePayment &&
+            activePreviewInvoice.status !== 'draft' &&
+            activePreviewInvoice.status !== 'cancelled' &&
+            getInvoiceOutstandingBalance(activePreviewInvoice) > 0
+              ? () => {
+                  setPreviewInvoiceId(null);
+                  setRecordPaymentInvoiceId(activePreviewInvoice.id);
+                }
+              : undefined
+          }
+          onOpenPaymentHistory={
+            activePreviewInvoice.status !== 'draft'
+              ? () => {
+                  setPreviewInvoiceId(null);
+                  setPaymentHistoryInvoiceId(activePreviewInvoice.id);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {activePaymentHistoryInvoice && (
+        <InvoicePaymentHistoryModal
+          invoice={activePaymentHistoryInvoice}
+          businessSettings={businessSettings}
+          canApprove={canApproveInvoice}
+          canRecordPayment={canRecordInvoicePayment}
+          onOpenRecordPayment={() => {
+            setPaymentHistoryInvoiceId(null);
+            setRecordPaymentInvoiceId(activePaymentHistoryInvoice.id);
+          }}
+          onChanged={(msg) => setNotice(msg)}
+          onClose={() => setPaymentHistoryInvoiceId(null)}
+        />
+      )}
+
+      {activeRecordPaymentInvoice && (
+        <RecordInvoicePaymentModal
+          invoice={activeRecordPaymentInvoice}
+          onClose={() => setRecordPaymentInvoiceId(null)}
+          onSuccess={(_payment, summaryMessage) => {
+            setRecordPaymentInvoiceId(null);
+            setNotice(summaryMessage);
+          }}
         />
       )}
     </div>

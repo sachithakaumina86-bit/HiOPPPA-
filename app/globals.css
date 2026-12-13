@@ -81,13 +81,16 @@
   #expense-report-printable,
   #expense-report-printable *,
   #invoice-preview-printable,
-  #invoice-preview-printable * {
+  #invoice-preview-printable *,
+  #payment-receipt-printable,
+  #payment-receipt-printable * {
     visibility: visible !important;
   }
 
   #walkin-receipt-printable,
   #expense-report-printable,
-  #invoice-preview-printable {
+  #invoice-preview-printable,
+  #payment-receipt-printable {
     position: fixed !important;
     left: 0 !important;
     top: 0 !important;
