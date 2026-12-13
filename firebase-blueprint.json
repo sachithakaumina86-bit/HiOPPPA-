@@ -1088,6 +1088,11 @@
         "fiscalYearStartMonth": { "type": "number" },
         "standardShippingLkr": { "type": "number" },
         "outstationShippingLkr": { "type": "number" },
+        "invoicePrefix": { "type": "string" },
+        "defaultTaxRatePercent": { "type": "number" },
+        "defaultPaymentTerms": { "type": "string" },
+        "defaultInvoiceNotes": { "type": "string" },
+        "defaultInvoiceTerms": { "type": "string" },
         "updatedByEmail": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -1229,6 +1234,100 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "ERP customer invoice with immutable customer/item snapshots and sequential official numbering on finalisation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "invoiceNumber": { "type": "string" },
+        "isDraftNumber": { "type": "boolean" },
+        "sequenceNumber": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "issued"] },
+        "issueDate": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "paymentTerms": { "type": "string" },
+        "currency": { "type": "string" },
+        "referenceCode": { "type": "string" },
+        "linkedOrderId": { "type": "string" },
+        "linkedWalkInSaleId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerSnapshot": { "type": "object" },
+        "items": { "type": "array", "items": { "type": "object" } },
+        "itemCount": { "type": "number" },
+        "subtotalLkr": { "type": "number" },
+        "lineDiscountTotalLkr": { "type": "number" },
+        "invoiceDiscountType": { "type": "string", "enum": ["fixed", "percentage"] },
+        "invoiceDiscountValue": { "type": "number" },
+        "invoiceDiscountAmountLkr": { "type": "number" },
+        "taxRatePercent": { "type": "number" },
+        "taxAmountLkr": { "type": "number" },
+        "additionalChargeLkr": { "type": "number" },
+        "grandTotalLkr": { "type": "number" },
+        "notes": { "type": "string" },
+        "termsAndConditions": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdByEmail": { "type": "string" },
+        "createdByRole": { "type": "string", "enum": ["owner", "director"] },
+        "updatedByUid": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
+        "issuedAt": { "type": "string", "format": "date-time" },
+        "issuedByUid": { "type": "string" },
+        "issuedByEmail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "invoiceNumber",
+        "isDraftNumber",
+        "status",
+        "issueDate",
+        "dueDate",
+        "paymentTerms",
+        "currency",
+        "customerSnapshot",
+        "items",
+        "itemCount",
+        "subtotalLkr",
+        "lineDiscountTotalLkr",
+        "invoiceDiscountType",
+        "invoiceDiscountValue",
+        "invoiceDiscountAmountLkr",
+        "taxRatePercent",
+        "taxAmountLkr",
+        "additionalChargeLkr",
+        "grandTotalLkr",
+        "createdByUid",
+        "createdByEmail",
+        "createdByRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InvoiceCounter": {
+      "title": "InvoiceCounter",
+      "description": "Atomic sequential invoice counter for finalised ERP invoices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "prefix": { "type": "string" },
+        "lastSequence": { "type": "number" },
+        "lastInvoiceId": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "prefix",
+        "lastSequence",
+        "lastInvoiceId",
+        "updatedByUid",
+        "updatedByEmail",
+        "updatedAt"
+      ]
     }
   },
   "auth": {
@@ -1347,6 +1446,14 @@
       "schema": "WalkInSale",
       "description": "Direct office Walk-in POS sales invoices and settlement history"
     },
+    "/invoices/{invoiceId}": {
+      "schema": "Invoice",
+      "description": "Phase 01 formal draft and sequentially numbered official invoices"
+    },
+    "/invoiceCounters/{counterId}": {
+      "schema": "InvoiceCounter",
+      "description": "Atomic sequential invoice numbering counter"
+    },
     "/expenses/{expenseId}": {
       "schema": "ExpenseRecord",
       "description": "Company expense ledger for Owner and authorized Directors"
@@ -1397,7 +1504,7 @@
     },
     "/businessSettings/{docId}": {
       "schema": "BusinessSettings",
-      "description": "Owner-only corporate business settings"
+      "description": "Corporate business settings editable by Owner or authorized Directors"
     },
     "/activityLogs/{logId}": {
       "schema": "ActivityLog",

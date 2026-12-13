@@ -535,6 +535,7 @@ export interface OrderItem {
   orderId: string;
   customerId: string;
   productId: string;
+  sku?: string;
   productName: string;
   variantLabel: string;
   unitPrice: number;
@@ -599,6 +600,7 @@ export type DirectorModuleKey =
   | 'finance'
   | 'expenses'
   | 'walkInSales'
+  | 'invoices'
   | 'newsletterSubscribers'
   | 'users'
   | 'businessSettings'
@@ -1048,7 +1050,96 @@ export interface BusinessSettings {
   fiscalYearStartMonth: number;
   standardShippingLkr: number;
   outstationShippingLkr: number;
+  invoicePrefix?: string;
+  defaultTaxRatePercent?: number;
+  defaultPaymentTerms?: string;
+  defaultInvoiceNotes?: string;
+  defaultInvoiceTerms?: string;
   updatedByEmail?: string;
+  updatedAt?: string;
+}
+
+export type InvoiceStatus = 'draft' | 'issued';
+
+export type InvoiceItemType = 'erp_product' | 'manual_item';
+
+export interface InvoiceItemRecord {
+  id: string;
+  itemType: InvoiceItemType;
+  productId?: string;
+  sku?: string;
+  title: string;
+  description?: string;
+  variantLabel?: string;
+  unitPriceLkr: number;
+  quantity: number;
+  lineDiscountLkr: number;
+  lineTotalLkr: number;
+  pricingType?: PricingType;
+  pricingTierLabel?: string;
+  specialQuotationId?: string;
+}
+
+export interface InvoiceCustomerSnapshot {
+  customerId?: string;
+  customerType: 'registered' | 'manual';
+  name: string;
+  companyName?: string;
+  phone: string;
+  email?: string;
+  addressLine?: string;
+  city?: string;
+  district?: string;
+  taxId?: string;
+}
+
+export interface InvoiceRecord {
+  id: string;
+  invoiceNumber: string;
+  isDraftNumber: boolean;
+  sequenceNumber?: number;
+  status: InvoiceStatus;
+  issueDate: string;
+  dueDate: string;
+  paymentTerms: string;
+  currency: string;
+  referenceCode?: string;
+  linkedOrderId?: string;
+  linkedWalkInSaleId?: string;
+  customerId?: string;
+  customerSnapshot: InvoiceCustomerSnapshot;
+  items: InvoiceItemRecord[];
+  itemCount: number;
+  subtotalLkr: number;
+  lineDiscountTotalLkr: number;
+  invoiceDiscountType: 'fixed' | 'percentage';
+  invoiceDiscountValue: number;
+  invoiceDiscountAmountLkr: number;
+  taxRatePercent: number;
+  taxAmountLkr: number;
+  additionalChargeLkr: number;
+  grandTotalLkr: number;
+  notes?: string;
+  termsAndConditions?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  createdByRole: WorkspaceRole;
+  updatedByUid?: string;
+  updatedByEmail?: string;
+  issuedAt?: string;
+  issuedByUid?: string;
+  issuedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface InvoiceSequenceCounter {
+  id: 'main';
+  prefix: string;
+  lastSequence: number;
+  lastInvoiceId: string;
+  updatedByUid: string;
+  updatedByEmail: string;
   updatedAt?: string;
 }
 

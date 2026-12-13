@@ -8,6 +8,7 @@ import { CustomersModule } from '@/components/management/CustomersModule';
 import { DirectorActivityView } from '@/components/management/DirectorActivityView';
 import { ExpenseManagementModule } from '@/components/management/ExpenseManagementModule';
 import { InventoryModule } from '@/components/management/InventoryModule';
+import { InvoicesModule } from '@/components/management/InvoicesModule';
 import { NewsletterSubscribersModule } from '@/components/management/NewsletterSubscribersModule';
 import { OrdersModule } from '@/components/management/OrdersModule';
 import { OverviewDashboardView } from '@/components/management/OverviewDashboardView';
@@ -31,6 +32,7 @@ import {
 } from '@/components/management/WorkspaceShell';
 import { useAdminAuth } from '@/lib/admin-auth';
 import {
+  subscribeBusinessSettings,
   subscribeContentRequests,
   subscribeManagementCollection,
   subscribeOwnAuditLogs,
@@ -45,10 +47,12 @@ import {
   subscribeExpensePayments,
   subscribeRecurringExpenses,
 } from '@/lib/expense-service';
+import { subscribeInvoices } from '@/lib/invoice-service';
 import { subscribeWalkInSales } from '@/lib/walkin-sales-service';
 import {
   ActivityLogEntry,
   AuditLogRecord,
+  BusinessSettings,
   ContentChangeRequest,
   CouponRecord,
   CustomerRecord,
@@ -58,6 +62,7 @@ import {
   ExpensePaymentRecord,
   ExpenseRecord,
   InventoryItem,
+  InvoiceRecord,
   NewsletterSubscriberRecord,
   NotificationRecord,
   OrderRecord,
@@ -97,6 +102,11 @@ const SECTION_META: Record<
     moduleKey: 'walkInSales',
     title: 'Walk-in Sales History & Receipts',
     subtitle: 'Track direct office invoices, settle pending balances, and reprint thermal/PDF receipts.',
+  },
+  invoices: {
+    moduleKey: 'invoices',
+    title: 'Invoices',
+    subtitle: 'Create, preview, save drafts, and issue sequentially numbered official customer invoices.',
   },
   inventory: {
     moduleKey: 'inventory',
@@ -244,6 +254,8 @@ export function ManagementWorkspacePage({
   const [productPricingConfigs, setProductPricingConfigs] = useState<ProductPricingConfig[]>([]);
   const [specialQuotations, setSpecialQuotations] = useState<SpecialQuotationPrice[]>([]);
   const [walkInSales, setWalkInSales] = useState<WalkInSaleRecord[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [businessSettings, setBusinessSettings] = useState<BusinessSettings | null>(null);
   const [newsletterSubscribers, setNewsletterSubscribers] = useState<NewsletterSubscriberRecord[]>([]);
 
   useEffect(() => {
@@ -300,7 +312,12 @@ export function ManagementWorkspacePage({
       );
     }
 
-    if (role === 'owner' || hasPermission('customers', 'view') || hasPermission('walkInSales', 'view')) {
+    if (
+      role === 'owner' ||
+      hasPermission('customers', 'view') ||
+      hasPermission('walkInSales', 'view') ||
+      hasPermission('invoices', 'view')
+    ) {
       unsubs.push(
         subscribeManagementCollection<CustomerRecord>('customers', setCustomers, {
           orderByField: 'updatedAt',
@@ -370,6 +387,18 @@ export function ManagementWorkspacePage({
       unsubs.push(subscribeWalkInSales(setWalkInSales));
     }
 
+    if (role === 'owner' || hasPermission('invoices', 'view')) {
+      unsubs.push(subscribeInvoices(setInvoices));
+    }
+
+    if (
+      role === 'owner' ||
+      hasPermission('invoices', 'view') ||
+      hasPermission('businessSettings', 'view')
+    ) {
+      unsubs.push(subscribeBusinessSettings(setBusinessSettings));
+    }
+
     if (role === 'owner' || hasPermission('expenses', 'view') || hasPermission('finance', 'view')) {
       unsubs.push(
         subscribeManagementCollection<ExpenseRecord>('expenses', setExpenses, {
@@ -428,7 +457,9 @@ export function ManagementWorkspacePage({
     };
   }, [hasPermission, role, user?.uid, workspaceType]);
 
+  const canViewOrders = role === 'owner' || hasPermission('orders', 'view');
   const canViewWalkIn = role === 'owner' || hasPermission('walkInSales', 'view');
+  const canViewPricing = role === 'owner' || hasPermission('pricing', 'view');
   const canViewFinance = role === 'owner' || hasPermission('finance', 'view');
   const canViewExpenses = role === 'owner' || hasPermission('expenses', 'view');
 
@@ -469,6 +500,18 @@ export function ManagementWorkspacePage({
         );
       case 'walk-in-history':
         return <WalkInSalesHistoryModule walkInSales={walkInSales} />;
+      case 'invoices':
+        return (
+          <InvoicesModule
+            invoices={invoices}
+            customers={customers}
+            orders={canViewOrders ? orders : []}
+            walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
+            productPricingConfigs={canViewPricing ? productPricingConfigs : []}
+            specialQuotations={canViewPricing ? specialQuotations : []}
+            businessSettings={businessSettings}
+          />
+        );
       case 'inventory':
         return <InventoryModule inventory={inventory} movements={movements} />;
       case 'suppliers':

@@ -378,6 +378,75 @@ export function BusinessSettingsView() {
           </section>
         </div>
 
+        {/* 6. Invoice Creation & Numbering Defaults */}
+        <section className="bg-white rounded-2xl border border-[#e6ebe6] p-6 shadow-xs space-y-4">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20] pb-2 border-b border-[#e6ebe6]">
+            6. Invoice Numbering &amp; Tax Defaults
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div>
+              <label className="font-bold block mb-1">Invoice Number Prefix</label>
+              <input
+                value={form.invoicePrefix || 'HI-INV-'}
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16),
+                  }))
+                }
+                placeholder="HI-INV-"
+                className="w-full h-10 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">Default Invoice Tax Rate (%)</label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                step={0.01}
+                value={form.defaultTaxRatePercent ?? 0}
+                onChange={(e) =>
+                  setForm((p) => ({
+                    ...p,
+                    defaultTaxRatePercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                  }))
+                }
+                className="w-full h-10 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="font-bold block mb-1">Default Payment Terms</label>
+              <input
+                value={form.defaultPaymentTerms || 'Due on Receipt'}
+                onChange={(e) => setForm((p) => ({ ...p, defaultPaymentTerms: e.target.value }))}
+                placeholder="Due on Receipt / Net 7 Days"
+                className="w-full h-10 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+              />
+            </div>
+            <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="font-bold block mb-1">Default Invoice Notes</label>
+                <textarea
+                  rows={2}
+                  value={form.defaultInvoiceNotes || ''}
+                  onChange={(e) => setForm((p) => ({ ...p, defaultInvoiceNotes: e.target.value }))}
+                  className="w-full p-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Default Terms &amp; Conditions</label>
+                <textarea
+                  rows={2}
+                  value={form.defaultInvoiceTerms || ''}
+                  onChange={(e) => setForm((p) => ({ ...p, defaultInvoiceTerms: e.target.value }))}
+                  className="w-full p-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                />
+              </div>
+            </div>
+          </div>
+        </section>
+
         </fieldset>
         {canEdit && (
           <div className="flex justify-end">

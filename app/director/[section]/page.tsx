@@ -27,6 +27,7 @@ const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
   'activity',
   'walk-in-sales',
   'walk-in-history',
+  'invoices',
   'finance',
   'expenses',
   'users',

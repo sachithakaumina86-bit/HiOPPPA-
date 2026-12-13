@@ -87,6 +87,11 @@ export const DEFAULT_BUSINESS_SETTINGS: BusinessSettings = {
   fiscalYearStartMonth: 1,
   standardShippingLkr: 0,
   outstationShippingLkr: 0,
+  invoicePrefix: 'HI-INV-',
+  defaultTaxRatePercent: 0,
+  defaultPaymentTerms: 'Due on Receipt',
+  defaultInvoiceNotes: 'Thank you for choosing HI OPPA authentic Korean imports.',
+  defaultInvoiceTerms: 'All prices are in LKR. Please reference the invoice number on bank transfers.',
 };
 
 function computeStockStatus(qty: number, reorderLevel: number): {
@@ -447,6 +452,17 @@ export async function saveBusinessSettings(
     fiscalYearStartMonth: Math.max(1, Math.min(12, Math.round(Number(settings.fiscalYearStartMonth) || 1))),
     standardShippingLkr: 0,
     outstationShippingLkr: 0,
+    invoicePrefix:
+      sanitizeSingleLine(settings.invoicePrefix || 'HI-INV-', 20)
+        .toUpperCase()
+        .replace(/[^A-Z0-9_-]/g, '') || 'HI-INV-',
+    defaultTaxRatePercent: Math.max(
+      0,
+      Math.min(100, Math.round((Number(settings.defaultTaxRatePercent) || 0) * 100) / 100)
+    ),
+    defaultPaymentTerms: sanitizeSingleLine(settings.defaultPaymentTerms || 'Due on Receipt', 120),
+    defaultInvoiceNotes: sanitizePlainText(settings.defaultInvoiceNotes || '', 600),
+    defaultInvoiceTerms: sanitizePlainText(settings.defaultInvoiceTerms || '', 1000),
     updatedByEmail: actor.email,
     updatedAt: serverTimestamp(),
   });

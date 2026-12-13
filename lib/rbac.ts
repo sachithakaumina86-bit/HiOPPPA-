@@ -171,6 +171,14 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     supportsExport: true,
   },
   {
+    key: 'invoices',
+    label: 'Invoices & Billing',
+    description: 'Create draft invoices, issue sequentially numbered official invoices, and export PDFs (Owner-delegable).',
+    group: 'Operations',
+    ownerOnly: false,
+    supportsExport: true,
+  },
+  {
     key: 'newsletterSubscribers',
     label: 'Newsletter Subscribers',
     description: 'Owner-only view and moderation of storefront email subscribers.',
@@ -248,6 +256,7 @@ export function createDefaultDirectorPermissions(): DirectorPermissions {
     finance: { ...NO_ACCESS },
     expenses: { ...NO_ACCESS },
     walkInSales: { ...NO_ACCESS },
+    invoices: { ...NO_ACCESS },
     newsletterSubscribers: { ...NO_ACCESS },
     users: { ...NO_ACCESS },
     businessSettings: { ...NO_ACCESS },

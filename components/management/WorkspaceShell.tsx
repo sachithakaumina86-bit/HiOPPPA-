@@ -16,6 +16,7 @@ import {
   Clock,
   ExternalLink,
   FileCheck2,
+  FileText,
   FolderTree,
   Globe,
   Layers,
@@ -55,6 +56,7 @@ export type WorkspaceSectionSlug =
   | 'orders'
   | 'walk-in-sales'
   | 'walk-in-history'
+  | 'invoices'
   | 'inventory'
   | 'suppliers'
   | 'purchase-orders'
@@ -93,6 +95,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { slug: 'orders', moduleKey: 'orders', label: 'Orders', icon: ShoppingBag },
       { slug: 'walk-in-sales', moduleKey: 'walkInSales', label: 'Walk-in Sales (POS)', icon: Store },
       { slug: 'walk-in-history', moduleKey: 'walkInSales', label: 'Walk-in History', icon: Receipt },
+      { slug: 'invoices', moduleKey: 'invoices', label: 'Invoices', icon: FileText },
       { slug: 'inventory', moduleKey: 'inventory', label: 'Inventory & Stock', icon: Boxes },
       { slug: 'suppliers', moduleKey: 'suppliers', label: 'Suppliers', icon: Building2 },
       { slug: 'purchase-orders', moduleKey: 'purchaseOrders', label: 'Purchase Orders', icon: Truck },
