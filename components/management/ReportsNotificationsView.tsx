@@ -29,10 +29,18 @@ import {
   markNotificationRead,
 } from '@/lib/management-service';
 import {
+  buildInvoiceReports,
+  formatInvoiceReportTableSpec,
+} from '@/lib/invoice-reports';
+import {
+  buildInvoiceReportCsvString,
+} from '@/lib/invoice-report-export';
+import {
   CustomerRecord,
   ExpenseCategoryRecord,
   ExpenseRecord,
   InventoryItem,
+  InvoiceRecord,
   NotificationRecord,
   OrderRecord,
   PaymentRecord,
@@ -46,6 +54,7 @@ import {
 type ReportTabKey =
   | 'sales'
   | 'revenue'
+  | 'invoices'
   | 'orders-daily'
   | 'orders-weekly'
   | 'orders-monthly'
@@ -59,9 +68,14 @@ type ReportTabKey =
   | 'expenses'
   | 'profit';
 
-const REPORT_TABS: { key: ReportTabKey; label: string; requiredModule?: 'finance' | 'expenses' }[] = [
+const REPORT_TABS: {
+  key: ReportTabKey;
+  label: string;
+  requiredModule?: 'finance' | 'expenses' | 'invoices';
+}[] = [
   { key: 'sales', label: 'Sales', requiredModule: 'finance' },
   { key: 'revenue', label: 'Revenue', requiredModule: 'finance' },
+  { key: 'invoices', label: 'Invoices & Billing', requiredModule: 'invoices' },
   { key: 'orders-daily', label: 'Daily Orders' },
   { key: 'orders-weekly', label: 'Weekly Orders' },
   { key: 'orders-monthly', label: 'Monthly Orders' },
@@ -106,6 +120,8 @@ export function ReportsModule({
   expenses = [],
   expenseCategories = [],
   returnsList = [],
+  invoices = [],
+  invoicePayments = [],
 }: {
   orders: OrderRecord[];
   walkInSales?: WalkInSaleRecord[];
@@ -117,6 +133,8 @@ export function ReportsModule({
   expenseCategories?: ExpenseCategoryRecord[];
   returnsList?: ReturnRecord[];
   transactions?: SalesTransaction[];
+  invoices?: InvoiceRecord[];
+  invoicePayments?: PaymentRecord[];
 }) {
   const { role, hasPermission } = useAdminAuth();
   const { products, websiteSettings } = useCms();
@@ -126,6 +144,7 @@ export function ReportsModule({
   const canViewFinance = isOwner || hasPermission('finance', 'view');
   const canViewExpenses = isOwner || hasPermission('expenses', 'view') || canViewFinance;
   const canViewWalkIn = isOwner || hasPermission('walkInSales', 'view') || canViewFinance;
+  const canViewInvoices = isOwner || hasPermission('invoices', 'view');
   const canExport = hasPermission('reports', 'export');
 
   const [reportTab, setReportTab] = useState<ReportTabKey>(() =>
@@ -143,6 +162,8 @@ export function ReportsModule({
         ? 'expenses'
         : 'orders-daily'
       : reportTab === 'expenses' && !canViewExpenses
+      ? 'orders-daily'
+      : reportTab === 'invoices' && !canViewInvoices
       ? 'orders-daily'
       : reportTab;
 
@@ -180,6 +201,34 @@ export function ReportsModule({
         : [],
     [canViewWalkIn, dateBounds, walkInSales]
   );
+
+  const invoiceReportSummary = useMemo(() => {
+    if (!canViewInvoices) return null;
+    const presetMap =
+      dateRange.preset === 'today'
+        ? ('today' as const)
+        : dateRange.preset === 'this_month'
+          ? ('this_month' as const)
+          : dateRange.preset === 'last_30_days'
+            ? ('last_30_days' as const)
+            : dateRange.preset === 'all'
+              ? ('all' as const)
+              : ('custom' as const);
+    return buildInvoiceReports({
+      invoices,
+      payments: invoicePayments,
+      filter: {
+        datePreset: presetMap,
+        startDate: dateBounds.startIso || '',
+        endDate: dateBounds.endIso || '',
+        dateBasis: 'issueDate',
+        customerId: 'all',
+        customerQuery: searchQuery,
+        invoiceStatus: 'all',
+        paymentStatus: 'all',
+      },
+    });
+  }, [canViewInvoices, dateBounds.endIso, dateBounds.startIso, dateRange.preset, invoicePayments, invoices, searchQuery]);
 
   const reportData = useMemo(() => {
     const activeOrders = scopedOrders.filter((o) => o.orderStatus !== 'cancelled');
@@ -592,6 +641,23 @@ export function ReportsModule({
           ])
         );
         break;
+      case 'invoices':
+        if (invoiceReportSummary) {
+          const spec = formatInvoiceReportTableSpec({
+            reportType: 'invoice_summary',
+            reports: invoiceReportSummary,
+            currency,
+          });
+          const csv = buildInvoiceReportCsvString(spec);
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `hioppa-invoices-report-${today}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        }
+        break;
       case 'profit':
         exportToSafeCsv(
           `hioppa-profit-statement-${today}.csv`,
@@ -629,6 +695,7 @@ export function ReportsModule({
   const visibleTabs = REPORT_TABS.filter((t) => {
     if (t.requiredModule === 'finance') return canViewFinance;
     if (t.requiredModule === 'expenses') return canViewExpenses;
+    if (t.requiredModule === 'invoices') return canViewInvoices;
     return true;
   });
 
@@ -1383,6 +1450,93 @@ export function ReportsModule({
               <strong>{reportData.profitSummary.cogsMissingSkus.join(', ')}</strong>.
             </p>
           )}
+        </div>
+      )}
+
+      {activeTab === 'invoices' && canViewInvoices && invoiceReportSummary && (
+        <div className="bg-white rounded-2xl border border-[#e6ebe6] shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-[#e6ebe6] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="font-extrabold text-[#171c18]">
+                Invoices &amp; Receivables Summary
+              </span>
+              <span className="text-[#4a554a] tabular-nums">
+                Active: <strong>{invoiceReportSummary.summary.activeInvoicesCount}</strong> · Paid:{' '}
+                <strong className="text-[#1b5e20]">
+                  {currency} {invoiceReportSummary.summary.totalAmountCollectedLkr.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>{' '}
+                · Due:{' '}
+                <strong className="text-[#ba1a1a]">
+                  {currency} {invoiceReportSummary.summary.totalOutstandingBalanceLkr.toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
+              </span>
+            </div>
+            <Link
+              href={`${basePath}/invoices?tab=reports`}
+              className="font-bold text-[#1b5e20] hover:underline"
+            >
+              Full Invoice Reports (Excel / PDF) &rarr;
+            </Link>
+          </div>
+          <div className="overflow-x-auto">
+            {(() => {
+              const spec = formatInvoiceReportTableSpec({
+                reportType: 'invoice_summary',
+                reports: invoiceReportSummary,
+                currency,
+              });
+              return (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                    <tr>
+                      {spec.headers.map((h, i) => (
+                        <th
+                          key={h}
+                          className={`py-3 px-4 font-extrabold ${
+                            spec.numericColIndices.includes(i) ? 'text-right' : ''
+                          }`}
+                        >
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e6ebe6]">
+                    {spec.rows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={spec.headers.length}
+                          className="py-10 text-center text-[#4a554a]"
+                        >
+                          No invoices match this date range or search filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      spec.rows.map((row, idx) => (
+                        <tr key={`${row[0]}-${idx}`} className="hover:bg-[#f5f7f5]/60">
+                          {row.map((cell, ci) => (
+                            <td
+                              key={ci}
+                              className={`py-2.5 px-4 tabular-nums ${
+                                spec.numericColIndices.includes(ci) ? 'text-right font-bold' : ''
+                              }`}
+                            >
+                              {typeof cell === 'number' && spec.headers[ci]?.includes(currency)
+                                ? cell.toLocaleString('en-LK', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })
+                                : String(cell)}
+                            </td>
+                          ))}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              );
+            })()}
+          </div>
         </div>
       )}
     </div>

@@ -71,23 +71,38 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
+  const scope = sanitizeSingleLine(req.nextUrl.searchParams.get('scope') || '', 20);
   const invoiceId = sanitizeSingleLine(req.nextUrl.searchParams.get('invoiceId') || '', 128);
-  if (!VALID_DOC_ID_RE.test(invoiceId)) {
+
+  if (scope !== 'all' && !VALID_DOC_ID_RE.test(invoiceId)) {
     return NextResponse.json({ error: 'Valid invoiceId parameter is required.' }, { status: 400 });
   }
 
   try {
-    const rows = await runFirestoreRestQuery(auth.actor.idToken, {
-      from: [{ collectionId: 'payments' }],
-      where: {
-        fieldFilter: {
-          field: { fieldPath: 'invoiceId' },
-          op: 'EQUAL',
-          value: { stringValue: invoiceId },
-        },
-      },
-      limit: 100,
-    });
+    const rows =
+      scope === 'all'
+        ? await runFirestoreRestQuery(auth.actor.idToken, {
+            from: [{ collectionId: 'payments' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'invoiceId' },
+                op: 'GREATER_THAN',
+                value: { stringValue: '' },
+              },
+            },
+            limit: 400,
+          })
+        : await runFirestoreRestQuery(auth.actor.idToken, {
+            from: [{ collectionId: 'payments' }],
+            where: {
+              fieldFilter: {
+                field: { fieldPath: 'invoiceId' },
+                op: 'EQUAL',
+                value: { stringValue: invoiceId },
+              },
+            },
+            limit: 100,
+          });
 
     const payments: PaymentRecord[] = rows
       .map((row) => ({

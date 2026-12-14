@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Calendar,
   CheckCircle2,
   Clock,
   Download,
   Eye,
+  FileText,
   Plus,
   Printer,
   Search,
@@ -38,6 +40,7 @@ import {
 import { toSafeUserMessage } from '@/lib/security';
 import {
   AuditLogRecord,
+  InvoiceRecord,
   OrderRecord,
   OrderStatus,
   PaymentMethod,
@@ -78,16 +81,21 @@ export function OrdersModule({
   auditLogs = [],
   productPricingConfigs = [],
   specialQuotations = [],
+  invoices = [],
 }: {
   orders: OrderRecord[];
   auditLogs?: AuditLogRecord[];
   productPricingConfigs?: ProductPricingConfig[];
   specialQuotations?: SpecialQuotationPrice[];
+  invoices?: InvoiceRecord[];
 }) {
   const { user, role, hasPermission } = useAdminAuth();
   const { products, websiteSettings } = useCms();
   const currency = websiteSettings.currencySymbol || 'Rs.';
+  const basePath = role === 'owner' ? '/owner' : '/director';
   const canUseTieredPricing = role === 'owner' || hasPermission('pricing', 'view');
+  const canViewInvoices = role === 'owner' || hasPermission('invoices', 'view');
+  const canCreateInvoices = role === 'owner' || (canViewInvoices && hasPermission('invoices', 'create'));
 
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>(() => {
     if (typeof window === 'undefined') return 'all';
@@ -142,6 +150,16 @@ export function OrdersModule({
     }
     return map;
   }, [productPricingConfigs]);
+
+  const activeInvoiceByOrderId = useMemo(() => {
+    const map = new Map<string, InvoiceRecord>();
+    for (const inv of invoices) {
+      if (inv.linkedOrderId && inv.status !== 'cancelled') {
+        map.set(inv.linkedOrderId, inv);
+      }
+    }
+    return map;
+  }, [invoices]);
 
   const isOwner = role === 'owner';
   const canCreate = hasPermission('orders', 'create');
@@ -599,6 +617,34 @@ export function OrdersModule({
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">
+                        {(() => {
+                          const linkedInv = activeInvoiceByOrderId.get(ord.id || ord.orderId);
+                          if (linkedInv && canViewInvoices) {
+                            return (
+                              <Link
+                                href={`${basePath}/invoices?tab=registry&invoiceId=${encodeURIComponent(linkedInv.id)}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9] hover:bg-[#c8e6c9] text-[#1b5e20] font-mono font-bold text-[11px] transition-colors"
+                                title={`View linked invoice ${linkedInv.invoiceNumber}`}
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                <span>{linkedInv.invoiceNumber}</span>
+                              </Link>
+                            );
+                          }
+                          if (!linkedInv && canCreateInvoices && ord.orderStatus !== 'cancelled') {
+                            return (
+                              <Link
+                                href={`${basePath}/invoices?orderId=${encodeURIComponent(ord.id || ord.orderId)}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] text-[#4a554a] font-bold text-[11px] transition-colors"
+                                title="Create invoice from this order"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                                <span>Invoice</span>
+                              </Link>
+                            );
+                          }
+                          return null;
+                        })()}
                         <button
                           type="button"
                           onClick={() => openOrderModal(ord)}
@@ -645,7 +691,33 @@ export function OrdersModule({
                   Placed: {selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toLocaleString() : 'Recorded'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(() => {
+                  const linkedInv = activeInvoiceByOrderId.get(selectedOrder.id || selectedOrder.orderId);
+                  if (linkedInv && canViewInvoices) {
+                    return (
+                      <Link
+                        href={`${basePath}/invoices?tab=registry&invoiceId=${encodeURIComponent(linkedInv.id)}`}
+                        className="px-3 py-1.5 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9] hover:bg-[#c8e6c9] text-xs font-bold text-[#1b5e20] inline-flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Invoice {linkedInv.invoiceNumber}</span>
+                      </Link>
+                    );
+                  }
+                  if (!linkedInv && canCreateInvoices && selectedOrder.orderStatus !== 'cancelled') {
+                    return (
+                      <Link
+                        href={`${basePath}/invoices?orderId=${encodeURIComponent(selectedOrder.id || selectedOrder.orderId)}`}
+                        className="px-3 py-1.5 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-xs font-bold text-[#1b5e20] inline-flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Create Invoice</span>
+                      </Link>
+                    );
+                  }
+                  return null;
+                })()}
                 {isOwner && (
                   <button
                     type="button"

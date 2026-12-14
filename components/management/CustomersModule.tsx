@@ -86,6 +86,7 @@ export function CustomersModule({
   const canViewWalkIn = isOwner || hasPermission('walkInSales', 'view');
   const canViewFinance = isOwner || hasPermission('finance', 'view');
   const canViewInvoices = isOwner || hasPermission('invoices', 'view');
+  const canCreateInvoices = isOwner || (canViewInvoices && hasPermission('invoices', 'create'));
   const canRecordInvoicePayment =
     isOwner ||
     hasPermission('invoices', 'create') ||
@@ -1142,113 +1143,173 @@ export function CustomersModule({
                 )
               )}
               {canViewInvoices && historyTab === 'invoices' && (
-                historyData.custInvoices.length === 0 ? (
-                  <div className="py-10 text-center space-y-2 text-xs">
-                    <FileText className="w-7 h-7 text-[#81c784] mx-auto" />
-                    <p className="font-bold text-[#171c18]">
-                      No invoices found for this customer
-                    </p>
-                    <p className="text-[#4a554a]">
-                      Create an official invoice in the Invoices module to see customer billing history here.
-                    </p>
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-[#f5f7f5] border border-[#e6ebe6] rounded-xl p-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-[#717a6d] block">
+                          Active Invoices
+                        </span>
+                        <span className="font-extrabold text-[#171c18] tabular-nums">
+                          {historyData.custInvoices.filter((i) => i.status !== 'draft' && i.status !== 'cancelled').length}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-[#717a6d] block">
+                          Total Billed
+                        </span>
+                        <span className="font-extrabold text-[#171c18] tabular-nums">
+                          {currency}{' '}
+                          {historyData.custInvoices
+                            .filter((i) => i.status !== 'draft' && i.status !== 'cancelled')
+                            .reduce((s, i) => s + Number(i.grandTotalLkr || 0), 0)
+                            .toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-[#717a6d] block">
+                          Collected
+                        </span>
+                        <span className="font-extrabold text-[#1b5e20] tabular-nums">
+                          {currency}{' '}
+                          {historyData.custInvoices
+                            .filter((i) => i.status !== 'draft' && i.status !== 'cancelled')
+                            .reduce((s, i) => s + getInvoiceAmountPaid(i), 0)
+                            .toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-[#717a6d] block">
+                          Invoice Balance Due
+                        </span>
+                        <span className="font-extrabold text-[#93000a] tabular-nums">
+                          {currency}{' '}
+                          {historyData.custInvoices
+                            .filter((i) => i.status !== 'draft' && i.status !== 'cancelled')
+                            .reduce((s, i) => s + getInvoiceOutstandingBalance(i), 0)
+                            .toLocaleString('en-LK', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </div>
+                    {canCreateInvoices && (
+                      <Link
+                        href={`${basePath}/invoices?customerId=${encodeURIComponent(historyCustomer.id)}`}
+                        className="h-8 px-3 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Create Invoice</span>
+                      </Link>
+                    )}
                   </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
-                        <tr>
-                          <th className="py-2.5 px-3 font-extrabold">Invoice #</th>
-                          <th className="py-2.5 px-3 font-extrabold">Issue / Due</th>
-                          <th className="py-2.5 px-3 font-extrabold">Status</th>
-                          <th className="py-2.5 px-3 font-extrabold text-right">Total</th>
-                          <th className="py-2.5 px-3 font-extrabold text-right">Paid</th>
-                          <th className="py-2.5 px-3 font-extrabold text-right">Balance</th>
-                          <th className="py-2.5 px-3 font-extrabold text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#e6ebe6]">
-                        {historyData.custInvoices.map((inv) => {
-                          const invPaid = getInvoiceAmountPaid(inv);
-                          const invBalance = getInvoiceOutstandingBalance(inv);
-                          const invCurrency = inv.currency || currency;
-                          return (
-                            <tr key={inv.id} className="hover:bg-[#f5f7f5]/60">
-                              <td className="py-2.5 px-3 font-mono font-extrabold text-[#1b5e20]">
-                                {inv.invoiceNumber}
-                              </td>
-                              <td className="py-2.5 px-3 text-[#4a554a] tabular-nums">
-                                <div>{inv.issueDate}</div>
-                                <div className="text-[10px] text-[#717a6d]">
-                                  Due: {inv.dueDate}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                <InvoiceStatusBadge invoice={inv} />
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-bold text-[#171c18] tabular-nums">
-                                {invCurrency} {inv.grandTotalLkr.toLocaleString('en-LK', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-bold text-[#1b5e20] tabular-nums">
-                                {invCurrency} {invPaid.toLocaleString('en-LK', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </td>
-                              <td
-                                className={`py-2.5 px-3 text-right font-extrabold tabular-nums ${
-                                  invBalance > 0 && inv.status !== 'cancelled'
-                                    ? 'text-[#93000a]'
-                                    : 'text-[#1b5e20]'
-                                }`}
-                              >
-                                {invCurrency} {invBalance.toLocaleString('en-LK', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setPreviewInvoiceId(inv.id)}
-                                  className="px-2 py-1 rounded-lg border border-[#e6ebe6] bg-white hover:bg-[#e8f5e9] text-[#171c18] text-[11px] font-bold inline-flex items-center gap-1"
+
+                  {historyData.custInvoices.length === 0 ? (
+                    <div className="py-10 text-center space-y-2 text-xs">
+                      <FileText className="w-7 h-7 text-[#81c784] mx-auto" />
+                      <p className="font-bold text-[#171c18]">
+                        No invoices found for this customer
+                      </p>
+                      <p className="text-[#4a554a]">
+                        Create an official invoice in the Invoices module to see customer billing history here.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                          <tr>
+                            <th className="py-2.5 px-3 font-extrabold">Invoice #</th>
+                            <th className="py-2.5 px-3 font-extrabold">Issue / Due</th>
+                            <th className="py-2.5 px-3 font-extrabold">Status</th>
+                            <th className="py-2.5 px-3 font-extrabold text-right">Total</th>
+                            <th className="py-2.5 px-3 font-extrabold text-right">Paid</th>
+                            <th className="py-2.5 px-3 font-extrabold text-right">Balance</th>
+                            <th className="py-2.5 px-3 font-extrabold text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#e6ebe6]">
+                          {historyData.custInvoices.map((inv) => {
+                            const invPaid = getInvoiceAmountPaid(inv);
+                            const invBalance = getInvoiceOutstandingBalance(inv);
+                            const invCurrency = inv.currency || currency;
+                            return (
+                              <tr key={inv.id} className="hover:bg-[#f5f7f5]/60">
+                                <td className="py-2.5 px-3 font-mono font-extrabold text-[#1b5e20]">
+                                  {inv.invoiceNumber}
+                                </td>
+                                <td className="py-2.5 px-3 text-[#4a554a] tabular-nums">
+                                  <div>{inv.issueDate}</div>
+                                  <div className="text-[10px] text-[#717a6d]">
+                                    Due: {inv.dueDate}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3">
+                                  <InvoiceStatusBadge invoice={inv} />
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-bold text-[#171c18] tabular-nums">
+                                  {invCurrency} {inv.grandTotalLkr.toLocaleString('en-LK', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-bold text-[#1b5e20] tabular-nums">
+                                  {invCurrency} {invPaid.toLocaleString('en-LK', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </td>
+                                <td
+                                  className={`py-2.5 px-3 text-right font-extrabold tabular-nums ${
+                                    invBalance > 0 && inv.status !== 'cancelled'
+                                      ? 'text-[#93000a]'
+                                      : 'text-[#1b5e20]'
+                                  }`}
                                 >
-                                  <Eye className="w-3 h-3 text-[#1b5e20]" />
-                                  <span>Preview</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={downloadingInvoiceId === inv.id}
-                                  onClick={() => void handleDownloadCustomerInvoicePdf(inv)}
-                                  className="px-2 py-1 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1"
-                                >
-                                  {downloadingInvoiceId === inv.id ? (
-                                    <Loader2 className="w-3 h-3 animate-spin" />
-                                  ) : (
-                                    <FileDown className="w-3 h-3" />
-                                  )}
-                                  <span>PDF</span>
-                                </button>
-                                {inv.status !== 'draft' && (
+                                  {invCurrency} {invBalance.toLocaleString('en-LK', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </td>
+                                <td className="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
                                   <button
                                     type="button"
-                                    onClick={() => setPaymentHistoryInvoiceId(inv.id)}
-                                    className="px-2 py-1 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1"
+                                    onClick={() => setPreviewInvoiceId(inv.id)}
+                                    className="px-2 py-1 rounded-lg border border-[#e6ebe6] bg-white hover:bg-[#e8f5e9] text-[#171c18] text-[11px] font-bold inline-flex items-center gap-1"
                                   >
-                                    <CreditCard className="w-3 h-3" />
-                                    <span>Payments</span>
+                                    <Eye className="w-3 h-3 text-[#1b5e20]" />
+                                    <span>Preview</span>
                                   </button>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )
+                                  <button
+                                    type="button"
+                                    disabled={downloadingInvoiceId === inv.id}
+                                    onClick={() => void handleDownloadCustomerInvoicePdf(inv)}
+                                    className="px-2 py-1 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1"
+                                  >
+                                    {downloadingInvoiceId === inv.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <FileDown className="w-3 h-3" />
+                                    )}
+                                    <span>PDF</span>
+                                  </button>
+                                  {inv.status !== 'draft' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setPaymentHistoryInvoiceId(inv.id)}
+                                      className="px-2 py-1 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9]/70 hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1"
+                                    >
+                                      <CreditCard className="w-3 h-3" />
+                                      <span>Payments</span>
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </div>

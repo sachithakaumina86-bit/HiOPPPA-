@@ -140,6 +140,7 @@ export async function POST(req: NextRequest) {
   const verified = await verifyInvoiceReferencesAndNormalize({
     payload: body.payload,
     actor,
+    excludeInvoiceId: isUpdatingExisting ? requestedInvoiceId : undefined,
   });
 
   if (!verified.ok) {

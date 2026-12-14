@@ -1599,9 +1599,9 @@ service cloud.firestore {
 
       allow get: if payId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && (isOwner() || hasDirPerm('finance', 'view') || hasDirPerm('walkInSales', 'view')
-            || (hasDirPerm('invoices', 'view') && resource.data.invoiceId is string && resource.data.invoiceId != ''));
+            || (hasDirPerm('invoices', 'view') && resource.data.invoiceId is string && resource.data.invoiceId > ''));
       allow list: if isOwner() || hasDirPerm('finance', 'view') || hasDirPerm('walkInSales', 'view')
-        || (hasDirPerm('invoices', 'view') && resource.data.invoiceId is string && resource.data.invoiceId != '');
+        || (hasDirPerm('invoices', 'view') && resource.data.invoiceId is string && resource.data.invoiceId > '');
       allow create: if payId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && (
           isOwner()

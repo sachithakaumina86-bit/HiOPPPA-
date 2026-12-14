@@ -85,8 +85,8 @@ export function subscribeInvoicePayments(
 ): () => void {
   const q = query(
     collection(db, 'payments'),
-    where('invoiceId', '!=', ''),
-    limit(300)
+    where('invoiceId', '>', ''),
+    limit(400)
   );
   return onSnapshot(
     q,
@@ -103,7 +103,8 @@ export function subscribeInvoicePayments(
 }
 
 export async function validateInvoiceServerSide(
-  payload: InvoiceValidationInput
+  payload: InvoiceValidationInput,
+  excludeInvoiceId?: string
 ): Promise<InvoiceValidateResponse> {
   const token = await getActiveIdToken();
   const res = await fetch('/api/invoices/validate', {
@@ -112,7 +113,9 @@ export async function validateInvoiceServerSide(
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(
+      excludeInvoiceId ? { ...payload, excludeInvoiceId } : payload
+    ),
   });
 
   const json = (await res.json()) as InvoiceValidateResponse;

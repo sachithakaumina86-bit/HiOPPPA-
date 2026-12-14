@@ -12,10 +12,16 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as InvoiceValidationInput;
+    const body = (await req.json()) as InvoiceValidationInput & { excludeInvoiceId?: string };
+    const excludeInvoiceId =
+      typeof body?.excludeInvoiceId === 'string' &&
+      /^[a-zA-Z0-9_-]{4,128}$/.test(body.excludeInvoiceId.trim())
+        ? body.excludeInvoiceId.trim()
+        : undefined;
     const outcome = await verifyInvoiceReferencesAndNormalize({
       payload: body,
       actor: auth.actor,
+      excludeInvoiceId,
     });
 
     if (!outcome.ok) {

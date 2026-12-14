@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Ban,
+  BarChart3,
   Building2,
+  CalendarRange,
   CheckCircle2,
   CreditCard,
   Download,
@@ -13,14 +15,15 @@ import {
   FileCheck2,
   FileDown,
   FilePlus2,
+  FileSpreadsheet,
   FileText,
   History,
-  Info,
   Link2,
   Loader2,
   Lock,
   PackagePlus,
   Plus,
+  RotateCcw,
   Search,
   Send,
   ShieldCheck,
@@ -43,6 +46,22 @@ import {
 } from '@/components/management/InvoicePreviewModal';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { downloadInvoicePdf } from '@/lib/invoice-pdf';
+import {
+  escapeSafeCsvCell,
+  exportInvoiceReportCsv,
+  exportInvoiceReportPdf,
+  exportInvoiceReportXlsx,
+} from '@/lib/invoice-report-export';
+import {
+  buildInvoiceReports,
+  formatInvoiceReportTableSpec,
+  InvoiceReportDateBasis,
+  InvoiceReportDatePreset,
+  InvoiceReportFilterState,
+  InvoiceReportPaymentStatusFilter,
+  InvoiceReportStatusFilter,
+  InvoiceReportType,
+} from '@/lib/invoice-reports';
 import {
   deleteDraftInvoice,
   saveOrFinaliseInvoice,
@@ -69,6 +88,7 @@ import {
   InvoiceItemType,
   InvoiceRecord,
   OrderRecord,
+  PaymentRecord,
   PricingType,
   ProductPricingConfig,
   SpecialQuotationPrice,
@@ -106,16 +126,22 @@ function formatMoney(currency: string, val: number): string {
   })}`;
 }
 
-function escapeCsvCell(value: unknown): string {
-  const str = String(value ?? '');
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
+function createDefaultReportFilter(): InvoiceReportFilterState {
+  return {
+    datePreset: 'all',
+    startDate: '',
+    endDate: '',
+    dateBasis: 'issueDate',
+    customerId: 'all',
+    customerQuery: '',
+    invoiceStatus: 'all',
+    paymentStatus: 'all',
+  };
 }
 
 export function InvoicesModule({
   invoices,
+  invoicePayments = [],
   orders,
   walkInSales,
   customers,
@@ -124,6 +150,7 @@ export function InvoicesModule({
   businessSettings: businessSettingsProp,
 }: {
   invoices: InvoiceRecord[];
+  invoicePayments?: PaymentRecord[];
   orders: OrderRecord[];
   walkInSales: WalkInSaleRecord[];
   customers: CustomerRecord[];
@@ -135,7 +162,26 @@ export function InvoicesModule({
   const { user, role, hasPermission } = useAdminAuth();
 
   const [loadedBusinessSettings, setLoadedBusinessSettings] = useState<BusinessSettings | null>(null);
-  const [activeTab, setActiveTab] = useState<'builder' | 'registry'>('builder');
+  const [activeTab, setActiveTab] = useState<'builder' | 'registry' | 'reports'>('builder');
+  const [reportType, setReportType] = useState<InvoiceReportType>('invoice_summary');
+  const [reportFilter, setReportFilter] = useState<InvoiceReportFilterState>(() =>
+    createDefaultReportFilter()
+  );
+  const appliedDeepLinkRef = useRef<{
+    search: string;
+    tabApplied: boolean;
+    invoiceApplied: boolean;
+    orderApplied: boolean;
+    walkInApplied: boolean;
+    customerApplied: boolean;
+  }>({
+    search: '',
+    tabApplied: false,
+    invoiceApplied: false,
+    orderApplied: false,
+    walkInApplied: false,
+    customerApplied: false,
+  });
 
   // Builder state
   const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
@@ -286,6 +332,28 @@ export function InvoicesModule({
     productPricingConfigs.forEach((cfg) => m.set(cfg.productId, cfg));
     return m;
   }, [productPricingConfigs]);
+
+  const activeLinkedInvoiceByOrder = useMemo(() => {
+    const map = new Map<string, InvoiceRecord>();
+    for (const inv of invoices) {
+      if (inv.status === 'cancelled' || (editingInvoiceId && inv.id === editingInvoiceId)) continue;
+      if (inv.linkedOrderId) {
+        map.set(inv.linkedOrderId, inv);
+      }
+    }
+    return map;
+  }, [editingInvoiceId, invoices]);
+
+  const activeLinkedInvoiceByWalkIn = useMemo(() => {
+    const map = new Map<string, InvoiceRecord>();
+    for (const inv of invoices) {
+      if (inv.status === 'cancelled' || (editingInvoiceId && inv.id === editingInvoiceId)) continue;
+      if (inv.linkedWalkInSaleId) {
+        map.set(inv.linkedWalkInSaleId, inv);
+      }
+    }
+    return map;
+  }, [editingInvoiceId, invoices]);
 
   const validationInput: InvoiceValidationInput = useMemo(
     () => ({
@@ -529,47 +597,135 @@ export function InvoicesModule({
     });
   };
 
+  const applyOrderIntoBuilder = useCallback(
+    (ord: OrderRecord) => {
+      const existing =
+        activeLinkedInvoiceByOrder.get(ord.id || ord.orderId) ||
+        activeLinkedInvoiceByOrder.get(ord.orderId);
+      if (existing) {
+        setFeedback({
+          type: 'error',
+          message: `Order ${ord.orderId} already has active invoice ${existing.invoiceNumber}. Cancel that invoice first before creating a replacement.`,
+        });
+        return;
+      }
+      if (ord.orderStatus === 'cancelled') {
+        setFeedback({
+          type: 'error',
+          message: `Order ${ord.orderId} is cancelled and cannot be billed into a new invoice.`,
+        });
+        return;
+      }
+
+      setLinkSourceType('order');
+      setLinkedOrderId(ord.id || ord.orderId);
+      setLinkedWalkInSaleId('');
+      setCustomerMode(ord.customerId ? 'registered' : 'manual');
+      setSelectedCustomerId(ord.customerId || '');
+      setCustName(ord.customerName || '');
+      setCustPhone(ord.customerPhone || '');
+      setCustEmail(ord.customerEmail || '');
+      setCustAddress(ord.addressLine || '');
+      setCustCity(ord.city || '');
+      setCustDistrict(ord.district || '');
+
+      const mappedItems: DraftLineItem[] = (ord.items || []).map((it) => ({
+        id: makeLineId(),
+        itemType: it.productId ? 'erp_product' : 'manual_item',
+        productId: it.productId,
+        sku: it.sku,
+        title: it.productName,
+        description: '',
+        variantLabel: it.variantLabel || '',
+        unitPriceLkr: Number(it.unitPrice || 0),
+        quantity: Number(it.quantity || 1),
+        lineDiscountLkr: Number(it.discountAppliedLkr || 0),
+        pricingType: it.pricingType || 'retail',
+        pricingTierLabel: it.pricingTierLabel || 'Retail Standard',
+        specialQuotationId: it.specialQuotationId,
+      }));
+      setItems(mappedItems);
+      setInvoiceDiscountType('fixed');
+      setInvoiceDiscountValue(Number(ord.discount || 0));
+      setAdditionalChargeLkr(Number(ord.shippingFee || 0));
+      setReferenceCode((prev) => prev || ord.orderId);
+      setVerifiedTotalLkr(null);
+      setActiveTab('builder');
+      setFeedback({
+        type: 'success',
+        message: `Imported customer and ${mappedItems.length} item(s) from order ${ord.orderId}.`,
+      });
+    },
+    [activeLinkedInvoiceByOrder]
+  );
+
   const handleImportLinkedOrder = () => {
     const ord = orders.find((o) => (o.id || o.orderId) === linkedOrderId);
     if (!ord) {
       setFeedback({ type: 'error', message: 'Select a Website Order to import.' });
       return;
     }
-    setCustomerMode(ord.customerId ? 'registered' : 'manual');
-    setSelectedCustomerId(ord.customerId || '');
-    setCustName(ord.customerName || '');
-    setCustPhone(ord.customerPhone || '');
-    setCustEmail(ord.customerEmail || '');
-    setCustAddress(ord.addressLine || '');
-    setCustCity(ord.city || '');
-    setCustDistrict(ord.district || '');
-
-    const mappedItems: DraftLineItem[] = (ord.items || []).map((it) => ({
-      id: makeLineId(),
-      itemType: it.productId ? 'erp_product' : 'manual_item',
-      productId: it.productId,
-      sku: it.sku,
-      title: it.productName,
-      description: '',
-      variantLabel: it.variantLabel || '',
-      unitPriceLkr: Number(it.unitPrice || 0),
-      quantity: Number(it.quantity || 1),
-      lineDiscountLkr: Number(it.discountAppliedLkr || 0),
-      pricingType: it.pricingType || 'retail',
-      pricingTierLabel: it.pricingTierLabel || 'Retail Standard',
-      specialQuotationId: it.specialQuotationId,
-    }));
-    setItems(mappedItems);
-    setInvoiceDiscountType('fixed');
-    setInvoiceDiscountValue(Number(ord.discount || 0));
-    setAdditionalChargeLkr(Number(ord.shippingFee || 0));
-    setReferenceCode((prev) => prev || ord.orderId);
-    setVerifiedTotalLkr(null);
-    setFeedback({
-      type: 'success',
-      message: `Imported customer and ${mappedItems.length} item(s) from order ${ord.orderId}.`,
-    });
+    applyOrderIntoBuilder(ord);
   };
+
+  const applyWalkInIntoBuilder = useCallback(
+    (sale: WalkInSaleRecord) => {
+      const existing =
+        activeLinkedInvoiceByWalkIn.get(sale.id || sale.saleId) ||
+        activeLinkedInvoiceByWalkIn.get(sale.saleId);
+      if (existing) {
+        setFeedback({
+          type: 'error',
+          message: `Walk-in sale ${sale.saleId} already has active invoice ${existing.invoiceNumber}. Cancel that invoice first before creating a replacement.`,
+        });
+        return;
+      }
+      if (sale.saleStatus === 'voided') {
+        setFeedback({
+          type: 'error',
+          message: `Walk-in sale ${sale.saleId} is voided and cannot be billed into a new invoice.`,
+        });
+        return;
+      }
+
+      setLinkSourceType('walkin');
+      setLinkedWalkInSaleId(sale.id || sale.saleId);
+      setLinkedOrderId('');
+      setCustomerMode(sale.customerType === 'registered' && sale.customerId ? 'registered' : 'manual');
+      setSelectedCustomerId(sale.customerId || '');
+      setCustName(sale.customerName || '');
+      setCustPhone(sale.customerPhone || '');
+      setCustEmail(sale.customerEmail || '');
+
+      const mappedItems: DraftLineItem[] = (sale.items || []).map((it) => ({
+        id: makeLineId(),
+        itemType: it.productId ? 'erp_product' : 'manual_item',
+        productId: it.productId,
+        sku: it.sku,
+        title: it.productName,
+        description: '',
+        variantLabel: it.variantLabel || '',
+        unitPriceLkr: Number(it.unitPriceLkr || 0),
+        quantity: Number(it.quantity || 1),
+        lineDiscountLkr: 0,
+        pricingType: it.pricingType || 'retail',
+        pricingTierLabel: it.pricingTierLabel || 'Retail Standard',
+        specialQuotationId: it.specialQuotationId,
+      }));
+      setItems(mappedItems);
+      setInvoiceDiscountType('fixed');
+      setInvoiceDiscountValue(Number(sale.discountLkr || 0));
+      setAdditionalChargeLkr(0);
+      setReferenceCode((prev) => prev || sale.saleId);
+      setVerifiedTotalLkr(null);
+      setActiveTab('builder');
+      setFeedback({
+        type: 'success',
+        message: `Imported customer and ${mappedItems.length} item(s) from walk-in sale ${sale.saleId}.`,
+      });
+    },
+    [activeLinkedInvoiceByWalkIn]
+  );
 
   const handleImportLinkedWalkIn = () => {
     const sale = walkInSales.find((w) => (w.id || w.saleId) === linkedWalkInSaleId);
@@ -577,38 +733,93 @@ export function InvoicesModule({
       setFeedback({ type: 'error', message: 'Select a Walk-in Sale to import.' });
       return;
     }
-    setCustomerMode(sale.customerType === 'registered' && sale.customerId ? 'registered' : 'manual');
-    setSelectedCustomerId(sale.customerId || '');
-    setCustName(sale.customerName || '');
-    setCustPhone(sale.customerPhone || '');
-    setCustEmail(sale.customerEmail || '');
-
-    const mappedItems: DraftLineItem[] = (sale.items || []).map((it) => ({
-      id: makeLineId(),
-      itemType: it.productId ? 'erp_product' : 'manual_item',
-      productId: it.productId,
-      sku: it.sku,
-      title: it.productName,
-      description: '',
-      variantLabel: it.variantLabel || '',
-      unitPriceLkr: Number(it.unitPriceLkr || 0),
-      quantity: Number(it.quantity || 1),
-      lineDiscountLkr: 0,
-      pricingType: it.pricingType || 'retail',
-      pricingTierLabel: it.pricingTierLabel || 'Retail Standard',
-      specialQuotationId: it.specialQuotationId,
-    }));
-    setItems(mappedItems);
-    setInvoiceDiscountType('fixed');
-    setInvoiceDiscountValue(Number(sale.discountLkr || 0));
-    setAdditionalChargeLkr(0);
-    setReferenceCode((prev) => prev || sale.saleId);
-    setVerifiedTotalLkr(null);
-    setFeedback({
-      type: 'success',
-      message: `Imported customer and ${mappedItems.length} item(s) from walk-in sale ${sale.saleId}.`,
-    });
+    applyWalkInIntoBuilder(sale);
   };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rawSearch = window.location.search;
+    if (!rawSearch) return;
+
+    const timerId = window.setTimeout(() => {
+      if (appliedDeepLinkRef.current.search !== rawSearch) {
+        appliedDeepLinkRef.current = {
+          search: rawSearch,
+          tabApplied: false,
+          invoiceApplied: false,
+          orderApplied: false,
+          walkInApplied: false,
+          customerApplied: false,
+        };
+      }
+
+      const params = new URLSearchParams(rawSearch);
+      const tabParam = params.get('tab');
+      const invoiceIdParam = params.get('invoiceId');
+      const orderIdParam = params.get('orderId');
+      const walkInIdParam = params.get('walkInSaleId');
+      const customerIdParam = params.get('customerId');
+
+      if (!appliedDeepLinkRef.current.tabApplied) {
+        if (tabParam === 'reports' || tabParam === 'registry' || tabParam === 'builder') {
+          setActiveTab(tabParam);
+        }
+        appliedDeepLinkRef.current.tabApplied = true;
+      }
+
+      if (invoiceIdParam && !appliedDeepLinkRef.current.invoiceApplied && invoices.length > 0) {
+        const target = invoices.find(
+          (inv) => inv.id === invoiceIdParam || inv.invoiceNumber === invoiceIdParam
+        );
+        if (target) {
+          appliedDeepLinkRef.current.invoiceApplied = true;
+          if (tabParam !== 'reports') {
+            setActiveTab('registry');
+          }
+          setSearchQuery(target.invoiceNumber);
+          setPreviewInvoice(target);
+        }
+      }
+
+      if (orderIdParam && !appliedDeepLinkRef.current.orderApplied && orders.length > 0) {
+        const targetOrder = orders.find(
+          (o) => o.id === orderIdParam || o.orderId === orderIdParam
+        );
+        if (targetOrder) {
+          appliedDeepLinkRef.current.orderApplied = true;
+          applyOrderIntoBuilder(targetOrder);
+        }
+      }
+
+      if (walkInIdParam && !appliedDeepLinkRef.current.walkInApplied && walkInSales.length > 0) {
+        const targetSale = walkInSales.find(
+          (w) => w.id === walkInIdParam || w.saleId === walkInIdParam
+        );
+        if (targetSale) {
+          appliedDeepLinkRef.current.walkInApplied = true;
+          applyWalkInIntoBuilder(targetSale);
+        }
+      }
+
+      if (customerIdParam && !appliedDeepLinkRef.current.customerApplied && customers.length > 0) {
+        const targetCustomer = customers.find((c) => c.id === customerIdParam);
+        if (targetCustomer) {
+          appliedDeepLinkRef.current.customerApplied = true;
+          setActiveTab('builder');
+          setCustomerMode('registered');
+          setSelectedCustomerId(targetCustomer.id);
+          setCustName(targetCustomer.name || '');
+          setCustPhone(targetCustomer.phone || '');
+          setCustEmail(targetCustomer.email || '');
+          setCustAddress(targetCustomer.addressLine || '');
+          setCustCity(targetCustomer.city || '');
+          setCustDistrict(targetCustomer.district || '');
+        }
+      }
+    }, 0);
+
+    return () => window.clearTimeout(timerId);
+  }, [applyOrderIntoBuilder, applyWalkInIntoBuilder, customers, invoices, orders, walkInSales]);
 
   const resetBuilder = () => {
     setEditingInvoiceId(null);
@@ -716,7 +927,7 @@ export function InvoicesModule({
     setVerifying(true);
     setFeedback(null);
     try {
-      const res = await validateInvoiceServerSide(validationInput);
+      const res = await validateInvoiceServerSide(validationInput, editingInvoiceId || undefined);
       const serverGrandTotal = res.computed?.grandTotalLkr ?? liveValidation.data.grandTotalLkr;
       setVerifiedTotalLkr(serverGrandTotal);
       setFeedback({
@@ -1030,6 +1241,58 @@ export function InvoicesModule({
     [cancelModalInvoiceId, invoices]
   );
 
+  const invoiceReports = useMemo(
+    () =>
+      buildInvoiceReports({
+        invoices,
+        payments: invoicePayments,
+        filter: reportFilter,
+      }),
+    [invoicePayments, invoices, reportFilter]
+  );
+
+  const activeReportSpec = useMemo(
+    () =>
+      formatInvoiceReportTableSpec({
+        reportType,
+        reports: invoiceReports,
+        currency,
+      }),
+    [currency, invoiceReports, reportType]
+  );
+
+  const reportCustomerOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    customers.forEach((c) => {
+      map.set(c.id, `${c.name} (${c.phone})`);
+    });
+    invoices.forEach((inv) => {
+      const cid = inv.customerId || inv.customerSnapshot?.customerId;
+      if (cid) {
+        if (!map.has(cid)) {
+          map.set(cid, `${inv.customerSnapshot?.name || 'Customer'} (${inv.customerSnapshot?.phone || ''})`);
+        }
+      } else {
+        const phoneDigits = (inv.customerSnapshot?.phone || '').replace(/\D/g, '');
+        if (phoneDigits) {
+          const key = `phone:${phoneDigits}`;
+          if (!map.has(key)) {
+            map.set(key, `${inv.customerSnapshot?.name || 'Client'} (${inv.customerSnapshot?.phone})`);
+          }
+        }
+      }
+    });
+    return Array.from(map.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }, [customers, invoices]);
+
+  const invoiceLookupMap = useMemo(() => {
+    const m = new Map<string, InvoiceRecord>();
+    invoices.forEach((inv) => m.set(inv.id, inv));
+    return m;
+  }, [invoices]);
+
   const handleExportCsv = () => {
     if (!canExport) return;
     const headers = [
@@ -1055,7 +1318,6 @@ export function InvoicesModule({
       'Reference Code',
       'Linked Order',
       'Linked Walk-in Sale',
-      'Created By',
     ];
     const rows = filteredInvoices.map((inv) => {
       const overdue = isInvoiceOverdue(inv);
@@ -1082,12 +1344,11 @@ export function InvoicesModule({
         inv.referenceCode || '',
         inv.linkedOrderId || '',
         inv.linkedWalkInSaleId || '',
-        inv.createdByEmail || '',
       ];
     });
     const csv = [headers, ...rows]
-      .map((row) => row.map(escapeCsvCell).join(','))
-      .join('\n');
+      .map((row) => row.map(escapeSafeCsvCell).join(','))
+      .join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1165,7 +1426,7 @@ export function InvoicesModule({
 
       {/* Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-xl border border-[#e6ebe6] p-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('builder')}
@@ -1190,11 +1451,18 @@ export function InvoicesModule({
             <FileText className="w-4 h-4" />
             <span>Invoice Management ({invoices.length})</span>
           </button>
-        </div>
-
-        <div className="flex items-center gap-2 text-[11px] text-[#4a554a] px-2">
-          <Info className="w-3.5 h-3.5 text-[#388e3c] shrink-0" />
-          <span>Commercial invoices preserve warehouse stock and existing orders.</span>
+          <button
+            type="button"
+            onClick={() => setActiveTab('reports')}
+            className={`px-4 py-2 rounded-lg text-xs font-extrabold inline-flex items-center gap-2 transition-colors ${
+              activeTab === 'reports'
+                ? 'bg-[#1b5e20] text-white shadow-2xs'
+                : 'text-[#4a554a] hover:bg-[#f5f7f5]'
+            }`}
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>Reports &amp; Exports</span>
+          </button>
         </div>
       </div>
 
@@ -1373,9 +1641,20 @@ export function InvoicesModule({
                       <option value="">-- Choose order --</option>
                       {orders.slice(0, 80).map((ord) => {
                         const key = ord.id || ord.orderId;
+                        const existingInv =
+                          activeLinkedInvoiceByOrder.get(key) ||
+                          activeLinkedInvoiceByOrder.get(ord.orderId);
+                        const isCancelled = ord.orderStatus === 'cancelled';
+                        const disabledOption = isCancelled || Boolean(existingInv);
                         return (
-                          <option key={key} value={key}>
-                            {ord.orderId} — {ord.customerName} (Rs. {Number(ord.total || 0).toLocaleString()})
+                          <option key={key} value={key} disabled={disabledOption}>
+                            {ord.orderId} — {ord.customerName} (Rs.{' '}
+                            {Number(ord.total || 0).toLocaleString()})
+                            {isCancelled
+                              ? ' [Cancelled]'
+                              : existingInv
+                                ? ` [Invoiced: ${existingInv.invoiceNumber}]`
+                                : ''}
                           </option>
                         );
                       })}
@@ -1404,10 +1683,20 @@ export function InvoicesModule({
                       <option value="">-- Choose walk-in sale --</option>
                       {walkInSales.slice(0, 80).map((sale) => {
                         const key = sale.id || sale.saleId;
+                        const existingInv =
+                          activeLinkedInvoiceByWalkIn.get(key) ||
+                          activeLinkedInvoiceByWalkIn.get(sale.saleId);
+                        const isVoided = sale.saleStatus === 'voided';
+                        const disabledOption = isVoided || Boolean(existingInv);
                         return (
-                          <option key={key} value={key}>
+                          <option key={key} value={key} disabled={disabledOption}>
                             {sale.saleId} — {sale.customerName} (Rs.{' '}
                             {Number(sale.finalPayableLkr || 0).toLocaleString()})
+                            {isVoided
+                              ? ' [Voided]'
+                              : existingInv
+                                ? ` [Invoiced: ${existingInv.invoiceNumber}]`
+                                : ''}
                           </option>
                         );
                       })}
@@ -2097,7 +2386,7 @@ export function InvoicesModule({
             </section>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'registry' ? (
         /* INVOICE MANAGEMENT REGISTRY TAB */
         <div className="bg-white rounded-xl border border-[#e6ebe6] p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#e6ebe6]">
@@ -2390,6 +2679,495 @@ export function InvoicesModule({
             </div>
           )}
         </div>
+      ) : (
+        /* INVOICE REPORTS & EXPORTS TAB */
+        <div className="space-y-6">
+          {/* Filters Panel */}
+          <div className="bg-white rounded-xl border border-[#e6ebe6] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#e6ebe6]">
+              <div className="flex items-center gap-2">
+                <CalendarRange className="w-4 h-4 text-[#1b5e20]" />
+                <div>
+                  <h2 className="text-sm font-extrabold text-[#171c18]">
+                    Commercial Billing Reports &amp; Exports
+                  </h2>
+                  <p className="text-[11px] text-[#4a554a]">
+                    Synchronized receivables, collection summaries, overdue tracking, and corporate CSV / Excel / PDF exports.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportFilter(createDefaultReportFilter())}
+                className="h-8 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-white text-[#4a554a] text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Filters</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Date Range Preset</span>
+                <select
+                  value={reportFilter.datePreset}
+                  onChange={(e) =>
+                    setReportFilter((prev) => ({
+                      ...prev,
+                      datePreset: e.target.value as InvoiceReportDatePreset,
+                    }))
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                >
+                  <option value="all">All Time</option>
+                  <option value="today">Today</option>
+                  <option value="this_week">This Week</option>
+                  <option value="this_month">This Month</option>
+                  <option value="this_year">This Year</option>
+                  <option value="last_30_days">Last 30 Days</option>
+                  <option value="custom">Custom Date Range</option>
+                </select>
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Date Basis</span>
+                <select
+                  value={reportFilter.dateBasis}
+                  onChange={(e) =>
+                    setReportFilter((prev) => ({
+                      ...prev,
+                      dateBasis: e.target.value as InvoiceReportDateBasis,
+                    }))
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                >
+                  <option value="issueDate">Invoice Issue Date</option>
+                  <option value="dueDate">Invoice Due Date</option>
+                </select>
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Customer Filter</span>
+                <select
+                  value={reportFilter.customerId}
+                  onChange={(e) =>
+                    setReportFilter((prev) => ({ ...prev, customerId: e.target.value }))
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                >
+                  <option value="all">All Customers ({reportCustomerOptions.length})</option>
+                  {reportCustomerOptions.map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Search Customer / Invoice #</span>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#717a6d] absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={reportFilter.customerQuery}
+                    onChange={(e) =>
+                      setReportFilter((prev) => ({ ...prev, customerQuery: e.target.value }))
+                    }
+                    placeholder="Invoice #, client, phone..."
+                    className="w-full h-9 pl-8 pr-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] focus:bg-white outline-none"
+                  />
+                </div>
+              </label>
+
+              {reportFilter.datePreset === 'custom' && (
+                <>
+                  <label className="space-y-1 block">
+                    <span className="font-bold text-[#4a554a]">Start Date</span>
+                    <input
+                      type="date"
+                      value={reportFilter.startDate}
+                      onChange={(e) =>
+                        setReportFilter((prev) => ({ ...prev, startDate: e.target.value }))
+                      }
+                      className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                    />
+                  </label>
+                  <label className="space-y-1 block">
+                    <span className="font-bold text-[#4a554a]">End Date</span>
+                    <input
+                      type="date"
+                      value={reportFilter.endDate}
+                      onChange={(e) =>
+                        setReportFilter((prev) => ({ ...prev, endDate: e.target.value }))
+                      }
+                      className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                    />
+                  </label>
+                </>
+              )}
+
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Invoice Status</span>
+                <select
+                  value={reportFilter.invoiceStatus}
+                  onChange={(e) =>
+                    setReportFilter((prev) => ({
+                      ...prev,
+                      invoiceStatus: e.target.value as InvoiceReportStatusFilter,
+                    }))
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="draft">Draft</option>
+                  <option value="issued">Issued</option>
+                  <option value="sent">Sent</option>
+                  <option value="partially_paid">Partially Paid</option>
+                  <option value="paid">Paid</option>
+                  <option value="overdue">Overdue</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Payment Settlement</span>
+                <select
+                  value={reportFilter.paymentStatus}
+                  onChange={(e) =>
+                    setReportFilter((prev) => ({
+                      ...prev,
+                      paymentStatus: e.target.value as InvoiceReportPaymentStatusFilter,
+                    }))
+                  }
+                  className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                >
+                  <option value="all">All Settlements</option>
+                  <option value="paid">Fully Paid</option>
+                  <option value="partially_paid">Partially Paid</option>
+                  <option value="unpaid">Unpaid</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          {/* Financial KPI Summary Cards */}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#717a6d]">
+                Total Invoices (Active / All)
+              </div>
+              <div className="text-xl font-extrabold text-[#171c18] mt-1 tabular-nums">
+                {invoiceReports.summary.activeInvoicesCount}{' '}
+                <span className="text-xs font-semibold text-[#717a6d]">
+                  / {invoiceReports.summary.totalInvoices}
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#717a6d]">
+                Active Billed Value
+              </div>
+              <div className="text-lg font-extrabold text-[#171c18] mt-1 tabular-nums">
+                {formatMoney(currency, invoiceReports.summary.totalInvoiceValueLkr)}
+              </div>
+            </div>
+
+            <div className="bg-[#f2f7f2] rounded-xl border border-[#a5d6a7] p-4 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#1b5e20]">
+                Total Amount Collected
+              </div>
+              <div className="text-lg font-extrabold text-[#1b5e20] mt-1 tabular-nums">
+                {formatMoney(currency, invoiceReports.summary.totalAmountCollectedLkr)}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-[#ffb4ab] p-4 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#93000a]">
+                Total Outstanding Balance
+              </div>
+              <div className="text-lg font-extrabold text-[#93000a] mt-1 tabular-nums">
+                {formatMoney(currency, invoiceReports.summary.totalOutstandingBalanceLkr)}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#717a6d]">
+                Overdue Balance ({invoiceReports.summary.overdueCount})
+              </div>
+              <div
+                className={`text-lg font-extrabold mt-1 tabular-nums ${
+                  invoiceReports.summary.overdueCount > 0 ? 'text-[#93000a]' : 'text-[#171c18]'
+                }`}
+              >
+                {formatMoney(currency, invoiceReports.summary.overdueBalanceLkr)}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-3">
+              <div className="text-[10px] font-bold uppercase text-[#717a6d]">Paid</div>
+              <div className="font-extrabold text-[#1b5e20] mt-0.5 tabular-nums">
+                {invoiceReports.summary.paidCount} •{' '}
+                {formatMoney(currency, invoiceReports.summary.paidValueLkr)}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-3">
+              <div className="text-[10px] font-bold uppercase text-[#717a6d]">Partially Paid</div>
+              <div className="font-extrabold text-[#7a5200] mt-0.5 tabular-nums">
+                {invoiceReports.summary.partiallyPaidCount} •{' '}
+                {formatMoney(currency, invoiceReports.summary.partiallyPaidValueLkr)}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-3">
+              <div className="text-[10px] font-bold uppercase text-[#717a6d]">Unpaid</div>
+              <div className="font-extrabold text-[#171c18] mt-0.5 tabular-nums">
+                {invoiceReports.summary.unpaidCount} •{' '}
+                {formatMoney(currency, invoiceReports.summary.unpaidValueLkr)}
+              </div>
+            </div>
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-3">
+              <div className="text-[10px] font-bold uppercase text-[#717a6d]">Cancelled</div>
+              <div className="font-extrabold text-[#4a554a] mt-0.5 tabular-nums">
+                {invoiceReports.summary.cancelledCount} •{' '}
+                {formatMoney(currency, invoiceReports.summary.cancelledValueLkr)}
+              </div>
+            </div>
+            <div className="bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] p-3">
+              <div className="text-[10px] font-bold uppercase text-[#717a6d]">
+                Drafts (Excl. Revenue)
+              </div>
+              <div className="font-extrabold text-[#4a554a] mt-0.5 tabular-nums">
+                {invoiceReports.summary.draftCount} •{' '}
+                {formatMoney(currency, invoiceReports.summary.draftValueLkr)}
+              </div>
+            </div>
+            <div className="bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] p-3">
+              <div className="text-[10px] font-bold uppercase text-[#717a6d]">
+                Receipts (Verified / Rev.)
+              </div>
+              <div className="font-extrabold text-[#1b5e20] mt-0.5 tabular-nums">
+                {invoiceReports.summary.verifiedPaymentCount} /{' '}
+                <span className="text-[#93000a]">
+                  {invoiceReports.summary.reversedPaymentCount}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Report Tabs & Export Bar */}
+          <div className="bg-white rounded-xl border border-[#e6ebe6] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#e6ebe6]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { key: 'invoice_summary', label: 'Invoice Summary' },
+                    { key: 'customer_wise', label: 'Customer-Wise' },
+                    { key: 'outstanding', label: 'Outstanding' },
+                    { key: 'payment_collection', label: 'Payment Collection' },
+                    { key: 'overdue', label: 'Overdue' },
+                    { key: 'cancelled', label: 'Cancelled' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setReportType(tab.key)}
+                    className={`h-8 px-3 rounded-lg text-xs font-bold transition-colors ${
+                      reportType === tab.key
+                        ? 'bg-[#1b5e20] text-white'
+                        : 'border border-[#e6ebe6] bg-[#f5f7f5] text-[#4a554a] hover:bg-[#e8f5e9]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              {canExport && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={activeReportSpec.rows.length === 0}
+                    onClick={() =>
+                      exportInvoiceReportCsv({
+                        reportType,
+                        reports: invoiceReports,
+                        currency,
+                      })
+                    }
+                    className="h-8 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] hover:bg-[#e8f5e9] text-[#171c18] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#1b5e20]" />
+                    <span>CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeReportSpec.rows.length === 0}
+                    onClick={() =>
+                      exportInvoiceReportXlsx({
+                        reportType,
+                        reports: invoiceReports,
+                        filter: reportFilter,
+                        currency,
+                        companyName: businessSettings?.companyName || undefined,
+                      })
+                    }
+                    className="h-8 px-3 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Excel (.xlsx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeReportSpec.rows.length === 0}
+                    onClick={() =>
+                      exportInvoiceReportPdf({
+                        reportType,
+                        reports: invoiceReports,
+                        filter: reportFilter,
+                        currency,
+                        context: {
+                          businessSettings,
+                          websiteSettings,
+                          contactSettings,
+                        },
+                      })
+                    }
+                    className="h-8 px-3 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    <FileDown className="w-3.5 h-3.5" />
+                    <span>PDF Report</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-extrabold text-[#171c18]">{activeReportSpec.title}</h3>
+              <span className="text-[11px] text-[#4a554a]">{activeReportSpec.subtitle}</span>
+            </div>
+
+            {activeReportSpec.rows.length === 0 ? (
+              <div className="text-center py-10 border border-dashed border-[#c0c9bb] rounded-xl text-xs text-[#4a554a]">
+                No records match the current report filters.
+              </div>
+            ) : (
+              <div className="overflow-x-auto border border-[#e6ebe6] rounded-xl">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[#4a554a] uppercase text-[10px]">
+                    <tr>
+                      {activeReportSpec.headers.map((header, idx) => (
+                        <th
+                          key={header}
+                          className={`py-2.5 px-3 font-extrabold whitespace-nowrap ${
+                            activeReportSpec.numericColIndices.includes(idx) ? 'text-right' : ''
+                          }`}
+                        >
+                          {header}
+                        </th>
+                      ))}
+                      {reportType !== 'customer_wise' && (
+                        <th className="py-2.5 px-3 font-extrabold text-right">View</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e6ebe6]">
+                    {activeReportSpec.rows.map((row, rIdx) => {
+                      const rowInvoiceId =
+                        reportType === 'invoice_summary'
+                          ? invoiceReports.filteredInvoices[rIdx]?.id
+                          : reportType === 'outstanding'
+                            ? invoiceReports.outstandingRows[rIdx]?.invoiceId
+                            : reportType === 'overdue'
+                              ? invoiceReports.overdueRows[rIdx]?.invoiceId
+                              : reportType === 'cancelled'
+                                ? invoiceReports.cancelledRows[rIdx]?.invoiceId
+                                : reportType === 'payment_collection'
+                                  ? invoiceReports.paymentCollectionRows[rIdx]?.invoiceId
+                                  : undefined;
+                      const matchedInv = rowInvoiceId ? invoiceLookupMap.get(rowInvoiceId) : undefined;
+
+                      return (
+                        <tr key={`${reportType}-${rIdx}`} className="hover:bg-[#f5f7f5]/60">
+                          {row.map((cell, cIdx) => {
+                            const isNumeric = activeReportSpec.numericColIndices.includes(cIdx);
+                            const isCurrency =
+                              isNumeric && activeReportSpec.headers[cIdx]?.includes(currency);
+                            const formatted =
+                              typeof cell === 'number' && isCurrency
+                                ? Number(cell).toLocaleString('en-LK', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })
+                                : String(cell ?? '');
+
+                            return (
+                              <td
+                                key={`${rIdx}-${cIdx}`}
+                                className={`py-2.5 px-3 whitespace-nowrap ${
+                                  isNumeric ? 'text-right tabular-nums font-semibold' : ''
+                                } ${cIdx === 0 ? 'font-mono font-bold text-[#171c18]' : 'text-[#4a554a]'}`}
+                              >
+                                {formatted}
+                              </td>
+                            );
+                          })}
+                          {reportType !== 'customer_wise' && (
+                            <td className="py-2.5 px-3 text-right">
+                              {matchedInv && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewInvoice(matchedInv)}
+                                  className="h-7 px-2.5 rounded-lg border border-[#e6ebe6] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold inline-flex items-center gap-1"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>Open</span>
+                                </button>
+                              )}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  {activeReportSpec.totalsRow && (
+                    <tfoot className="bg-[#e8f5e9] border-t border-[#a5d6a7] text-[#1b5e20] font-extrabold">
+                      <tr>
+                        {activeReportSpec.totalsRow.map((cell, cIdx) => {
+                          const isNumeric = activeReportSpec.numericColIndices.includes(cIdx);
+                          const isCurrency =
+                            isNumeric && activeReportSpec.headers[cIdx]?.includes(currency);
+                          const formatted =
+                            typeof cell === 'number' && isCurrency
+                              ? Number(cell).toLocaleString('en-LK', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })
+                              : String(cell ?? '');
+                          return (
+                            <td
+                              key={`tot-${cIdx}`}
+                              className={`py-2.5 px-3 whitespace-nowrap ${
+                                isNumeric ? 'text-right tabular-nums' : ''
+                              }`}
+                            >
+                              {formatted}
+                            </td>
+                          );
+                        })}
+                        {reportType !== 'customer_wise' && <td className="py-2.5 px-3" />}
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
       {/* Corporate A4 Invoice Preview Modal */}
@@ -2510,9 +3288,6 @@ export function InvoicesModule({
                   </span>
                 </div>
               </div>
-              <p className="text-[11px] text-[#388e3c] font-semibold">
-                Note: Warehouse stock levels and existing orders will NOT be modified.
-              </p>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">

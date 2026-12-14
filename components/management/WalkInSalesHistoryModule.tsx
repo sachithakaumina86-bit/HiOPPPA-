@@ -8,6 +8,7 @@ import {
   CreditCard,
   Download,
   Eye,
+  FileText,
   Plus,
   Printer,
   Receipt,
@@ -28,6 +29,7 @@ import {
 import { exportToSafeCsv, ManagementActor } from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
 import {
+  InvoiceRecord,
   WalkInPaymentMethod,
   WalkInPaymentStatus,
   WalkInSaleRecord,
@@ -65,8 +67,10 @@ function formatPayStatusBadge(status: WalkInPaymentStatus): string {
 
 export function WalkInSalesHistoryModule({
   walkInSales,
+  invoices = [],
 }: {
   walkInSales: WalkInSaleRecord[];
+  invoices?: InvoiceRecord[];
 }) {
   const { user, role, hasPermission } = useAdminAuth();
   const { websiteSettings } = useCms();
@@ -75,6 +79,18 @@ export function WalkInSalesHistoryModule({
   const canCreate = hasPermission('walkInSales', 'create');
   const canEdit = hasPermission('walkInSales', 'edit');
   const canExport = hasPermission('walkInSales', 'export');
+  const canViewInvoices = role === 'owner' || hasPermission('invoices', 'view');
+  const canCreateInvoices = role === 'owner' || (canViewInvoices && hasPermission('invoices', 'create'));
+
+  const activeInvoiceByWalkInId = useMemo(() => {
+    const map = new Map<string, InvoiceRecord>();
+    for (const inv of invoices) {
+      if (inv.linkedWalkInSaleId && inv.status !== 'cancelled') {
+        map.set(inv.linkedWalkInSaleId, inv);
+      }
+    }
+    return map;
+  }, [invoices]);
 
   const actor: ManagementActor | null =
     user && role
@@ -450,6 +466,34 @@ export function WalkInSalesHistoryModule({
                       {sale.saleStatus}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
+                      {(() => {
+                        const linkedInv = activeInvoiceByWalkInId.get(sale.id || sale.saleId);
+                        if (linkedInv && canViewInvoices) {
+                          return (
+                            <Link
+                              href={`${basePath}/invoices?tab=registry&invoiceId=${encodeURIComponent(linkedInv.id)}`}
+                              className="px-2 py-1 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9] hover:bg-[#c8e6c9] text-[#1b5e20] text-[10px] font-mono font-bold inline-flex items-center gap-1"
+                              title={`View linked invoice ${linkedInv.invoiceNumber}`}
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>{linkedInv.invoiceNumber}</span>
+                            </Link>
+                          );
+                        }
+                        if (!linkedInv && canCreateInvoices && sale.saleStatus !== 'voided') {
+                          return (
+                            <Link
+                              href={`${basePath}/invoices?walkInSaleId=${encodeURIComponent(sale.id || sale.saleId)}`}
+                              className="px-2 py-1 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] text-[#1b5e20] text-[10px] font-bold inline-flex items-center gap-1"
+                              title="Create invoice from this walk-in sale"
+                            >
+                              <FileText className="w-3 h-3" />
+                              <span>Invoice</span>
+                            </Link>
+                          );
+                        }
+                        return null;
+                      })()}
                       <button
                         type="button"
                         onClick={() => setDetailSale(sale)}
@@ -499,7 +543,33 @@ export function WalkInSalesHistoryModule({
                   {detailSale.saleId}
                 </h3>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {(() => {
+                  const linkedInv = activeInvoiceByWalkInId.get(detailSale.id || detailSale.saleId);
+                  if (linkedInv && canViewInvoices) {
+                    return (
+                      <Link
+                        href={`${basePath}/invoices?tab=registry&invoiceId=${encodeURIComponent(linkedInv.id)}`}
+                        className="h-8 px-3 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Invoice {linkedInv.invoiceNumber}</span>
+                      </Link>
+                    );
+                  }
+                  if (!linkedInv && canCreateInvoices && detailSale.saleStatus !== 'voided') {
+                    return (
+                      <Link
+                        href={`${basePath}/invoices?walkInSaleId=${encodeURIComponent(detailSale.id || detailSale.saleId)}`}
+                        className="h-8 px-3 rounded-lg border border-[#1b5e20] bg-white hover:bg-[#e8f5e9] text-[#1b5e20] text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Create Invoice</span>
+                      </Link>
+                    );
+                  }
+                  return null;
+                })()}
                 <button
                   type="button"
                   onClick={() => setReceiptSale(detailSale)}

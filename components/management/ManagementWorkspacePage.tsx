@@ -47,7 +47,7 @@ import {
   subscribeExpensePayments,
   subscribeRecurringExpenses,
 } from '@/lib/expense-service';
-import { subscribeInvoices } from '@/lib/invoice-service';
+import { subscribeInvoicePayments, subscribeInvoices } from '@/lib/invoice-service';
 import { subscribeWalkInSales } from '@/lib/walkin-sales-service';
 import {
   ActivityLogEntry,
@@ -255,6 +255,7 @@ export function ManagementWorkspacePage({
   const [specialQuotations, setSpecialQuotations] = useState<SpecialQuotationPrice[]>([]);
   const [walkInSales, setWalkInSales] = useState<WalkInSaleRecord[]>([]);
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [invoicePayments, setInvoicePayments] = useState<PaymentRecord[]>([]);
   const [businessSettings, setBusinessSettings] = useState<BusinessSettings | null>(null);
   const [newsletterSubscribers, setNewsletterSubscribers] = useState<NewsletterSubscriberRecord[]>([]);
 
@@ -389,6 +390,7 @@ export function ManagementWorkspacePage({
 
     if (role === 'owner' || hasPermission('invoices', 'view')) {
       unsubs.push(subscribeInvoices(setInvoices));
+      unsubs.push(subscribeInvoicePayments(setInvoicePayments));
     }
 
     if (
@@ -488,6 +490,7 @@ export function ManagementWorkspacePage({
             auditLogs={auditLogs}
             productPricingConfigs={productPricingConfigs}
             specialQuotations={specialQuotations}
+            invoices={canViewInvoices ? invoices : []}
           />
         );
       case 'walk-in-sales':
@@ -500,11 +503,17 @@ export function ManagementWorkspacePage({
           />
         );
       case 'walk-in-history':
-        return <WalkInSalesHistoryModule walkInSales={walkInSales} />;
+        return (
+          <WalkInSalesHistoryModule
+            walkInSales={walkInSales}
+            invoices={canViewInvoices ? invoices : []}
+          />
+        );
       case 'invoices':
         return (
           <InvoicesModule
             invoices={invoices}
+            invoicePayments={invoicePayments}
             customers={customers}
             orders={canViewOrders ? orders : []}
             walkInSales={canViewWalkIn || canViewFinance ? walkInSales : []}
@@ -595,6 +604,8 @@ export function ManagementWorkspacePage({
             expenseCategories={expenseCategories}
             returnsList={returnsList}
             transactions={transactions}
+            invoices={canViewInvoices ? invoices : []}
+            invoicePayments={canViewInvoices ? invoicePayments : []}
           />
         );
       case 'notifications':
