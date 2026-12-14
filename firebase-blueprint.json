@@ -39,6 +39,8 @@
         "lotCode": { "type": "string" },
         "packSummary": { "type": "string" },
         "collectionSlugs": { "type": "array", "items": { "type": "string" } },
+        "skinTypes": { "type": "array", "items": { "type": "string" } },
+        "skinConcerns": { "type": "array", "items": { "type": "string" } },
         "benefits": { "type": "array", "items": { "type": "string" } },
         "specifications": { "type": "array", "items": { "type": "object" } },
         "usageSteps": { "type": "array", "items": { "type": "object" } },
@@ -533,6 +535,74 @@
       },
       "required": ["uid", "email", "role", "active", "createdAt", "updatedAt"]
     },
+    "PromotionalCampaign": {
+      "title": "PromotionalCampaign",
+      "description": "Owner-managed homepage promotional banner and UTC countdown timer configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "active", "paused", "deactivated"]
+        },
+        "countdownEnabled": { "type": "boolean" },
+        "startAt": { "type": "string", "format": "date-time" },
+        "endAt": { "type": "string", "format": "date-time" },
+        "ctaLabel": { "type": "string" },
+        "ctaHref": { "type": "string" },
+        "priority": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "status",
+        "countdownEnabled",
+        "startAt",
+        "endAt",
+        "priority",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PromotionalCampaign": {
+      "title": "PromotionalCampaign",
+      "description": "Owner-managed homepage promotional banner and UTC countdown timer configuration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "active", "paused", "deactivated"]
+        },
+        "countdownEnabled": { "type": "boolean" },
+        "startAt": { "type": "string", "format": "date-time" },
+        "endAt": { "type": "string", "format": "date-time" },
+        "ctaLabel": { "type": "string" },
+        "ctaHref": { "type": "string" },
+        "priority": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "status",
+        "countdownEnabled",
+        "startAt",
+        "endAt",
+        "priority",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "ActivityLog": {
       "title": "ActivityLog",
       "description": "Immutable CMS administrative audit entry",
@@ -568,6 +638,40 @@
         "subscribedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "source", "subscribedAt"]
+    },
+    "PromotionalCampaign": {
+      "title": "PromotionalCampaign",
+      "description": "Owner-only scheduled promotional banner and UTC countdown campaign (zero PII)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 300 },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "active", "paused", "deactivated"]
+        },
+        "countdownEnabled": { "type": "boolean" },
+        "startAt": { "type": "string", "format": "date-time" },
+        "endAt": { "type": "string", "format": "date-time" },
+        "ctaLabel": { "type": "string", "maxLength": 40 },
+        "ctaHref": { "type": "string", "maxLength": 200 },
+        "priority": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "status",
+        "countdownEnabled",
+        "startAt",
+        "endAt",
+        "priority",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "ContactMessage": {
       "title": "ContactMessage",
@@ -1539,6 +1643,10 @@
     "/contact_messages/{messageId}": {
       "schema": "ContactMessage",
       "description": "Public contact concierge messages"
+    },
+    "/promotionalCampaigns/{campaignId}": {
+      "schema": "PromotionalCampaign",
+      "description": "Owner-only promotional campaign and UTC countdown records; active countdown-enabled records are publicly readable without PII"
     }
   }
 }

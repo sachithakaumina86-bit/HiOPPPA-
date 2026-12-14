@@ -724,7 +724,7 @@ export function ProductDetailClient({
                   ) : (
                     <div className="space-y-2 text-xs text-[#4a554a] leading-relaxed">
                       <p>• Direct Seoul export lot verification ({product.lotCode}).</p>
-                      <p>• Stored in temperature-shielded Colombo fulfillment warehouse.</p>
+                      <p>• Stored in temperature-shielded Matara Headquarters fulfillment facility.</p>
                       <p>• Packed in recyclable protective cartons for Sri Lanka courier transit.</p>
                     </div>
                   )}

@@ -34,6 +34,24 @@ import {
 import { normalizeExternalImageUrl } from '@/lib/image-utils';
 import { toSafeUserMessage } from '@/lib/security';
 import {
+  SKIN_CONCERN_OPTIONS,
+  SKIN_TYPE_OPTIONS,
+  sanitizeSkinConcerns,
+  sanitizeSkinTypes,
+} from '@/lib/skincare';
+import {
+  SKIN_CONCERN_OPTIONS,
+  SKIN_TYPE_OPTIONS,
+  sanitizeSkinConcerns,
+  sanitizeSkinTypes,
+} from '@/lib/skincare';
+import {
+  SKIN_CONCERN_OPTIONS,
+  SKIN_TYPE_OPTIONS,
+  sanitizeSkinConcerns,
+  sanitizeSkinTypes,
+} from '@/lib/skincare';
+import {
   AvailabilityStatus,
   BrandMeta,
   CategoryMeta,
@@ -93,6 +111,8 @@ function createEmptyProduct(): Product {
     lotCode: 'SEOUL-DIRECT-2026',
     packSummary: 'Standard Pack',
     collectionSlugs: [],
+    skinTypes: [],
+    skinConcerns: [],
     variants: [
       {
         id: 'default-pack',
@@ -220,6 +240,8 @@ function ProductsManagementContent() {
       usageSteps: p.usageSteps || [],
       keyIngredients: p.keyIngredients || [],
       collectionSlugs: p.collectionSlugs || [],
+      skinTypes: p.skinTypes || [],
+      skinConcerns: p.skinConcerns || [],
     });
   };
 
@@ -386,6 +408,8 @@ function ProductsManagementContent() {
                   stockQuantity: finalStock || 10,
                 },
               ],
+        skinTypes: sanitizeSkinTypes(editing.skinTypes),
+        skinConcerns: sanitizeSkinConcerns(editing.skinConcerns),
         status: finalStatus,
         isSampleData: false,
       };
@@ -976,6 +1000,166 @@ function ProductsManagementContent() {
                     })}
                   </div>
                 )}
+              </div>
+
+              {/* Skincare Classification (Optional) */}
+              <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-4">
+                <div>
+                  <div className="font-bold text-[#171c18] uppercase tracking-wider text-[11px]">
+                    Skincare Classification (Optional)
+                  </div>
+                  <p className="text-[11px] text-[#4a554a] mt-0.5">
+                    Select applicable skin types and concerns for K-Beauty filtering. Leave blank
+                    for non-skincare products.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-[#171c18]">Skin Types</div>
+                  <div className="flex flex-wrap gap-2">
+                    {SKIN_TYPE_OPTIONS.map((option) => {
+                      const selected = (editing.skinTypes || []).includes(option);
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => {
+                            const current = editing.skinTypes || [];
+                            const next = selected
+                              ? current.filter((item) => item !== option)
+                              : [...current, option];
+                            setEditing({ ...editing, skinTypes: next });
+                          }}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                            selected
+                              ? 'bg-[#1b5e20] text-white border-[#1b5e20]'
+                              : 'bg-white text-[#171c18] border-[#e6ebe6] hover:border-[#388e3c]'
+                          }`}
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="text-[11px] font-bold text-[#171c18]">Skin Concerns</div>
+                  <div className="flex flex-wrap gap-2">
+                    {SKIN_CONCERN_OPTIONS.map((option) => {
+                      const selected = (editing.skinConcerns || []).includes(option);
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => {
+                            const current = editing.skinConcerns || [];
+                            const next = selected
+                              ? current.filter((item) => item !== option)
+                              : [...current, option];
+                            setEditing({ ...editing, skinConcerns: next });
+                          }}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                            selected
+                              ? 'bg-[#1b5e20] text-white border-[#1b5e20]'
+                              : 'bg-white text-[#171c18] border-[#e6ebe6] hover:border-[#388e3c]'
+                          }`}
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Skincare Classification (Optional) */}
+              <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-[#171c18] uppercase tracking-wider text-[11px]">
+                      Skincare Classification (Optional)
+                    </div>
+                    <p className="text-[11px] text-[#4a554a] mt-0.5">
+                      Optional tags used by storefront Skin Type and Skin Concern filters. Leave blank
+                      for non-skincare goods or untagged products.
+                    </p>
+                  </div>
+                  {((editing.skinTypes && editing.skinTypes.length > 0) ||
+                    (editing.skinConcerns && editing.skinConcerns.length > 0)) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditing({ ...editing, skinTypes: [], skinConcerns: [] })
+                      }
+                      className="text-[11px] font-bold text-[#388e3c] hover:text-[#1b5e20]"
+                    >
+                      Clear Tags
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <div className="text-[11px] font-bold text-[#171c18] mb-1.5">
+                    Suitable Skin Types
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {SKIN_TYPE_OPTIONS.map((option) => {
+                      const assigned = (editing.skinTypes || []).includes(option);
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => {
+                            const current = editing.skinTypes || [];
+                            const next = assigned
+                              ? current.filter((item) => item !== option)
+                              : [...current, option];
+                            setEditing({ ...editing, skinTypes: next });
+                          }}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                            assigned
+                              ? 'bg-[#1b5e20] text-white border-[#1b5e20]'
+                              : 'bg-white text-[#171c18] border-[#e6ebe6] hover:border-[#388e3c]'
+                          }`}
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="pt-1">
+                  <div className="text-[11px] font-bold text-[#171c18] mb-1.5">
+                    Targeted Skin Concerns
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {SKIN_CONCERN_OPTIONS.map((option) => {
+                      const assigned = (editing.skinConcerns || []).includes(option);
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => {
+                            const current = editing.skinConcerns || [];
+                            const next = assigned
+                              ? current.filter((item) => item !== option)
+                              : [...current, option];
+                            setEditing({ ...editing, skinConcerns: next });
+                          }}
+                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
+                            assigned
+                              ? 'bg-[#1b5e20] text-white border-[#1b5e20]'
+                              : 'bg-white text-[#171c18] border-[#e6ebe6] hover:border-[#388e3c]'
+                          }`}
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               {/* Images Manager */}

@@ -23,6 +23,7 @@ import {
 import { formatLkr } from '@/lib/catalog';
 import { toTelHref, toWhatsAppHref } from '@/lib/cms-service';
 import { toSafeHref } from '@/lib/security';
+import { buildSkincareAdviceWhatsAppUrl } from '@/lib/skincare';
 import { useCms } from './CmsContext';
 import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
@@ -38,7 +39,7 @@ export function Header() {
     websiteSettings,
     footerSettings,
   } = useCms();
-  const { cartCount, wishlistIds, setCartDrawerOpen } = useStore();
+  const { cartCount, wishlistIds, setCartDrawerOpen, showToast } = useStore();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -83,6 +84,11 @@ export function Header() {
         .filter((item) => item.visible !== false)
         .sort((a, b) => a.order - b.order),
     [navigation.headerItems]
+  );
+
+  const skincareAdvice = useMemo(
+    () => buildSkincareAdviceWhatsAppUrl({ whatsappNumber: contactSettings.whatsappNumber }),
+    [contactSettings.whatsappNumber]
   );
 
   return (
@@ -252,13 +258,31 @@ export function Header() {
 
             {/* Right Header Actions */}
             <div className="flex items-center gap-2.5 md:gap-4 shrink-0">
-              <Link
-                href="/contact"
-                className="hidden xl:flex items-center gap-1.5 text-xs font-semibold text-[#1b5e20] hover:text-[#388e3c] transition-colors bg-[#e8f5e9] px-3 py-1.5 rounded-lg border border-[#81c784]/40"
-              >
-                <Headphones className="w-4 h-4 text-[#388e3c]" />
-                <span>Skincare Advice</span>
-              </Link>
+              {skincareAdvice.configured && skincareAdvice.url ? (
+                <a
+                  href={skincareAdvice.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hidden xl:flex items-center gap-1.5 text-xs font-semibold text-[#1b5e20] hover:text-[#388e3c] transition-colors bg-[#e8f5e9] px-3 py-1.5 rounded-lg border border-[#81c784]/40"
+                >
+                  <MessageCircle className="w-4 h-4 text-[#388e3c]" />
+                  <span>Skincare Advice</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    showToast(
+                      'WhatsApp skincare advice number is not configured yet. Please check Contact Us.',
+                      'error'
+                    )
+                  }
+                  className="hidden xl:flex items-center gap-1.5 text-xs font-semibold text-[#1b5e20] hover:text-[#388e3c] transition-colors bg-[#e8f5e9] px-3 py-1.5 rounded-lg border border-[#81c784]/40"
+                >
+                  <Headphones className="w-4 h-4 text-[#388e3c]" />
+                  <span>Skincare Advice</span>
+                </button>
+              )}
 
               {/* Entry point to Management Workspace Selection (/dashboard-selection) */}
               <Link
@@ -443,6 +467,33 @@ export function Header() {
               >
                 Track Your Order
               </Link>
+              {skincareAdvice.configured && skincareAdvice.url ? (
+                <a
+                  href={skincareAdvice.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="mt-1 px-3 py-2.5 rounded-lg bg-[#e8f5e9] text-[#1b5e20] hover:bg-[#c8e6c9] transition-colors flex items-center gap-2 font-bold"
+                >
+                  <MessageCircle className="w-4 h-4 text-[#388e3c]" />
+                  <span>Skincare Advice (WhatsApp)</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    showToast(
+                      'WhatsApp skincare advice number is not configured yet. Please check Contact Us.',
+                      'error'
+                    );
+                  }}
+                  className="mt-1 px-3 py-2.5 rounded-lg bg-[#e8f5e9] text-[#1b5e20] hover:bg-[#c8e6c9] transition-colors flex items-center gap-2 font-bold text-left"
+                >
+                  <Headphones className="w-4 h-4 text-[#388e3c]" />
+                  <span>Skincare Advice</span>
+                </button>
+              )}
             </nav>
 
             <div className="mt-auto p-4 border-t border-[#e2e8e2] bg-[#f5f7f5] space-y-3 text-xs">

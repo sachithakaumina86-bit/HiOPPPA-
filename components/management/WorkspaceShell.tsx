@@ -35,6 +35,7 @@ import {
   Store,
   Tag,
   TicketPercent,
+  Timer,
   Truck,
   Users,
   UserCog,
@@ -75,7 +76,9 @@ export type WorkspaceSectionSlug =
   | 'activity'
   | 'finance'
   | 'expenses'
+  | 'promotional-campaigns'
   | 'newsletter-subscribers'
+  | 'promotional-campaigns'
   | 'users'
   | 'settings'
   | 'audit-logs';
@@ -127,8 +130,10 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: 'Owner Governance',
     items: [
+      { slug: 'promotional-campaigns', moduleKey: 'promotionalCampaigns', label: 'Promotional Campaigns', icon: Timer },
       { slug: 'expenses', moduleKey: 'expenses', label: 'Expense Management', icon: ReceiptText },
       { slug: 'newsletter-subscribers', moduleKey: 'newsletterSubscribers', label: 'Newsletter Subscribers', icon: Mail },
+      { slug: 'promotional-campaigns', moduleKey: 'promotionalCampaigns', label: 'Promotional Countdown', icon: Timer },
       { slug: 'users', moduleKey: 'users', label: 'Director Users & RBAC', icon: UserCog },
       { slug: 'settings', moduleKey: 'businessSettings', label: 'Business Settings', icon: Settings },
       { slug: 'audit-logs', moduleKey: 'auditLogs', label: 'Complete Audit Logs', icon: Activity },

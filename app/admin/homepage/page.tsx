@@ -84,26 +84,43 @@ function HomepageBuilderContent() {
                         title: lowerTitle === 'colombo support' ? 'Matara Headquarters' : card.title,
                       };
                     }
-                    if (card.id === 'genuine' || lowerTitle === '100% genuine origin') {
+                    if (
+                      card.id === 'genuine' ||
+                      lowerTitle === '100% genuine origin' ||
+                      lowerTitle === '100% genuine korion products'
+                    ) {
+                      const rawHighlights =
+                        card.highlights && card.highlights.length > 0
+                          ? card.highlights
+                          : ['Korean Cosmetics', 'Korean Food Items', 'Korean Lifestyle Goods'];
                       return {
                         ...card,
                         title:
-                          lowerTitle === '100% genuine origin'
-                            ? '100% genuine korion Products'
+                          lowerTitle === '100% genuine origin' ||
+                          lowerTitle === '100% genuine korion products'
+                            ? '100% Genuine Korean Products'
                             : card.title,
-                        highlights:
-                          card.highlights && card.highlights.length > 0
-                            ? card.highlights
-                            : ['korian Cosmetics', 'Food Items', 'Global Products'],
+                        highlights: rawHighlights.map((item) => {
+                          const lower = item.trim().toLowerCase();
+                          if (lower === 'korian cosmetics') return 'Korean Cosmetics';
+                          if (lower === 'food items') return 'Korean Food Items';
+                          if (lower === 'global products') return 'Korean Lifestyle Goods';
+                          return item;
+                        }),
                       };
                     }
                     if (card.id === 'shielded' || lowerTitle === 'temperature-shielded') {
+                      const rawHighlights =
+                        card.highlights && card.highlights.length > 0
+                          ? card.highlights
+                          : ['Packed 100% securely', 'No damage', 'Verified Quality Assurance'];
                       return {
                         ...card,
-                        highlights:
-                          card.highlights && card.highlights.length > 0
-                            ? card.highlights
-                            : ['Packed 100% securely', 'No damage', 'Possesses maximum quality'],
+                        highlights: rawHighlights.map((item) =>
+                          item.trim().toLowerCase() === 'possesses maximum quality'
+                            ? 'Verified Quality Assurance'
+                            : item
+                        ),
                       };
                     }
                     if (card.id === 'delivery' || lowerTitle === 'islandwide delivery') {

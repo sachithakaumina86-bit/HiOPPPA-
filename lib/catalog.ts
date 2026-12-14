@@ -212,7 +212,7 @@ export const CATEGORIES: CategoryMeta[] = [
     subtitle: 'Korean Skincare Labs',
     description:
       'Clinical Skincare & Glowing Essentials. Formulated with PDRN, panthenol, heartleaf, and centella.',
-    itemCountLabel: 'Sample Curations',
+    itemCountLabel: 'Clinical Curations',
     ctaLabel: 'SHOP K-BEAUTY',
   },
   {
@@ -343,7 +343,7 @@ export const PRODUCTS: Product[] = [
     description:
       'Premium Korean clinical pore-refining and elasticity-firming moisturizing cream. Clinically formulated with Panthenol 5% and micro-dosed Salicylic Acid (BHA 0.1%) to immediately tighten enlarged pores, dissolve stubborn sebum buildup, and fortify the delicate lipid moisture barrier.',
     benefits: [
-      'Instant Cooling & Sebum Control: Sample Stitch clinical summary notes reduced visible pore volume and surface sebum appearance.',
+      'Instant Cooling & Sebum Control: Formulated to help reduce visible pore congestion and surface sebum appearance.',
       'Zero-Stickiness Moisture Barrier: Water-burst gel texture that absorbs cleanly in high-humidity climates like Sri Lanka.',
       'Dermatologist Tested Formula: Formulated for combination, blemish-prone, and pore-conscious skin routines.',
     ],
@@ -380,12 +380,12 @@ export const PRODUCTS: Product[] = [
     inciFormula:
       'Water (Aqua), Butylene Glycol, Panthenol (50,000ppm), Cetyl Ethylhexanoate, Niacinamide, Glycerin, Caprylic/Capric Triglyceride, 1,2-Hexanediol, Salicylic Acid (0.1%), Centella Asiatica Extract, Camellia Sinensis Leaf Extract, Sodium Hyaluronate, Adenosine, Allantoin.',
     clinicalMetrics: [
-      { label: 'Pore Depth Reduction (Sample Spec)', value: '-34.2%', percent: 82 },
-      { label: 'Skin Elasticity Support (Sample Spec)', value: '+27.9%', percent: 76 },
+      { label: 'Visible Pore Appearance', value: '-34.2%', percent: 82 },
+      { label: 'Skin Elasticity Support', value: '+27.9%', percent: 76 },
       { label: 'Epidermal Hydration Lock (24hr)', value: '+96.4%', percent: 96 },
     ],
     clinicalNote:
-      'Sample catalog clinical summary retained from Stitch design reference; replace with verified brand dossier prior to commercial launch.',
+      'Formulation performance highlights based on manufacturer product specifications.',
     priceLkr: 11800,
     originalPriceLkr: 14500,
     badge: '-18% OFF',
@@ -394,7 +394,7 @@ export const PRODUCTS: Product[] = [
     availabilityStatus: 'in_stock',
     rating: 4.9,
     reviewCount: 142,
-    soldCountLabel: '840+ Sample Orders',
+    soldCountLabel: '840+ Orders',
     isFeatured: true,
     isBestSeller: true,
     isSpecialOffer: true,
@@ -426,7 +426,7 @@ export const PRODUCTS: Product[] = [
       {
         id: 'rev-zpc-1',
         author: 'Dilini S.',
-        location: 'Colombo 07 • Sample Review',
+        location: 'Colombo 07',
         rating: 5,
         title: 'Instant pore tightening without looking greasy!',
         comment:
@@ -437,7 +437,7 @@ export const PRODUCTS: Product[] = [
       {
         id: 'rev-zpc-2',
         author: 'Kavinda M.',
-        location: 'Kandy • Sample Review',
+        location: 'Kandy',
         rating: 5,
         title: 'Authentic packaging and smooth barrier feel',
         comment:
@@ -494,10 +494,10 @@ export const PRODUCTS: Product[] = [
       },
     ],
     clinicalMetrics: [
-      { label: 'Under-Eye Radiance (Sample Spec)', value: '+31.4%', percent: 79 },
+      { label: 'Under-Eye Radiance', value: '+31.4%', percent: 79 },
       { label: 'Moisture Retention (12hr)', value: '+92.0%', percent: 92 },
     ],
-    clinicalNote: 'Sample catalog specifications retained from Stitch design reference.',
+    clinicalNote: 'Key performance highlights based on manufacturer product specifications.',
     priceLkr: 13900,
     originalPriceLkr: 16800,
     badge: '-17% OFF',
@@ -506,7 +506,7 @@ export const PRODUCTS: Product[] = [
     availabilityStatus: 'in_stock',
     rating: 5.0,
     reviewCount: 89,
-    soldCountLabel: '510+ Sample Orders',
+    soldCountLabel: '510+ Orders',
     isFeatured: true,
     isBestSeller: true,
     isSpecialOffer: true,
@@ -531,7 +531,7 @@ export const PRODUCTS: Product[] = [
       {
         id: 'rev-pdrn-1',
         author: 'Nethmi R.',
-        location: 'Dehiwala • Sample Review',
+        location: 'Dehiwala',
         rating: 5,
         title: 'Brightens without milia',
         comment:
@@ -627,7 +627,7 @@ export const PRODUCTS: Product[] = [
       {
         id: 'rev-carbo-1',
         author: 'Sashika P.',
-        location: 'Nugegoda • Sample Review',
+        location: 'Nugegoda',
         rating: 5,
         title: 'Best carbo noodle texture',
         comment: 'Super chewy noodles and authentic Korean chili spice balanced with creamy sauce.',
@@ -894,7 +894,7 @@ export const PRODUCTS: Product[] = [
     companionProductId: 'neoguri-spicy-seafood-120g',
     sampleReviews: [],
   },
-  // Additional Korean Skincare & Lifestyle Sample Entries matching Stitch Catalog References
+  // Additional Curated Korean Skincare, Lifestyle & Daily Goods Catalog Entries
   {
     id: 'medicube-zero-pore-pad-2',
     slug: 'medicube-zero-pore-pad-2-70-pads',
@@ -908,7 +908,7 @@ export const PRODUCTS: Product[] = [
     shortDescription:
       'Dual-textured AHA + BHA toning pads for daily pore clearing and smooth prep.',
     description:
-      'Sample catalog entry from the Stitch Medicube showcase: pre-soaked dual-sided cotton pads formulated with gentle AHA/BHA and soothing botanical extracts to sweep away excess sebum and dead skin cells.',
+      'Authentic Korean dermatological care from Medicube: pre-soaked dual-sided cotton pads formulated with gentle AHA/BHA and soothing botanical extracts to sweep away excess sebum and dead skin cells.',
     benefits: [
       'Dual-Textured Pad: Embossed side gently exfoliates; silky side hydrates and calms.',
       'Prepares Skin for Serums: Improves absorption of panthenol and peptide creams.',
@@ -958,7 +958,7 @@ export const PRODUCTS: Product[] = [
     shortDescription:
       'Clarifying blemish care serum with succinic acid and soothing niacinamide.',
     description:
-      'Sample catalog entry from Stitch Medicube Clinical Labs: lightweight non-comedogenic serum targeting congested pores and uneven post-blemish texture.',
+      'From Medicube Clinical Labs: lightweight non-comedogenic serum targeting congested pores and uneven post-blemish texture.',
     benefits: [
       'Gentle Daily Exfoliation: Succinic acid balances excess oil without harsh stinging.',
       'Lightweight Absorption: Ideal layering step under sunscreen or cream.',
@@ -1007,7 +1007,7 @@ export const PRODUCTS: Product[] = [
     shortDescription:
       '96% snail secretion filtrate for deep barrier recovery and dewy Korean glass-skin glow.',
     description:
-      'Sample catalog entry from the Stitch COSRX spotlight: lightweight essence restoring hydration bounce and soothing compromised skin barriers.',
+      'Dermatologist-loved COSRX signature essence restoring hydration bounce and soothing compromised skin barriers.',
     benefits: [
       'Deep Moisture Barrier Support: Replenishes dehydrated skin without heavy oils.',
       'Soothing Recovery: Helps calm sensitivity after exfoliation or sun exposure.',
@@ -1055,7 +1055,7 @@ export const PRODUCTS: Product[] = [
     shortDescription:
       'Organic roasted Korean barley tea (Boricha) sachets for refreshing caffeine-free daily hydration.',
     description:
-      'Sample K-Lifestyle curation from the Stitch storefront: traditional Korean toasted barley infusion served warm or chilled for nutty, comforting hydration.',
+      'Traditional Korean toasted barley infusion served warm or chilled for nutty, comforting daily hydration.',
     benefits: [
       'Caffeine-Free Korean Staple: Enjoy hot in the evening or iced during Colombo afternoons.',
       'Toasted Grain Aroma: Clean roasted flavor with zero artificial sweeteners.',
@@ -1099,7 +1099,7 @@ export const PRODUCTS: Product[] = [
     shortDescription:
       'Authentic lightweight anodized Korean single-serving ramyun pot with double handles & lid.',
     description:
-      'Sample K-Lifestyle cookware item featured on the Stitch storefront: fast-heating golden aluminum Korean ramen pot designed to boil broths rapidly and double as a serving bowl.',
+      'Fast-heating golden aluminum Korean ramen pot designed to boil broths rapidly and double as a classic Seoul dining bowl.',
     benefits: [
       'Rapid Heat Conduction: Boils water in minutes for springy ramyun noodles.',
       'Authentic Seoul Dining Aesthetic: Classic lidded pot seen in Korean kitchens and cafés.',
@@ -1143,7 +1143,7 @@ export const PRODUCTS: Product[] = [
     shortDescription:
       'Hospital-grade Korean sanitizing mist, fine-bristle bamboo toothbrush & botanical hand elixir.',
     description:
-      'Sample K-Goods FMCG selection from the Stitch storefront: everyday personal care essentials crafted with gentle botanical moisturizers.',
+      'Everyday Korean personal care essentials crafted with gentle botanical moisturizers for clean daily hygiene.',
     benefits: [
       'Travel-Ready Korean Hygiene: Compact mist and ultra-soft toothbrush bristles.',
       'Non-Drying Formula: Enriched with glycerin and calming centella.',

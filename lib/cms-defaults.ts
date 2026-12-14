@@ -406,16 +406,16 @@ export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSection[] = [
       trustCards: [
         {
           id: 'genuine',
-          title: '100% genuine korion Products',
+          title: '100% Genuine Korean Products',
           description: 'Direct Incheon trade routes and verified customs documentation.',
-          highlights: ['korian Cosmetics', 'Food Items', 'Global Products'],
+          highlights: ['Korean Cosmetics', 'Korean Food Items', 'Korean Lifestyle Goods'],
           iconKey: 'shield',
         },
         {
           id: 'shielded',
           title: 'Temperature-Shielded',
           description: 'Protected air shipping preserving delicate skincare actives and ramyun noodles.',
-          highlights: ['Packed 100% securely', 'No damage', 'Possesses maximum quality'],
+          highlights: ['Packed 100% securely', 'No damage', 'Verified Quality Assurance'],
           iconKey: 'thermometer',
         },
         {

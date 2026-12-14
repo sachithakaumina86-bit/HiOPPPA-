@@ -32,6 +32,10 @@ import {
 import { formatLkr } from '@/lib/catalog';
 import { HERO_DEFAULT_VIDEO_URL } from '@/lib/cms-defaults';
 import { resolveHeroVideoUrl, toTelHref, toWhatsAppHref } from '@/lib/cms-service';
+import {
+  computeCountdownParts,
+  selectActiveCountdownCampaign,
+} from '@/lib/promotional-campaigns';
 import { toSafeHref, toSafeUserMessage } from '@/lib/security';
 import { saveNewsletterSubscription } from '@/lib/store-service';
 import { HomepageSection } from '@/lib/types';
@@ -51,6 +55,7 @@ export function HomeShowcase() {
     categories,
     brands,
     activeOffers,
+    promotionalCampaigns,
     contactSettings,
     resolvedContactNumbers,
     websiteSettings,
@@ -65,7 +70,7 @@ export function HomeShowcase() {
   const [activeSlideIndex, setActiveSlideIndex] = useState(0);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterBusy, setNewsletterBusy] = useState(false);
-  const [countdown, setCountdown] = useState({ hours: 18, mins: 45, secs: 22 });
+  const [nowMs, setNowMs] = useState<number | null>(null);
   const [failedVideoUrls, setFailedVideoUrls] = useState<Record<string, boolean>>({});
   const heroVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -95,16 +100,25 @@ export function HomeShowcase() {
   }, [activeSlideIndex]);
 
   useEffect(() => {
+    setNowMs(Date.now());
     const timer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev.secs > 0) return { ...prev, secs: prev.secs - 1 };
-        if (prev.mins > 0) return { ...prev, mins: prev.mins - 1, secs: 59 };
-        if (prev.hours > 0) return { hours: prev.hours - 1, mins: 59, secs: 59 };
-        return { hours: 18, mins: 45, secs: 22 };
-      });
+      setNowMs(Date.now());
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  const activeCountdownCampaign = useMemo(
+    () => (nowMs === null ? null : selectActiveCountdownCampaign(promotionalCampaigns, nowMs)),
+    [promotionalCampaigns, nowMs]
+  );
+
+  const countdownParts = useMemo(
+    () =>
+      activeCountdownCampaign && nowMs !== null
+        ? computeCountdownParts(activeCountdownCampaign.endAt, nowMs)
+        : null,
+    [activeCountdownCampaign, nowMs]
+  );
 
   const visibleSections = useMemo(() => {
     return [...homepageSections]
@@ -833,6 +847,18 @@ export function HomeShowcase() {
             (p.originalPriceLkr !== undefined && p.originalPriceLkr > p.priceLkr)
         );
         const displayDeals = offerMatched.slice(0, 4);
+        const homepageActiveOffers = activeOffers.filter((o) => o.showOnHomepage).slice(0, 2);
+        const showCountdownBanner = Boolean(
+          activeCountdownCampaign && countdownParts && !countdownParts.expired
+        );
+
+        if (
+          !showCountdownBanner &&
+          homepageActiveOffers.length === 0 &&
+          displayDeals.length === 0
+        ) {
+          return null;
+        }
 
         return (
           <motion.section
@@ -845,47 +871,65 @@ export function HomeShowcase() {
             id="special-offers"
           >
             <div className="max-w-[1440px] mx-auto px-4 md:px-8">
-              <div className="bg-[#1b5e20] text-white rounded-2xl p-6 md:p-8 mb-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-md relative overflow-hidden">
-                <div className="relative z-10">
-                  <div className="flex flex-wrap items-center gap-2 text-[#94f990] text-xs font-bold uppercase tracking-wider mb-1">
-                    <Zap className="w-4 h-4" />
-                    <span>{section.subtitle || 'Limited Inbound Batch Allocation'}</span>
-                    <span className="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded text-[10px] text-white">
-                      <Gift className="w-3 h-3 text-[#94f990]" />
-                      <span>Holiday Gifting</span>
+              {showCountdownBanner && activeCountdownCampaign && countdownParts && (
+                <div className="bg-[#1b5e20] text-white rounded-2xl p-6 md:p-8 mb-8 flex flex-col md:flex-row items-center justify-between gap-6 shadow-md relative overflow-hidden">
+                  <div className="relative z-10">
+                    <div className="flex flex-wrap items-center gap-2 text-[#94f990] text-xs font-bold uppercase tracking-wider mb-1">
+                      <Zap className="w-4 h-4" />
+                      <span>{section.subtitle || 'Limited Inbound Batch Allocation'}</span>
+                      <span className="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded text-[10px] text-white">
+                        <Gift className="w-3 h-3 text-[#94f990]" />
+                        <span>Limited Offer</span>
+                      </span>
+                    </div>
+                    <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
+                      {activeCountdownCampaign.title}
+                    </h2>
+                    {activeCountdownCampaign.description && (
+                      <p className="text-xs md:text-sm text-white/85 mt-1">
+                        {activeCountdownCampaign.description}
+                      </p>
+                    )}
+                    {activeCountdownCampaign.ctaLabel && (
+                      <Link
+                        href={toSafeHref(activeCountdownCampaign.ctaHref, '/shop?collection=offers')}
+                        className="inline-flex items-center gap-1.5 mt-3 px-4 py-2 rounded-lg bg-[#94f990] hover:bg-white text-[#1b5e20] text-xs font-extrabold uppercase tracking-wider transition-colors"
+                      >
+                        <span>{activeCountdownCampaign.ctaLabel}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    )}
+                  </div>
+                  <div className="relative z-10 flex flex-wrap items-center gap-2 bg-[#388e3c]/80 px-4 py-2.5 rounded-xl border border-white/20 text-xs font-bold tabular-nums shrink-0">
+                    <span className="text-[#94f990] uppercase mr-1">
+                      {section.config.countdownLabel || 'Ends In:'}
+                    </span>
+                    {countdownParts.days > 0 && (
+                      <>
+                        <span className="bg-[#1b5e20] px-2 py-1 rounded text-white font-mono text-sm">
+                          {String(countdownParts.days).padStart(2, '0')}d
+                        </span>
+                        :
+                      </>
+                    )}
+                    <span className="bg-[#1b5e20] px-2 py-1 rounded text-white font-mono text-sm">
+                      {String(countdownParts.hours).padStart(2, '0')}h
+                    </span>
+                    :
+                    <span className="bg-[#1b5e20] px-2 py-1 rounded text-white font-mono text-sm">
+                      {String(countdownParts.minutes).padStart(2, '0')}m
+                    </span>
+                    :
+                    <span className="bg-[#1b5e20] px-2 py-1 rounded text-white font-mono text-sm">
+                      {String(countdownParts.seconds).padStart(2, '0')}s
                     </span>
                   </div>
-                  <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-                    {section.title}
-                  </h2>
-                  {section.description && (
-                    <p className="text-xs md:text-sm text-white/80 mt-1">{section.description}</p>
-                  )}
                 </div>
-                <div className="relative z-10 flex items-center gap-2 bg-[#388e3c]/80 px-4 py-2 rounded-xl border border-white/20 text-xs font-bold tabular-nums">
-                  <span className="text-[#94f990] uppercase mr-1">
-                    {section.config.countdownLabel || 'Deals Expire In:'}
-                  </span>
-                  <span className="bg-[#1b5e20] px-2 py-1 rounded text-white font-mono text-sm">
-                    {String(countdown.hours).padStart(2, '0')}
-                  </span>
-                  :
-                  <span className="bg-[#1b5e20] px-2 py-1 rounded text-white font-mono text-sm">
-                    {String(countdown.mins).padStart(2, '0')}
-                  </span>
-                  :
-                  <span className="bg-[#1b5e20] px-2 py-1 rounded text-white font-mono text-sm">
-                    {String(countdown.secs).padStart(2, '0')}
-                  </span>
-                </div>
-              </div>
+              )}
 
-              {activeOffers.filter((o) => o.showOnHomepage).length > 0 && (
+              {homepageActiveOffers.length > 0 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-                  {activeOffers
-                    .filter((o) => o.showOnHomepage)
-                    .slice(0, 2)
-                    .map((offer) => (
+                  {homepageActiveOffers.map((offer) => (
                       <Link
                         key={offer.id}
                         href="/shop?collection=offers"
@@ -909,11 +953,13 @@ export function HomeShowcase() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                {displayDeals.map((deal) => (
-                  <ProductCard key={deal.id} product={deal} variant="compact" />
-                ))}
-              </div>
+              {displayDeals.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+                  {displayDeals.map((deal) => (
+                    <ProductCard key={deal.id} product={deal} variant="compact" />
+                  ))}
+                </div>
+              )}
             </div>
           </motion.section>
         );

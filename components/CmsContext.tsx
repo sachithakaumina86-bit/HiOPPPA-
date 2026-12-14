@@ -33,6 +33,7 @@ import {
   normalizeDoc,
   resolveBrandLogoUrl,
   resolveHeroVideoUrl,
+  timestampToIso,
 } from '@/lib/cms-service';
 import { db, testConnection } from '@/lib/firebase';
 import {
@@ -46,6 +47,7 @@ import {
   HomepageSection,
   NavigationConfig,
   Product,
+  PromotionalCampaign,
   SeoSettings,
   SocialLinkItem,
   WebsitePolicy,
@@ -62,6 +64,7 @@ interface CmsContextValue {
   collections: CmsCollection[];
   offers: CmsOffer[];
   activeOffers: CmsOffer[];
+  promotionalCampaigns: PromotionalCampaign[];
   homepageSections: HomepageSection[];
   navigation: NavigationConfig;
   contactSettings: ContactSettings;
@@ -109,6 +112,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const [fsBrands, setFsBrands] = useState<BrandMeta[] | null>(null);
   const [fsCollections, setFsCollections] = useState<CmsCollection[] | null>(null);
   const [fsOffers, setFsOffers] = useState<CmsOffer[] | null>(null);
+  const [fsPromotionalCampaigns, setFsPromotionalCampaigns] = useState<PromotionalCampaign[]>([]);
   const [fsHomepageSections, setFsHomepageSections] = useState<HomepageSection[] | null>(null);
   const [fsPolicies, setFsPolicies] = useState<WebsitePolicy[] | null>(null);
   const [fsNavigation, setFsNavigation] = useState<NavigationConfig | null>(null);
@@ -166,6 +170,91 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
           setFsSocialLinks(snap.docs.map((d) => normalizeDoc<SocialLinkItem>(d.data(), d.id)));
         },
         (err) => console.warn('CMS socialLinks listener:', err)
+      )
+    );
+
+    const promoQuery = previewMode
+      ? collection(db, 'promotionalCampaigns')
+      : query(
+          collection(db, 'promotionalCampaigns'),
+          where('status', '==', 'active'),
+          where('countdownEnabled', '==', true)
+        );
+    unsubs.push(
+      onSnapshot(
+        promoQuery,
+        (snap) => {
+          setFsPromotionalCampaigns(
+            snap.docs.map((d) => {
+              const raw = d.data() as Record<string, unknown>;
+              const normalized = normalizeDoc<PromotionalCampaign>(raw, d.id);
+              return {
+                ...normalized,
+                startAt: timestampToIso(raw.startAt) || normalized.startAt || '',
+                endAt: timestampToIso(raw.endAt) || normalized.endAt || '',
+              };
+            })
+          );
+        },
+        (err) => console.warn('CMS promotionalCampaigns listener:', err)
+      )
+    );
+
+    const campaignQuery = previewMode
+      ? collection(db, 'promotionalCampaigns')
+      : query(
+          collection(db, 'promotionalCampaigns'),
+          where('status', '==', 'active'),
+          where('countdownEnabled', '==', true)
+        );
+    unsubs.push(
+      onSnapshot(
+        campaignQuery,
+        (snap) => {
+          setFsPromotionalCampaigns(
+            snap.docs.map((d) => {
+              const raw = d.data() as Record<string, unknown>;
+              const base = normalizeDoc<PromotionalCampaign>(raw, d.id);
+              return {
+                ...base,
+                startAt: timestampToIso(raw.startAt) || '',
+                endAt: timestampToIso(raw.endAt) || '',
+                countdownEnabled: Boolean(raw.countdownEnabled),
+                priority: Number(raw.priority) || 100,
+              };
+            })
+          );
+        },
+        (err) => console.warn('CMS promotionalCampaigns listener:', err)
+      )
+    );
+
+    const campaignQuery = previewMode
+      ? collection(db, 'promotionalCampaigns')
+      : query(
+          collection(db, 'promotionalCampaigns'),
+          where('status', '==', 'active'),
+          where('countdownEnabled', '==', true)
+        );
+    unsubs.push(
+      onSnapshot(
+        campaignQuery,
+        (snap) => {
+          setFsPromotionalCampaigns(
+            snap.docs.map((d) => {
+              const raw = d.data() as Record<string, unknown>;
+              const base = normalizeDoc<PromotionalCampaign>(raw, d.id);
+              return {
+                ...base,
+                startAt: timestampToIso(raw.startAt) || '',
+                endAt: timestampToIso(raw.endAt) || '',
+                countdownEnabled: Boolean(raw.countdownEnabled),
+                priority: Number(raw.priority) || 100,
+              };
+            })
+          );
+        },
+        (err) => console.warn('CMS promotionalCampaigns listener:', err)
       )
     );
 
@@ -307,26 +396,45 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
                 description: nextDesc,
               };
             }
-            if (card.id === 'genuine' || lowerTitle === '100% genuine origin') {
+            if (
+              card.id === 'genuine' ||
+              lowerTitle === '100% genuine origin' ||
+              lowerTitle === '100% genuine korion products'
+            ) {
+              const rawHighlights =
+                card.highlights && card.highlights.length > 0
+                  ? card.highlights
+                  : ['Korean Cosmetics', 'Korean Food Items', 'Korean Lifestyle Goods'];
+              const healedHighlights = rawHighlights.map((item) => {
+                const lower = item.trim().toLowerCase();
+                if (lower === 'korian cosmetics') return 'Korean Cosmetics';
+                if (lower === 'food items') return 'Korean Food Items';
+                if (lower === 'global products') return 'Korean Lifestyle Goods';
+                return item;
+              });
               return {
                 ...card,
                 title:
-                  lowerTitle === '100% genuine origin'
-                    ? '100% genuine korion Products'
+                  lowerTitle === '100% genuine origin' ||
+                  lowerTitle === '100% genuine korion products'
+                    ? '100% Genuine Korean Products'
                     : card.title,
-                highlights:
-                  card.highlights && card.highlights.length > 0
-                    ? card.highlights
-                    : ['korian Cosmetics', 'Food Items', 'Global Products'],
+                highlights: healedHighlights,
               };
             }
             if (card.id === 'shielded' || lowerTitle === 'temperature-shielded') {
+              const rawHighlights =
+                card.highlights && card.highlights.length > 0
+                  ? card.highlights
+                  : ['Packed 100% securely', 'No damage', 'Verified Quality Assurance'];
+              const healedHighlights = rawHighlights.map((item) =>
+                item.trim().toLowerCase() === 'possesses maximum quality'
+                  ? 'Verified Quality Assurance'
+                  : item
+              );
               return {
                 ...card,
-                highlights:
-                  card.highlights && card.highlights.length > 0
-                    ? card.highlights
-                    : ['Packed 100% securely', 'No damage', 'Possesses maximum quality'],
+                highlights: healedHighlights,
               };
             }
             if (card.id === 'delivery' || lowerTitle === 'islandwide delivery') {
@@ -472,6 +580,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         collections,
         offers,
         activeOffers,
+        promotionalCampaigns: fsPromotionalCampaigns,
         homepageSections,
         navigation,
         contactSettings,

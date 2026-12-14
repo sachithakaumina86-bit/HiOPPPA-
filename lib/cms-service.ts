@@ -45,6 +45,9 @@ import {
   normalizeExternalImageUrl,
   optimizeImageFile,
 } from './image-utils';
+import { sanitizeSkinConcerns, sanitizeSkinTypes } from './skincare';
+import { sanitizeSkinConcerns, sanitizeSkinTypes } from './skincare';
+import { sanitizeSkinConcerns, sanitizeSkinTypes } from './skincare';
 import {
   ActivityLogEntry,
   BrandMeta,
@@ -394,6 +397,9 @@ export async function saveProduct(
   const safeBrand = (product.brand || 'HI OPPA').trim().slice(0, 120) || 'HI OPPA';
   const safeMainCategory = (product.mainCategory || 'k-beauty').trim().slice(0, 120) || 'k-beauty';
   const safeMainCategoryLabel = (product.mainCategoryLabel || safeMainCategory).trim().slice(0, 120) || 'K-Beauty';
+  const cleanedSkinTypes = sanitizeSkinTypes(product.skinTypes);
+  const cleanedSkinConcerns = sanitizeSkinConcerns(product.skinConcerns);
+
   const normalizedProduct: Product = {
     ...product,
     id: safeId,
@@ -419,6 +425,8 @@ export async function saveProduct(
     usageSteps: Array.isArray(product.usageSteps) ? product.usageSteps.slice(0, 20) : [],
     keyIngredients: Array.isArray(product.keyIngredients) ? product.keyIngredients.slice(0, 40) : [],
     variants: Array.isArray(product.variants) ? product.variants.slice(0, 30) : [],
+    skinTypes: cleanedSkinTypes.length > 0 ? cleanedSkinTypes : undefined,
+    skinConcerns: cleanedSkinConcerns.length > 0 ? cleanedSkinConcerns : undefined,
     status: product.status || 'published',
   };
   return saveEntityDoc('products', safeId, normalizedProduct, actor);

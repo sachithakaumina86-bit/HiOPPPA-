@@ -11,6 +11,7 @@ import {
   HeartPulse,
   LayoutGrid,
   List,
+  MessageCircle,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -18,9 +19,16 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import {
+  buildSkincareAdviceWhatsAppUrl,
+  matchesSkincareFilters,
+  SKIN_CONCERN_OPTIONS,
+  SKIN_TYPE_OPTIONS,
+} from '@/lib/skincare';
 import { MainCategorySlug, Product } from '@/lib/types';
 import { useCms } from './CmsContext';
 import { ProductCard } from './ProductCard';
+import { useStore } from './StoreContext';
 
 interface CatalogBrowserProps {
   title: string;
@@ -43,7 +51,8 @@ export function CatalogBrowser({
   initialQuery = '',
   initialCollection = 'all',
 }: CatalogBrowserProps) {
-  const { products, categories, brands, collections, websiteSettings } = useCms();
+  const { products, categories, brands, collections, contactSettings, websiteSettings } = useCms();
+  const { showToast } = useStore();
 
   const maxCatalogPrice = useMemo(() => {
     const highest = products.reduce((max, p) => Math.max(max, p.priceLkr), 25000);
@@ -56,6 +65,8 @@ export function CatalogBrowser({
   const [selectedBrands, setSelectedBrands] = useState<string[]>(
     lockedBrandSlug ? [lockedBrandSlug] : []
   );
+  const [selectedSkinTypes, setSelectedSkinTypes] = useState<string[]>([]);
+  const [selectedSkinConcerns, setSelectedSkinConcerns] = useState<string[]>([]);
   const [brandSearch, setBrandSearch] = useState('');
   const [customMinPrice, setCustomMinPrice] = useState<number | null>(null);
   const [customMaxPrice, setCustomMaxPrice] = useState<number | null>(null);
@@ -91,6 +102,20 @@ export function CatalogBrowser({
     setPage(1);
   };
 
+  const toggleSkinType = (option: string) => {
+    setSelectedSkinTypes((prev) =>
+      prev.includes(option) ? prev.filter((item) => item !== option) : [...prev, option]
+    );
+    setPage(1);
+  };
+
+  const toggleSkinConcern = (option: string) => {
+    setSelectedSkinConcerns((prev) =>
+      prev.includes(option) ? prev.filter((item) => item !== option) : [...prev, option]
+    );
+    setPage(1);
+  };
+
   const applyPriceRange = () => {
     const parsedMin = Math.max(0, Number(pendingMin.replace(/[^\d]/g, '')) || 0);
     const parsedMax = Math.max(
@@ -107,6 +132,8 @@ export function CatalogBrowser({
   const resetAllFilters = () => {
     setSelectedCategories(lockedCategory ? [lockedCategory] : []);
     setSelectedBrands(lockedBrandSlug ? [lockedBrandSlug] : []);
+    setSelectedSkinTypes([]);
+    setSelectedSkinConcerns([]);
     setCustomMinPrice(null);
     setCustomMaxPrice(null);
     setPendingMinInput(null);
@@ -116,6 +143,27 @@ export function CatalogBrowser({
     setSearchTerm(initialQuery || '');
     setPage(1);
   };
+
+  const skincareAdvice = useMemo(
+    () =>
+      buildSkincareAdviceWhatsAppUrl({
+        whatsappNumber: contactSettings.whatsappNumber,
+        skinTypes: selectedSkinTypes,
+        skinConcerns: selectedSkinConcerns,
+      }),
+    [contactSettings.whatsappNumber, selectedSkinConcerns, selectedSkinTypes]
+  );
+
+  const hasActiveFilters =
+    (!lockedCategory && selectedCategories.length > 0) ||
+    (!lockedBrandSlug && selectedBrands.length > 0) ||
+    selectedSkinTypes.length > 0 ||
+    selectedSkinConcerns.length > 0 ||
+    customMinPrice !== null ||
+    customMaxPrice !== null ||
+    collectionFilter !== 'all' ||
+    inStockOnly ||
+    Boolean(searchTerm.trim());
 
   const effectiveMaxPrice = Math.max(maxPrice, 0);
 
@@ -172,6 +220,12 @@ export function CatalogBrowser({
       list = list.filter((p) => p.availabilityStatus !== 'out_of_stock');
     }
 
+    if (selectedSkinTypes.length > 0 || selectedSkinConcerns.length > 0) {
+      list = list.filter((p) =>
+        matchesSkincareFilters(p, selectedSkinTypes, selectedSkinConcerns)
+      );
+    }
+
     switch (sortBy) {
       case 'price-asc':
         list.sort((a, b) => a.priceLkr - b.priceLkr);
@@ -200,6 +254,8 @@ export function CatalogBrowser({
     searchTerm,
     selectedBrands,
     selectedCategories,
+    selectedSkinConcerns,
+    selectedSkinTypes,
     sortBy,
   ]);
 
@@ -217,6 +273,27 @@ export function CatalogBrowser({
     const dynamic = collections.map((c) => ({ id: c.slug, label: c.title }));
     return [...base, ...dynamic];
   }, [collections]);
+
+  const skincareAdvice = useMemo(
+    () =>
+      buildSkincareAdviceWhatsAppUrl({
+        whatsappNumber: contactSettings.whatsappNumber,
+        skinTypes: selectedSkinTypes,
+        skinConcerns: selectedSkinConcerns,
+      }),
+    [contactSettings.whatsappNumber, selectedSkinConcerns, selectedSkinTypes]
+  );
+
+  const hasAnyActiveFilter =
+    Boolean(searchTerm.trim()) ||
+    (!lockedCategory && selectedCategories.length > 0) ||
+    (!lockedBrandSlug && selectedBrands.length > 0) ||
+    selectedSkinTypes.length > 0 ||
+    selectedSkinConcerns.length > 0 ||
+    customMinPrice !== null ||
+    customMaxPrice !== null ||
+    collectionFilter !== 'all' ||
+    inStockOnly;
 
   const filterSidebarContent = (
     <div className="bg-white rounded-xl p-5 border border-[#e2e8e2] shadow-xs flex flex-col gap-6">
@@ -399,6 +476,96 @@ export function CatalogBrowser({
         </div>
       </div>
 
+      {/* Skin Type */}
+      <div className="flex flex-col gap-3 pt-4 border-t border-[#e2e8e2]">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#171c18]">
+            Skin Type
+          </span>
+          {selectedSkinTypes.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSkinTypes([]);
+                setPage(1);
+              }}
+              className="text-[10px] font-bold text-[#388e3c] hover:text-[#1b5e20] uppercase"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <ul className="space-y-2 text-xs text-[#171c18]">
+          {SKIN_TYPE_OPTIONS.map((option) => {
+            const count = products.filter((p) => matchesSkincareFilters(p, [option], [])).length;
+            const checked = selectedSkinTypes.includes(option);
+            return (
+              <li key={option} className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleSkinType(option)}
+                    className="w-4 h-4 rounded accent-[#1b5e20] cursor-pointer shrink-0"
+                  />
+                  <span className={checked ? 'font-bold text-[#1b5e20]' : 'font-medium'}>
+                    {option}
+                  </span>
+                </label>
+                <span className="text-[11px] font-semibold text-[#4a554a] bg-[#f0f5ee] px-2 py-0.5 rounded-full tabular-nums shrink-0">
+                  {count}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      {/* Skin Concern */}
+      <div className="flex flex-col gap-3 pt-4 border-t border-[#e2e8e2]">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#171c18]">
+            Skin Concern
+          </span>
+          {selectedSkinConcerns.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedSkinConcerns([]);
+                setPage(1);
+              }}
+              className="text-[10px] font-bold text-[#388e3c] hover:text-[#1b5e20] uppercase"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <ul className="space-y-2 text-xs text-[#171c18]">
+          {SKIN_CONCERN_OPTIONS.map((option) => {
+            const count = products.filter((p) => matchesSkincareFilters(p, [], [option])).length;
+            const checked = selectedSkinConcerns.includes(option);
+            return (
+              <li key={option} className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleSkinConcern(option)}
+                    className="w-4 h-4 rounded accent-[#1b5e20] cursor-pointer shrink-0"
+                  />
+                  <span className={checked ? 'font-bold text-[#1b5e20]' : 'font-medium'}>
+                    {option}
+                  </span>
+                </label>
+                <span className="text-[11px] font-semibold text-[#4a554a] bg-[#f0f5ee] px-2 py-0.5 rounded-full tabular-nums shrink-0">
+                  {count}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
       {/* Stock Availability */}
       <div className="flex flex-col gap-2.5 pt-4 border-t border-[#e2e8e2]">
         <span className="text-xs font-bold uppercase tracking-wider text-[#171c18]">
@@ -416,6 +583,46 @@ export function CatalogBrowser({
           />
           <span>Available / Ready to Order Only</span>
         </label>
+      </div>
+
+      {/* Contextual WhatsApp Skincare Advice */}
+      <div className="bg-[#e8f5e9] rounded-lg p-4 border border-[#81c784]/50 space-y-2.5">
+        <div className="flex items-center gap-1.5 text-[#1b5e20]">
+          <MessageCircle className="w-4 h-4" />
+          <span className="text-[11px] uppercase font-extrabold tracking-wider">
+            Need Skincare Advice?
+          </span>
+        </div>
+        <p className="text-xs text-[#4a554a] leading-relaxed">
+          {selectedSkinTypes.length > 0 || selectedSkinConcerns.length > 0
+            ? 'Chat with our Korean skincare advisor on WhatsApp with your selected skin preferences pre-filled.'
+            : 'Unsure which K-Beauty routine fits your skin? Message our team on WhatsApp for tailored guidance.'}
+        </p>
+        {skincareAdvice.configured && skincareAdvice.url ? (
+          <a
+            href={skincareAdvice.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Ask on WhatsApp</span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={() =>
+              showToast(
+                'WhatsApp skincare advisor number is not configured yet. Please visit our Contact page.',
+                'error'
+              )
+            }
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#1b5e20]/80 hover:bg-[#1b5e20] text-white text-xs font-bold uppercase tracking-wider transition-colors"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Ask on WhatsApp</span>
+          </button>
+        )}
       </div>
 
       {/* Official Partner Box */}
@@ -514,6 +721,48 @@ export function CatalogBrowser({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </span>
+            )}
+
+            {selectedSkinTypes.map((st) => (
+              <span
+                key={st}
+                className="inline-flex items-center gap-1 bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold px-2.5 py-1 rounded"
+              >
+                {st}
+                <button
+                  type="button"
+                  aria-label={`Remove ${st} filter`}
+                  onClick={() => toggleSkinType(st)}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            ))}
+
+            {selectedSkinConcerns.map((sc) => (
+              <span
+                key={sc}
+                className="inline-flex items-center gap-1 bg-[#e8f5e9] text-[#1b5e20] text-[11px] font-bold px-2.5 py-1 rounded"
+              >
+                {sc}
+                <button
+                  type="button"
+                  aria-label={`Remove ${sc} filter`}
+                  onClick={() => toggleSkinConcern(sc)}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            ))}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="text-[11px] font-bold text-[#388e3c] hover:text-[#1b5e20] underline"
+              >
+                Clear Filters
+              </button>
             )}
           </div>
 

@@ -94,6 +94,8 @@ export interface Product {
   lotCode: string;
   packSummary: string;
   collectionSlugs?: string[];
+  skinTypes?: string[];
+  skinConcerns?: string[];
   variants: ProductVariant[];
   companionProductId?: string;
   sampleReviews: ProductReview[];
@@ -601,7 +603,9 @@ export type DirectorModuleKey =
   | 'expenses'
   | 'walkInSales'
   | 'invoices'
+  | 'promotionalCampaigns'
   | 'newsletterSubscribers'
+  | 'promotionalCampaigns'
   | 'users'
   | 'businessSettings'
   | 'auditLogs';
@@ -1177,3 +1181,56 @@ export interface NewsletterSubscriberRecord {
   source: string;
   subscribedAt?: string;
 }
+
+export type PromotionalCampaignStatus = 'draft' | 'active' | 'paused' | 'deactivated';
+
+export interface PromotionalCampaign {
+  id: string;
+  title: string;
+  description: string;
+  status: PromotionalCampaignStatus;
+  countdownEnabled: boolean;
+  startAt: string;
+  endAt: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+  priority: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type PromotionalCampaignStatus = 'draft' | 'active' | 'paused' | 'deactivated';
+
+export interface PromotionalCampaign {
+  id: string;
+  title: string;
+  description: string;
+  status: PromotionalCampaignStatus;
+  countdownEnabled: boolean;
+  startAt: string;
+  endAt: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+  priority: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+
+export type PromotionalCampaignStatus = 'draft' | 'active' | 'paused' | 'deactivated';
+
+export interface PromotionalCampaign {
+  id: string;
+  title: string;
+  description: string;
+  status: PromotionalCampaignStatus;
+  countdownEnabled: boolean;
+  startAt: string;
+  endAt: string;
+  ctaLabel?: string;
+  ctaHref?: string;
+  priority: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+

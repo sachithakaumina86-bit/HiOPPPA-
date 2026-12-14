@@ -8,6 +8,7 @@ import {
 } from './types';
 
 export const OWNER_ONLY_MODULES: readonly DirectorModuleKey[] = [
+  'promotionalCampaigns',
   'newsletterSubscribers',
   'users',
 ] as const;
@@ -180,9 +181,30 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     supportsExport: true,
   },
   {
+    key: 'promotionalCampaigns',
+    label: 'Promotional Campaigns & Countdown',
+    description: 'Owner-only homepage promotional banner and UTC countdown campaign management.',
+    group: 'Owner-Restricted',
+    ownerOnly: true,
+  },
+  {
+    key: 'promotionalCampaigns',
+    label: 'Promotional Campaigns & Countdown',
+    description: 'Owner-only homepage promotional banner and UTC countdown campaign management.',
+    group: 'Owner-Restricted',
+    ownerOnly: true,
+  },
+  {
     key: 'newsletterSubscribers',
     label: 'Newsletter Subscribers',
     description: 'Owner-only view and moderation of storefront email subscribers.',
+    group: 'Owner-Restricted',
+    ownerOnly: true,
+  },
+  {
+    key: 'promotionalCampaigns',
+    label: 'Promotional Campaigns & Countdown',
+    description: 'Owner-only creation, scheduling, pausing, and UTC countdown management for storefront offers.',
     group: 'Owner-Restricted',
     ownerOnly: true,
   },
@@ -258,7 +280,9 @@ export function createDefaultDirectorPermissions(): DirectorPermissions {
     expenses: { ...NO_ACCESS },
     walkInSales: { ...NO_ACCESS },
     invoices: { ...NO_ACCESS },
+    promotionalCampaigns: { ...NO_ACCESS },
     newsletterSubscribers: { ...NO_ACCESS },
+    promotionalCampaigns: { ...NO_ACCESS },
     users: { ...NO_ACCESS },
     businessSettings: { ...NO_ACCESS },
     auditLogs: { ...NO_ACCESS },

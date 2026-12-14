@@ -67,6 +67,8 @@ service cloud.firestore {
           && d.usageSteps is list && d.usageSteps.size() <= 20
           && d.keyIngredients is list && d.keyIngredients.size() <= 40
           && d.variants is list && d.variants.size() <= 30
+          && (!('skinTypes' in d) || (d.skinTypes is list && d.skinTypes.size() <= 10))
+          && (!('skinConcerns' in d) || (d.skinConcerns is list && d.skinConcerns.size() <= 15))
           && (d.status == 'draft' || d.status == 'published' || d.status == 'archived')
           && d.createdAt is timestamp
           && d.updatedAt is timestamp;
@@ -1779,6 +1781,49 @@ service cloud.firestore {
         && request.resource.data.status == 'new'
         && request.resource.data.createdAt == request.time;
       allow update, delete: if messageId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
+    }
+
+    match /promotionalCampaigns/{campaignId} {
+      function isValidPromotionalCampaign(d) {
+        return d.keys().hasAll([
+            'id', 'title', 'description', 'status', 'countdownEnabled',
+            'startAt', 'endAt', 'priority', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'title', 'description', 'status', 'countdownEnabled',
+            'startAt', 'endAt', 'ctaLabel', 'ctaHref', 'priority', 'createdAt', 'updatedAt'
+          ])
+          && d.id == campaignId
+          && d.title is string && d.title.size() >= 2 && d.title.size() <= 140
+          && d.description is string && d.description.size() <= 400
+          && (d.status == 'draft' || d.status == 'active' || d.status == 'paused' || d.status == 'deactivated')
+          && d.countdownEnabled is bool
+          && d.startAt is timestamp
+          && d.endAt is timestamp
+          && d.endAt > d.startAt
+          && (!('ctaLabel' in d) || (d.ctaLabel is string && d.ctaLabel.size() <= 60))
+          && (!('ctaHref' in d) || (d.ctaHref is string && d.ctaHref.size() <= 240))
+          && d.priority is number && d.priority >= 1 && d.priority <= 999
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if campaignId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || (resource.data.status == 'active' && resource.data.countdownEnabled == true));
+      allow list: if isOwner()
+        || (resource.data.status == 'active' && resource.data.countdownEnabled == true);
+      allow create: if campaignId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && isOwner()
+        && isValidPromotionalCampaign(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if campaignId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && isOwner()
+        && isValidPromotionalCampaign(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if campaignId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && isOwner();
     }
   }
 }
