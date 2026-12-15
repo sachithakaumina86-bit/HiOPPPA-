@@ -100,11 +100,16 @@ export function HomeShowcase() {
   }, [activeSlideIndex]);
 
   useEffect(() => {
-    setNowMs(Date.now());
+    const initial = setTimeout(() => {
+      setNowMs(Date.now());
+    }, 0);
     const timer = setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
-    return () => clearInterval(timer);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(timer);
+    };
   }, []);
 
   const activeCountdownCampaign = useMemo(

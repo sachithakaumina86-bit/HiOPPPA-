@@ -46,8 +46,6 @@ import {
   optimizeImageFile,
 } from './image-utils';
 import { sanitizeSkinConcerns, sanitizeSkinTypes } from './skincare';
-import { sanitizeSkinConcerns, sanitizeSkinTypes } from './skincare';
-import { sanitizeSkinConcerns, sanitizeSkinTypes } from './skincare';
 import {
   ActivityLogEntry,
   BrandMeta,

@@ -14,7 +14,6 @@ import { OrdersModule } from '@/components/management/OrdersModule';
 import { OverviewDashboardView } from '@/components/management/OverviewDashboardView';
 import { PricingManagementModule } from '@/components/management/PricingManagementModule';
 import { PromotionalCampaignsModule } from '@/components/management/PromotionalCampaignsModule';
-import { PromotionalCampaignsModule } from '@/components/management/PromotionalCampaignsModule';
 import {
   NotificationsCenterView,
   ReportsModule,
@@ -205,20 +204,10 @@ const SECTION_META: Record<
     title: 'Promotional Campaigns & Countdown',
     subtitle: 'Owner-only homepage promotional banner scheduling and real-time UTC countdown control.',
   },
-  'promotional-campaigns': {
-    moduleKey: 'promotionalCampaigns',
-    title: 'Promotional Campaigns & Countdown',
-    subtitle: 'Owner-only homepage promotional banner scheduling and real-time UTC countdown control.',
-  },
   'newsletter-subscribers': {
     moduleKey: 'newsletterSubscribers',
     title: 'Newsletter Subscribers',
     subtitle: 'Owner-only audience directory collected from storefront newsletter signups.',
-  },
-  'promotional-campaigns': {
-    moduleKey: 'promotionalCampaigns',
-    title: 'Promotional Campaigns & Countdown',
-    subtitle: 'Owner-only scheduled promotional banners and live UTC countdown timer.',
   },
   users: {
     moduleKey: 'users',
@@ -660,15 +649,11 @@ export function ManagementWorkspacePage({
           />
         );
       case 'promotional-campaigns':
-        return <PromotionalCampaignsModule />;
-      case 'promotional-campaigns':
-        return <PromotionalCampaignsModule />;
-      case 'newsletter-subscribers':
-        return <NewsletterSubscribersModule subscribers={newsletterSubscribers} />;
-      case 'promotional-campaigns':
         return workspaceType === 'owner' && role === 'owner' ? (
           <PromotionalCampaignsModule />
         ) : null;
+      case 'newsletter-subscribers':
+        return <NewsletterSubscribersModule subscribers={newsletterSubscribers} />;
       case 'users':
         return <UsersManagementModule />;
       case 'settings':

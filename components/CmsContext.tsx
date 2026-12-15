@@ -192,62 +192,6 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
                 ...normalized,
                 startAt: timestampToIso(raw.startAt) || normalized.startAt || '',
                 endAt: timestampToIso(raw.endAt) || normalized.endAt || '',
-              };
-            })
-          );
-        },
-        (err) => console.warn('CMS promotionalCampaigns listener:', err)
-      )
-    );
-
-    const campaignQuery = previewMode
-      ? collection(db, 'promotionalCampaigns')
-      : query(
-          collection(db, 'promotionalCampaigns'),
-          where('status', '==', 'active'),
-          where('countdownEnabled', '==', true)
-        );
-    unsubs.push(
-      onSnapshot(
-        campaignQuery,
-        (snap) => {
-          setFsPromotionalCampaigns(
-            snap.docs.map((d) => {
-              const raw = d.data() as Record<string, unknown>;
-              const base = normalizeDoc<PromotionalCampaign>(raw, d.id);
-              return {
-                ...base,
-                startAt: timestampToIso(raw.startAt) || '',
-                endAt: timestampToIso(raw.endAt) || '',
-                countdownEnabled: Boolean(raw.countdownEnabled),
-                priority: Number(raw.priority) || 100,
-              };
-            })
-          );
-        },
-        (err) => console.warn('CMS promotionalCampaigns listener:', err)
-      )
-    );
-
-    const campaignQuery = previewMode
-      ? collection(db, 'promotionalCampaigns')
-      : query(
-          collection(db, 'promotionalCampaigns'),
-          where('status', '==', 'active'),
-          where('countdownEnabled', '==', true)
-        );
-    unsubs.push(
-      onSnapshot(
-        campaignQuery,
-        (snap) => {
-          setFsPromotionalCampaigns(
-            snap.docs.map((d) => {
-              const raw = d.data() as Record<string, unknown>;
-              const base = normalizeDoc<PromotionalCampaign>(raw, d.id);
-              return {
-                ...base,
-                startAt: timestampToIso(raw.startAt) || '',
-                endAt: timestampToIso(raw.endAt) || '',
                 countdownEnabled: Boolean(raw.countdownEnabled),
                 priority: Number(raw.priority) || 100,
               };

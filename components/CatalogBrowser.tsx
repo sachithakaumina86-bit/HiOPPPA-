@@ -274,27 +274,6 @@ export function CatalogBrowser({
     return [...base, ...dynamic];
   }, [collections]);
 
-  const skincareAdvice = useMemo(
-    () =>
-      buildSkincareAdviceWhatsAppUrl({
-        whatsappNumber: contactSettings.whatsappNumber,
-        skinTypes: selectedSkinTypes,
-        skinConcerns: selectedSkinConcerns,
-      }),
-    [contactSettings.whatsappNumber, selectedSkinConcerns, selectedSkinTypes]
-  );
-
-  const hasAnyActiveFilter =
-    Boolean(searchTerm.trim()) ||
-    (!lockedCategory && selectedCategories.length > 0) ||
-    (!lockedBrandSlug && selectedBrands.length > 0) ||
-    selectedSkinTypes.length > 0 ||
-    selectedSkinConcerns.length > 0 ||
-    customMinPrice !== null ||
-    customMaxPrice !== null ||
-    collectionFilter !== 'all' ||
-    inStockOnly;
-
   const filterSidebarContent = (
     <div className="bg-white rounded-xl p-5 border border-[#e2e8e2] shadow-xs flex flex-col gap-6">
       <div className="flex items-center justify-between pb-3 border-b border-[#e2e8e2]">

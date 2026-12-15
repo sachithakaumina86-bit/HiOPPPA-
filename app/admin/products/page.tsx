@@ -40,18 +40,6 @@ import {
   sanitizeSkinTypes,
 } from '@/lib/skincare';
 import {
-  SKIN_CONCERN_OPTIONS,
-  SKIN_TYPE_OPTIONS,
-  sanitizeSkinConcerns,
-  sanitizeSkinTypes,
-} from '@/lib/skincare';
-import {
-  SKIN_CONCERN_OPTIONS,
-  SKIN_TYPE_OPTIONS,
-  sanitizeSkinConcerns,
-  sanitizeSkinTypes,
-} from '@/lib/skincare';
-import {
   AvailabilityStatus,
   BrandMeta,
   CategoryMeta,
@@ -1000,77 +988,6 @@ function ProductsManagementContent() {
                     })}
                   </div>
                 )}
-              </div>
-
-              {/* Skincare Classification (Optional) */}
-              <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-4">
-                <div>
-                  <div className="font-bold text-[#171c18] uppercase tracking-wider text-[11px]">
-                    Skincare Classification (Optional)
-                  </div>
-                  <p className="text-[11px] text-[#4a554a] mt-0.5">
-                    Select applicable skin types and concerns for K-Beauty filtering. Leave blank
-                    for non-skincare products.
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold text-[#171c18]">Skin Types</div>
-                  <div className="flex flex-wrap gap-2">
-                    {SKIN_TYPE_OPTIONS.map((option) => {
-                      const selected = (editing.skinTypes || []).includes(option);
-                      return (
-                        <button
-                          key={option}
-                          type="button"
-                          onClick={() => {
-                            const current = editing.skinTypes || [];
-                            const next = selected
-                              ? current.filter((item) => item !== option)
-                              : [...current, option];
-                            setEditing({ ...editing, skinTypes: next });
-                          }}
-                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
-                            selected
-                              ? 'bg-[#1b5e20] text-white border-[#1b5e20]'
-                              : 'bg-white text-[#171c18] border-[#e6ebe6] hover:border-[#388e3c]'
-                          }`}
-                        >
-                          {option}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-[11px] font-bold text-[#171c18]">Skin Concerns</div>
-                  <div className="flex flex-wrap gap-2">
-                    {SKIN_CONCERN_OPTIONS.map((option) => {
-                      const selected = (editing.skinConcerns || []).includes(option);
-                      return (
-                        <button
-                          key={option}
-                          type="button"
-                          onClick={() => {
-                            const current = editing.skinConcerns || [];
-                            const next = selected
-                              ? current.filter((item) => item !== option)
-                              : [...current, option];
-                            setEditing({ ...editing, skinConcerns: next });
-                          }}
-                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors ${
-                            selected
-                              ? 'bg-[#1b5e20] text-white border-[#1b5e20]'
-                              : 'bg-white text-[#171c18] border-[#e6ebe6] hover:border-[#388e3c]'
-                          }`}
-                        >
-                          {option}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
               </div>
 
               {/* Skincare Classification (Optional) */}

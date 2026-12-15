@@ -95,9 +95,12 @@ export function PromotionalCampaignsModule() {
   const [nowMs, setNowMs] = useState<number | null>(null);
 
   useEffect(() => {
-    setNowMs(Date.now());
+    const initial = setTimeout(() => setNowMs(Date.now()), 0);
     const id = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(id);
+    return () => {
+      clearTimeout(initial);
+      clearInterval(id);
+    };
   }, []);
 
   const fetchCampaigns = useCallback(async () => {
@@ -129,7 +132,10 @@ export function PromotionalCampaignsModule() {
   }, [role, user]);
 
   useEffect(() => {
-    void fetchCampaigns();
+    const timer = setTimeout(() => {
+      void fetchCampaigns();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [fetchCampaigns]);
 
   const activeLiveCampaign = useMemo(
