@@ -55,12 +55,16 @@ import {
 import {
   buildInvoiceReports,
   formatInvoiceReportTableSpec,
+  getInvoiceCustomerSourceLabel,
+  getInvoiceTypeLabel,
+  InvoiceCustomerSourceFilter,
   InvoiceReportDateBasis,
   InvoiceReportDatePreset,
   InvoiceReportFilterState,
   InvoiceReportPaymentStatusFilter,
   InvoiceReportStatusFilter,
   InvoiceReportType,
+  InvoiceTypeKey,
 } from '@/lib/invoice-reports';
 import {
   deleteDraftInvoice,
@@ -74,16 +78,28 @@ import {
   generateDraftInvoiceNumber,
   getInvoiceAmountPaid,
   getInvoiceOutstandingBalance,
+  INVOICE_CUSTOMER_SOURCES,
   InvoiceValidationInput,
   isInvoiceOverdue,
+  normalizeInvoiceCustomerSource,
   toMinorUnits,
   validateAndComputeInvoice,
 } from '@/lib/invoice-validation';
 import { ManagementActor, subscribeBusinessSettings } from '@/lib/management-service';
 import { resolveAuthorizedProductUnitPrice } from '@/lib/pricing-utils';
 import {
+  getEffectiveVariantsForStorefront,
+  getProductListingPriceSummary,
+  getVariantDisplayLabel,
+  getVariantSellingPriceLkr,
+  hasVariationsEnabled,
+  resolveProductVariant,
+  sanitizeVariantAttributes,
+} from '@/lib/variations';
+import {
   BusinessSettings,
   CustomerRecord,
+  InvoiceCustomerSource,
   InvoiceItemRecord,
   InvoiceItemType,
   InvoiceRecord,
@@ -91,6 +107,7 @@ import {
   PaymentRecord,
   PricingType,
   ProductPricingConfig,
+  ProductVariantAttribute,
   SpecialQuotationPrice,
   WalkInSaleRecord,
 } from '@/lib/types';
@@ -99,6 +116,8 @@ interface DraftLineItem {
   id: string;
   itemType: InvoiceItemType;
   productId?: string;
+  variantId?: string;
+  variantAttributes?: ProductVariantAttribute[];
   sku?: string;
   title: string;
   description: string;
@@ -136,6 +155,8 @@ function createDefaultReportFilter(): InvoiceReportFilterState {
     customerQuery: '',
     invoiceStatus: 'all',
     paymentStatus: 'all',
+    invoiceType: 'all',
+    customerSource: 'all',
   };
 }
 
@@ -199,6 +220,7 @@ export function InvoicesModule({
   const [linkSourceType, setLinkSourceType] = useState<'none' | 'order' | 'walkin'>('none');
   const [linkedOrderId, setLinkedOrderId] = useState('');
   const [linkedWalkInSaleId, setLinkedWalkInSaleId] = useState('');
+  const [customerSource, setCustomerSource] = useState<'' | InvoiceCustomerSource>('');
 
   // Section B: Customer Snapshot
   const [customerMode, setCustomerMode] = useState<'registered' | 'manual'>('registered');
@@ -217,6 +239,7 @@ export function InvoicesModule({
   const [items, setItems] = useState<DraftLineItem[]>([]);
   const [productSearch, setProductSearch] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('');
+  const [selectedVariantId, setSelectedVariantId] = useState('');
 
   // Section D: Discounts, Tax, Additional Charges
   const [invoiceDiscountType, setInvoiceDiscountType] = useState<'fixed' | 'percentage'>('fixed');
@@ -365,6 +388,7 @@ export function InvoicesModule({
       linkedOrderId: linkSourceType === 'order' && linkedOrderId ? linkedOrderId : undefined,
       linkedWalkInSaleId:
         linkSourceType === 'walkin' && linkedWalkInSaleId ? linkedWalkInSaleId : undefined,
+      customerSource: customerSource || undefined,
       customerId: customerMode === 'registered' && selectedCustomerId ? selectedCustomerId : undefined,
       customerSnapshot: {
         customerId:
@@ -383,6 +407,8 @@ export function InvoicesModule({
         id: item.id,
         itemType: item.itemType,
         productId: item.productId,
+        variantId: item.variantId,
+        variantAttributes: item.variantAttributes,
         sku: item.sku,
         title: item.title,
         description: item.description.trim() || undefined,
@@ -413,6 +439,7 @@ export function InvoicesModule({
       custPhone,
       custTaxId,
       customerMode,
+      customerSource,
       dueDate,
       invoiceDiscountType,
       invoiceDiscountValue,
@@ -505,6 +532,19 @@ export function InvoicesModule({
     setCustDistrict(c.district || '');
   };
 
+  const selectedBarProduct = useMemo(
+    () => activeProducts.find((p) => p.id === selectedProductId) || null,
+    [activeProducts, selectedProductId]
+  );
+
+  const selectedBarVariants = useMemo(
+    () =>
+      selectedBarProduct && hasVariationsEnabled(selectedBarProduct)
+        ? getEffectiveVariantsForStorefront(selectedBarProduct)
+        : [],
+    [selectedBarProduct]
+  );
+
   const handleAddErpProduct = () => {
     const product = activeProducts.find((p) => p.id === selectedProductId);
     if (!product) {
@@ -512,18 +552,44 @@ export function InvoicesModule({
       return;
     }
 
-    const defaultVariant = product.variants?.[0]?.label || product.packSummary || 'Standard';
+    const variantsEnabled = hasVariationsEnabled(product);
+    const matchedVariant = variantsEnabled
+      ? resolveProductVariant(
+          product,
+          { variantId: selectedVariantId || undefined },
+          { activeOnly: true }
+        )
+      : null;
+
+    if (variantsEnabled && !matchedVariant) {
+      setFeedback({
+        type: 'error',
+        message: `Select an active variation for "${product.name}" before adding it.`,
+      });
+      return;
+    }
+
+    const lineVariantLabel = matchedVariant
+      ? getVariantDisplayLabel(matchedVariant)
+      : product.variants?.[0]?.label || product.packSummary || 'Standard';
+    const lineUnitPrice = variantsEnabled
+      ? getVariantSellingPriceLkr(product, matchedVariant)
+      : Number(product.priceLkr || 0);
+    const lineAttrs = matchedVariant ? sanitizeVariantAttributes(matchedVariant.attributes) : undefined;
+
     setItems((prev) => [
       ...prev,
       {
         id: makeLineId(),
         itemType: 'erp_product',
         productId: product.id,
-        sku: product.sku,
+        variantId: matchedVariant?.id,
+        variantAttributes: lineAttrs && lineAttrs.length > 0 ? lineAttrs : undefined,
+        sku: matchedVariant?.sku || product.sku,
         title: product.name,
         description: product.shortDescription || '',
-        variantLabel: defaultVariant,
-        unitPriceLkr: Number(product.priceLkr || 0),
+        variantLabel: lineVariantLabel,
+        unitPriceLkr: lineUnitPrice,
         quantity: 1,
         lineDiscountLkr: 0,
         pricingType: 'retail',
@@ -531,6 +597,7 @@ export function InvoicesModule({
       },
     ]);
     setSelectedProductId('');
+    setSelectedVariantId('');
     setVerifiedTotalLkr(null);
     setFeedback(null);
   };
@@ -560,6 +627,55 @@ export function InvoicesModule({
     );
   };
 
+  const handleChangeLineVariant = (lineId: string, nextVariantId: string) => {
+    const row = items.find((i) => i.id === lineId);
+    if (!row || row.itemType !== 'erp_product' || !row.productId) return;
+    const product = products.find((p) => p.id === row.productId);
+    if (!product || !hasVariationsEnabled(product)) return;
+
+    const matchedVariant = resolveProductVariant(
+      product,
+      { variantId: nextVariantId },
+      { activeOnly: true }
+    );
+    if (!matchedVariant) {
+      setFeedback({ type: 'error', message: 'Selected variation is inactive or unavailable.' });
+      return;
+    }
+
+    const tier: PricingType = row.pricingType || 'retail';
+    const resolved = resolveAuthorizedProductUnitPrice({
+      product,
+      productPricing: pricingMap.get(product.id) || null,
+      specialQuotations,
+      requestedPricingType: tier,
+      quantity: Math.max(1, Math.round(row.quantity || 1)),
+      variantId: matchedVariant.id,
+      variantLabel: matchedVariant.label,
+      sku: matchedVariant.sku,
+      specialQuotationId: row.specialQuotationId,
+      customerId: customerMode === 'registered' ? selectedCustomerId : undefined,
+      customerEmail: custEmail || undefined,
+      customerPhone: custPhone || undefined,
+      allowNonRetailPrices: canUseNonRetailPricing,
+    });
+
+    const attrs = sanitizeVariantAttributes(matchedVariant.attributes);
+    const nextPrice = resolved.ok
+      ? resolved.unitPriceLkr
+      : getVariantSellingPriceLkr(product, matchedVariant);
+
+    setFeedback(null);
+    updateLineItem(lineId, {
+      variantId: matchedVariant.id,
+      variantAttributes: attrs.length > 0 ? attrs : undefined,
+      sku: matchedVariant.sku || product.sku,
+      variantLabel: getVariantDisplayLabel(matchedVariant),
+      unitPriceLkr: nextPrice,
+      pricingTierLabel: resolved.ok ? resolved.tierLabel : 'Retail Standard',
+    });
+  };
+
   const handleChangePricingTier = (
     lineId: string,
     nextTier: PricingType,
@@ -576,6 +692,9 @@ export function InvoicesModule({
       specialQuotations,
       requestedPricingType: nextTier,
       quantity: Math.max(1, Math.round(row.quantity || 1)),
+      variantId: row.variantId,
+      variantLabel: row.variantLabel,
+      sku: row.sku,
       specialQuotationId: specialQuoteId,
       customerId: customerMode === 'registered' ? selectedCustomerId : undefined,
       customerEmail: custEmail || undefined,
@@ -633,6 +752,8 @@ export function InvoicesModule({
         id: makeLineId(),
         itemType: it.productId ? 'erp_product' : 'manual_item',
         productId: it.productId,
+        variantId: it.variantId,
+        variantAttributes: it.variantAttributes,
         sku: it.sku,
         title: it.productName,
         description: '',
@@ -701,6 +822,8 @@ export function InvoicesModule({
         id: makeLineId(),
         itemType: it.productId ? 'erp_product' : 'manual_item',
         productId: it.productId,
+        variantId: it.variantId,
+        variantAttributes: it.variantAttributes,
         sku: it.sku,
         title: it.productName,
         description: '',
@@ -833,6 +956,7 @@ export function InvoicesModule({
     setLinkSourceType('none');
     setLinkedOrderId('');
     setLinkedWalkInSaleId('');
+    setCustomerSource('');
     setCustomerMode('registered');
     setSelectedCustomerId('');
     setCustomerSearch('');
@@ -877,6 +1001,7 @@ export function InvoicesModule({
       setLinkedOrderId('');
       setLinkedWalkInSaleId('');
     }
+    setCustomerSource(normalizeInvoiceCustomerSource(inv.customerSource) ?? '');
 
     const snap = inv.customerSnapshot;
     setCustomerMode(snap.customerType === 'registered' ? 'registered' : 'manual');
@@ -895,6 +1020,8 @@ export function InvoicesModule({
         id: it.id || makeLineId(),
         itemType: it.itemType,
         productId: it.productId,
+        variantId: it.variantId,
+        variantAttributes: it.variantAttributes,
         sku: it.sku,
         title: it.title,
         description: it.description || '',
@@ -961,6 +1088,7 @@ export function InvoicesModule({
       referenceCode: data.referenceCode,
       linkedOrderId: data.linkedOrderId,
       linkedWalkInSaleId: data.linkedWalkInSaleId,
+      customerSource: data.customerSource,
       customerSnapshot: data.customerSnapshot,
       items: data.items as InvoiceItemRecord[],
       itemCount: data.itemCount,
@@ -1048,6 +1176,7 @@ export function InvoicesModule({
         referenceCode: res.computed.referenceCode,
         linkedOrderId: res.computed.linkedOrderId,
         linkedWalkInSaleId: res.computed.linkedWalkInSaleId,
+        customerSource: res.computed.customerSource,
         customerSnapshot: res.computed.customerSnapshot,
         items: res.computed.items,
         itemCount: res.computed.itemCount,
@@ -1195,6 +1324,7 @@ export function InvoicesModule({
         inv.referenceCode,
         inv.linkedOrderId,
         inv.linkedWalkInSaleId,
+        inv.customerSource,
         inv.createdByEmail,
       ]
         .filter(Boolean)
@@ -1316,8 +1446,10 @@ export function InvoicesModule({
       'Paid Amount',
       'Outstanding Balance',
       'Reference Code',
+      'Invoice Type',
       'Linked Order',
       'Linked Walk-in Sale',
+      'Customer Source',
     ];
     const rows = filteredInvoices.map((inv) => {
       const overdue = isInvoiceOverdue(inv);
@@ -1342,8 +1474,10 @@ export function InvoicesModule({
         getInvoiceAmountPaid(inv),
         getInvoiceOutstandingBalance(inv),
         inv.referenceCode || '',
+        getInvoiceTypeLabel(inv),
         inv.linkedOrderId || '',
         inv.linkedWalkInSaleId || '',
+        getInvoiceCustomerSourceLabel(inv),
       ];
     });
     const csv = [headers, ...rows]
@@ -1606,7 +1740,7 @@ export function InvoicesModule({
               </label>
             </div>
 
-            {/* Optional Linked Record */}
+            {/* Optional Linked Record & Independent Customer Source */}
             <div className="pt-2 border-t border-[#e6ebe6] flex flex-wrap items-end gap-3 text-xs">
               <div className="space-y-1">
                 <span className="font-bold text-[#4a554a] flex items-center gap-1">
@@ -1628,6 +1762,26 @@ export function InvoicesModule({
                   {walkInSales.length > 0 && <option value="walkin">Link Walk-in Sale (POS)</option>}
                 </select>
               </div>
+
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Customer Source / Customer Came From</span>
+                <select
+                  value={customerSource}
+                  onChange={(e) => {
+                    setCustomerSource((e.target.value as '' | InvoiceCustomerSource) || '');
+                    setVerifiedTotalLkr(null);
+                  }}
+                  aria-label="Customer Source / Customer Came From"
+                  className="h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5] focus:bg-white focus:border-[#1b5e20] outline-none"
+                >
+                  <option value="">Not specified (Optional)</option>
+                  {INVOICE_CUSTOMER_SOURCES.map((sourceOption) => (
+                    <option key={sourceOption} value={sourceOption}>
+                      {sourceOption}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               {linkSourceType === 'order' && (
                 <>
@@ -1914,7 +2068,7 @@ export function InvoicesModule({
 
             {/* Add ERP Product Bar */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-[#f5f7f5] rounded-xl border border-[#e6ebe6] p-3 text-xs items-end">
-              <label className="md:col-span-4 space-y-1 block">
+              <label className="md:col-span-3 space-y-1 block">
                 <span className="font-bold text-[#4a554a]">Search ERP Product</span>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-[#717a6d] absolute left-3 top-2.5" />
@@ -1928,21 +2082,61 @@ export function InvoicesModule({
                 </div>
               </label>
 
-              <label className="md:col-span-6 space-y-1 block">
+              <label
+                className={`${
+                  selectedBarVariants.length > 0 ? 'md:col-span-4' : 'md:col-span-7'
+                } space-y-1 block`}
+              >
                 <span className="font-bold text-[#4a554a]">Select Product SKU</span>
                 <select
                   value={selectedProductId}
-                  onChange={(e) => setSelectedProductId(e.target.value)}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setSelectedProductId(nextId);
+                    const nextProd = activeProducts.find((p) => p.id === nextId);
+                    const nextVars =
+                      nextProd && hasVariationsEnabled(nextProd)
+                        ? getEffectiveVariantsForStorefront(nextProd)
+                        : [];
+                    setSelectedVariantId(nextVars[0]?.id || '');
+                  }}
                   className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-white outline-none"
                 >
                   <option value="">-- Choose ERP product ({filteredProducts.length}) --</option>
-                  {filteredProducts.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      [{p.sku}] {p.name} — {formatMoney(currency, p.priceLkr)}
-                    </option>
-                  ))}
+                  {filteredProducts.map((p) => {
+                    const summary = getProductListingPriceSummary(p);
+                    return (
+                      <option key={p.id} value={p.id}>
+                        [{p.sku}] {p.name} —{' '}
+                        {summary.hasPriceRange
+                          ? `${formatMoney(currency, summary.minPriceLkr)} – ${formatMoney(currency, summary.maxPriceLkr)}`
+                          : formatMoney(currency, summary.minPriceLkr)}
+                      </option>
+                    );
+                  })}
                 </select>
               </label>
+
+              {selectedBarVariants.length > 0 && (
+                <label className="md:col-span-3 space-y-1 block">
+                  <span className="font-bold text-[#4a554a]">Select Variation</span>
+                  <select
+                    value={selectedVariantId}
+                    onChange={(e) => setSelectedVariantId(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-[#81c784] bg-white outline-none font-semibold"
+                  >
+                    {selectedBarVariants.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label} ({v.sku || selectedBarProduct?.sku}) —{' '}
+                        {formatMoney(
+                          currency,
+                          getVariantSellingPriceLkr(selectedBarProduct!, v)
+                        )}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
 
               <div className="md:col-span-2">
                 <button
@@ -2038,15 +2232,44 @@ export function InvoicesModule({
 
                         <label className="lg:col-span-2 space-y-1 block">
                           <span className="font-bold text-[#4a554a]">Variant / Unit</span>
-                          <input
-                            type="text"
-                            value={row.variantLabel}
-                            onChange={(e) =>
-                              updateLineItem(row.id, { variantLabel: e.target.value })
+                          {(() => {
+                            const lineProd = row.productId
+                              ? products.find((p) => p.id === row.productId)
+                              : undefined;
+                            const lineVars =
+                              row.itemType === 'erp_product' &&
+                              lineProd &&
+                              hasVariationsEnabled(lineProd)
+                                ? getEffectiveVariantsForStorefront(lineProd)
+                                : [];
+                            if (lineVars.length > 0) {
+                              return (
+                                <select
+                                  value={row.variantId || ''}
+                                  onChange={(e) => handleChangeLineVariant(row.id, e.target.value)}
+                                  className="w-full h-9 px-2.5 rounded-lg border border-[#81c784] bg-white outline-none font-semibold"
+                                >
+                                  {!row.variantId && <option value="">Select variation</option>}
+                                  {lineVars.map((v) => (
+                                    <option key={v.id} value={v.id}>
+                                      {v.label} ({v.sku || lineProd?.sku})
+                                    </option>
+                                  ))}
+                                </select>
+                              );
                             }
-                            placeholder="50ml / Pack"
-                            className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-white outline-none"
-                          />
+                            return (
+                              <input
+                                type="text"
+                                value={row.variantLabel}
+                                onChange={(e) =>
+                                  updateLineItem(row.id, { variantLabel: e.target.value })
+                                }
+                                placeholder="50ml / Pack"
+                                className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-white outline-none"
+                              />
+                            );
+                          })()}
                         </label>
 
                         <label className="lg:col-span-2 space-y-1 block">
@@ -2517,6 +2740,10 @@ export function InvoicesModule({
                           <div className="font-mono font-extrabold text-[#171c18] whitespace-nowrap">
                             {inv.invoiceNumber}
                           </div>
+                          <div className="text-[10px] text-[#717a6d] whitespace-nowrap">
+                            {getInvoiceTypeLabel(inv)}
+                            {inv.customerSource ? ` • ${inv.customerSource}` : ''}
+                          </div>
                           {inv.referenceCode && (
                             <div className="text-[10px] text-[#717a6d] font-mono">
                               Ref: {inv.referenceCode}
@@ -2849,6 +3076,49 @@ export function InvoicesModule({
                   <option value="cancelled">Cancelled</option>
                 </select>
               </label>
+
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Invoice Type</span>
+                <select
+                  value={reportFilter.invoiceType || 'all'}
+                  onChange={(e) =>
+                    setReportFilter((prev) => ({
+                      ...prev,
+                      invoiceType: e.target.value as 'all' | InvoiceTypeKey,
+                    }))
+                  }
+                  aria-label="Filter report by Invoice Type"
+                  className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                >
+                  <option value="all">All Invoice Types</option>
+                  <option value="standalone">Standalone Invoice</option>
+                  <option value="website_order">Website Order</option>
+                  <option value="walkin_sale">Walk-in Sale</option>
+                </select>
+              </label>
+
+              <label className="space-y-1 block">
+                <span className="font-bold text-[#4a554a]">Customer Source</span>
+                <select
+                  value={reportFilter.customerSource || 'all'}
+                  onChange={(e) =>
+                    setReportFilter((prev) => ({
+                      ...prev,
+                      customerSource: e.target.value as InvoiceCustomerSourceFilter,
+                    }))
+                  }
+                  aria-label="Filter report by Customer Source"
+                  className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-[#f5f7f5]"
+                >
+                  <option value="all">All Customer Sources</option>
+                  {INVOICE_CUSTOMER_SOURCES.map((src) => (
+                    <option key={src} value={src}>
+                      {src}
+                    </option>
+                  ))}
+                  <option value="not_recorded">Not Recorded</option>
+                </select>
+              </label>
             </div>
           </div>
 
@@ -2954,6 +3224,109 @@ export function InvoicesModule({
                 <span className="text-[#93000a]">
                   {invoiceReports.summary.reversedPaymentCount}
                 </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Separate Breakdown Sections: Invoice Type vs Customer Acquisition Source */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-3">
+              <div>
+                <h3 className="text-xs font-extrabold text-[#171c18] uppercase tracking-wider">
+                  A. Invoice Type Summary
+                </h3>
+                <p className="text-[11px] text-[#4a554a]">
+                  Sales record origin breakdown across active non-cancelled invoices (no overlap).
+                </p>
+              </div>
+              <div className="overflow-x-auto border border-[#e6ebe6] rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[10px] uppercase text-[#4a554a]">
+                    <tr>
+                      <th className="py-2 px-2.5 font-extrabold">Invoice Type</th>
+                      <th className="py-2 px-2.5 font-extrabold text-right">Active</th>
+                      <th className="py-2 px-2.5 font-extrabold text-right">Billed</th>
+                      <th className="py-2 px-2.5 font-extrabold text-right">Collected</th>
+                      <th className="py-2 px-2.5 font-extrabold text-right">Due</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e6ebe6]">
+                    {invoiceReports.invoiceTypeBreakdown.map((row) => (
+                      <tr key={row.key} className="hover:bg-[#f5f7f5]/60">
+                        <td className="py-2 px-2.5 font-bold text-[#171c18]">
+                          {row.label}
+                          {(row.draftCount > 0 || row.cancelledCount > 0) && (
+                            <span className="block text-[10px] font-normal text-[#717a6d]">
+                              {row.draftCount} draft • {row.cancelledCount} cancelled
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-2.5 text-right tabular-nums font-bold">
+                          {row.invoiceCount}
+                        </td>
+                        <td className="py-2 px-2.5 text-right tabular-nums font-semibold">
+                          {formatMoney(currency, row.totalBilledLkr)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right tabular-nums font-semibold text-[#1b5e20]">
+                          {formatMoney(currency, row.totalCollectedLkr)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right tabular-nums font-semibold text-[#93000a]">
+                          {formatMoney(currency, row.outstandingBalanceLkr)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-[#e6ebe6] p-4 space-y-3">
+              <div>
+                <h3 className="text-xs font-extrabold text-[#171c18] uppercase tracking-wider">
+                  B. Customer Acquisition Source Summary
+                </h3>
+                <p className="text-[11px] text-[#4a554a]">
+                  Where customers came from (untracked legacy invoices remain &ldquo;Not Recorded&rdquo;).
+                </p>
+              </div>
+              <div className="overflow-x-auto border border-[#e6ebe6] rounded-lg">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#f5f7f5] border-b border-[#e6ebe6] text-[10px] uppercase text-[#4a554a]">
+                    <tr>
+                      <th className="py-2 px-2.5 font-extrabold">Customer Source</th>
+                      <th className="py-2 px-2.5 font-extrabold text-right">Active</th>
+                      <th className="py-2 px-2.5 font-extrabold text-right">Billed</th>
+                      <th className="py-2 px-2.5 font-extrabold text-right">Collected</th>
+                      <th className="py-2 px-2.5 font-extrabold text-right">Due</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e6ebe6]">
+                    {invoiceReports.customerSourceBreakdown.map((row) => (
+                      <tr key={row.key} className="hover:bg-[#f5f7f5]/60">
+                        <td className="py-2 px-2.5 font-bold text-[#171c18]">
+                          {row.label}
+                          {(row.draftCount > 0 || row.cancelledCount > 0) && (
+                            <span className="block text-[10px] font-normal text-[#717a6d]">
+                              {row.draftCount} draft • {row.cancelledCount} cancelled
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-2.5 text-right tabular-nums font-bold">
+                          {row.invoiceCount}
+                        </td>
+                        <td className="py-2 px-2.5 text-right tabular-nums font-semibold">
+                          {formatMoney(currency, row.totalBilledLkr)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right tabular-nums font-semibold text-[#1b5e20]">
+                          {formatMoney(currency, row.totalCollectedLkr)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right tabular-nums font-semibold text-[#93000a]">
+                          {formatMoney(currency, row.outstandingBalanceLkr)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>

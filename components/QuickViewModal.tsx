@@ -14,6 +14,13 @@ import {
   X,
 } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
+import {
+  formatVariantAttributesLabel,
+  getEffectiveVariantsForStorefront,
+  getVariantOriginalPriceLkr,
+  getVariantSellingPriceLkr,
+  hasVariationsEnabled,
+} from '@/lib/variations';
 import { Product } from '@/lib/types';
 import { useCms } from './CmsContext';
 import { StoreImage } from './StoreImage';
@@ -51,19 +58,46 @@ function QuickViewModalContent({
   isWishlisted: (productId: string) => boolean;
   toggleWishlist: (productId: string) => Promise<void>;
 }) {
+  const variationsEnabled = hasVariationsEnabled(quickViewProduct);
+  const variants = getEffectiveVariantsForStorefront(quickViewProduct);
+  const defaultVar =
+    variants.find((v) => (v.stockQuantity || 0) > 0) || variants[0];
+
   const [selectedVariantId, setSelectedVariantId] = useState(
-    quickViewProduct.variants?.[0]?.id || ''
+    defaultVar?.id || ''
   );
   const [quantity, setQuantity] = useState(1);
 
-  const variants = quickViewProduct.variants || [];
-  const activeVariant = variants.find((v) => v.id === selectedVariantId) || variants[0];
+  const activeVariant =
+    variants.find((v) => v.id === selectedVariantId) || defaultVar;
   const wishlisted = isWishlisted(quickViewProduct.id);
-  const outOfStock = quickViewProduct.availabilityStatus === 'out_of_stock';
+  const variantOutOfStock =
+    variationsEnabled &&
+    quickViewProduct.availabilityStatus !== 'preorder' &&
+    (!activeVariant || (activeVariant.stockQuantity || 0) <= 0);
+  const outOfStock =
+    quickViewProduct.availabilityStatus === 'out_of_stock' || variantOutOfStock;
+  const maxSelectableQty =
+    quickViewProduct.availabilityStatus === 'preorder'
+      ? 50
+      : Math.max(
+          1,
+          Math.min(
+            50,
+            variationsEnabled
+              ? activeVariant?.stockQuantity || 0
+              : activeVariant?.stockQuantity || quickViewProduct.stockQuantity || 50
+          )
+        );
+  const effectiveQty = Math.min(quantity, maxSelectableQty);
+
+  const activePrice = getVariantSellingPriceLkr(quickViewProduct, activeVariant);
+  const activeOrigPrice = getVariantOriginalPriceLkr(quickViewProduct, activeVariant);
+  const activeSku = (variationsEnabled && activeVariant?.sku) || quickViewProduct.sku;
 
   const handleAdd = async () => {
     if (outOfStock) return;
-    await addToCart(quickViewProduct.id, activeVariant?.id, quantity, true);
+    await addToCart(quickViewProduct.id, activeVariant?.id, effectiveQty, true);
     closeQuickView();
   };
 
@@ -116,7 +150,7 @@ function QuickViewModalContent({
               <BadgeCheck className="w-4 h-4" />
               <span>{quickViewProduct.brand}</span>
               <span className="text-[#c0c9bb]">•</span>
-              <span className="text-[#4a554a]">SKU: {quickViewProduct.sku}</span>
+              <span className="text-[#4a554a] font-mono">SKU: {activeSku}</span>
             </div>
 
             <h3 className="text-xl font-extrabold text-[#171c18] mt-1.5 leading-snug">
@@ -136,24 +170,11 @@ function QuickViewModalContent({
 
             <div className="flex items-baseline gap-2.5 mt-4 tabular-nums">
               <span className="text-2xl font-extrabold text-[#1b5e20]">
-                {formatLkr(
-                  !activeVariant || activeVariant.id === variants[0]?.id
-                    ? quickViewProduct.priceLkr
-                    : activeVariant.priceLkr
-                )}
+                {formatLkr(activePrice)}
               </span>
-              {((!activeVariant || activeVariant.id === variants[0]?.id
-                ? quickViewProduct.originalPriceLkr
-                : activeVariant?.originalPriceLkr) || 0) >
-                (!activeVariant || activeVariant.id === variants[0]?.id
-                  ? quickViewProduct.priceLkr
-                  : activeVariant.priceLkr) && (
+              {activeOrigPrice && activeOrigPrice > activePrice && (
                 <span className="text-sm text-[#717a6d] line-through">
-                  {formatLkr(
-                    (!activeVariant || activeVariant.id === variants[0]?.id
-                      ? quickViewProduct.originalPriceLkr
-                      : activeVariant?.originalPriceLkr) || 0
-                  )}
+                  {formatLkr(activeOrigPrice)}
                 </span>
               )}
             </div>
@@ -166,26 +187,44 @@ function QuickViewModalContent({
             {variants.length > 0 && (
               <div className="mt-4">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#171c18] block mb-1.5">
-                  Select Pack / Size:
+                  Select Option{variationsEnabled ? ` (${variants.length})` : ''}:
                 </span>
                 <div className="flex flex-wrap gap-2">
-                  {variants.map((v, idx) => {
+                  {variants.map((v) => {
                     const selected = v.id === activeVariant?.id;
-                    const variantPrice = idx === 0 ? quickViewProduct.priceLkr : v.priceLkr;
+                    const variantPrice = getVariantSellingPriceLkr(quickViewProduct, v);
+                    const attrText = formatVariantAttributesLabel(v);
+                    const varOut =
+                      variationsEnabled &&
+                      quickViewProduct.availabilityStatus !== 'preorder' &&
+                      (v.stockQuantity || 0) <= 0;
                     return (
                       <button
                         key={v.id}
                         type="button"
-                        onClick={() => setSelectedVariantId(v.id)}
+                        onClick={() => {
+                          setSelectedVariantId(v.id);
+                          setQuantity(1);
+                        }}
                         className={`px-3 py-2 rounded-lg text-xs text-left border transition-all ${
                           selected
                             ? 'border-[#1b5e20] bg-[#e8f5e9]/70 font-bold text-[#1b5e20]'
+                            : varOut
+                            ? 'border-[#e2e8e2] bg-[#f5f7f5]/60 text-[#717a6d] opacity-70'
                             : 'border-[#e2e8e2] bg-[#f5f7f5] text-[#171c18] hover:border-[#388e3c]'
                         }`}
                       >
                         <div>{v.label}</div>
+                        {attrText && (
+                          <div className="text-[10px] font-normal text-[#4a554a]">{attrText}</div>
+                        )}
                         <div className="text-[11px] font-semibold tabular-nums">
                           {formatLkr(variantPrice)}
+                          {variationsEnabled && quickViewProduct.availabilityStatus !== 'preorder' && (
+                            <span className="ml-1.5 font-normal text-[#4a554a]">
+                              ({v.stockQuantity > 0 ? `${v.stockQuantity} left` : 'Out'})
+                            </span>
+                          )}
                         </div>
                       </button>
                     );
@@ -206,14 +245,15 @@ function QuickViewModalContent({
                 >
                   <Minus className="w-4 h-4" />
                 </button>
-                <span className="w-9 text-center text-xs font-bold tabular-nums">{quantity}</span>
+                <span className="w-9 text-center text-xs font-bold tabular-nums">{effectiveQty}</span>
                 <button
                   type="button"
                   aria-label="Increase quantity"
+                  disabled={effectiveQty >= maxSelectableQty}
                   onClick={() =>
-                    setQuantity((q) => Math.min(Math.max(10, activeVariant?.stockQuantity || 50), q + 1))
+                    setQuantity((q) => Math.min(maxSelectableQty, q + 1))
                   }
-                  className="w-9 h-9 flex items-center justify-center rounded text-[#171c18] hover:bg-white"
+                  className="w-9 h-9 flex items-center justify-center rounded text-[#171c18] hover:bg-white disabled:opacity-40"
                 >
                   <Plus className="w-4 h-4" />
                 </button>

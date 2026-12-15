@@ -22,11 +22,19 @@ import {
   PricingType,
   Product,
   ProductPricingConfig,
+  ProductVariantAttribute,
   SpecialQuotationPrice,
   WalkInSaleItem,
   WalkInSaleRecord,
   WorkspaceRole,
 } from './types';
+import {
+  getVariantDisplayLabel,
+  getVariantSellingPriceLkr,
+  hasVariationsEnabled,
+  resolveProductVariant,
+  sanitizeVariantAttributes,
+} from './variations';
 import {
   extractBearerToken,
   isVerifiedOwner,
@@ -152,7 +160,10 @@ export async function authenticateInvoiceActor(
 interface VerifiedHistoricalItemMatch {
   unitPriceLkr: number;
   title: string;
+  sku?: string;
+  variantId?: string;
   variantLabel?: string;
+  variantAttributes?: ProductVariantAttribute[];
   pricingType?: PricingType;
   pricingTierLabel?: string;
   specialQuotationId?: string;
@@ -166,6 +177,7 @@ function matchHistoricalOrderItem(
     return null;
   }
   const requestedMinor = toMinorUnits(Number(rawItem.unitPriceLkr || 0));
+  const rawVariantId = sanitizeSingleLine(rawItem.variantId || '', 80);
   const rawVariant = sanitizeSingleLine(rawItem.variantLabel || '', 100).toLowerCase();
 
   const candidates = (linkedOrder.items as OrderItem[]).filter(
@@ -176,6 +188,7 @@ function matchHistoricalOrderItem(
   const exactMatch = candidates.find((it) => {
     const priceMatches = toMinorUnits(Number(it.unitPrice || 0)) === requestedMinor;
     if (!priceMatches) return false;
+    if (rawVariantId && it.variantId) return it.variantId === rawVariantId;
     if (!rawVariant || !it.variantLabel) return true;
     return it.variantLabel.trim().toLowerCase() === rawVariant;
   });
@@ -184,7 +197,10 @@ function matchHistoricalOrderItem(
   return {
     unitPriceLkr: Number(exactMatch.unitPrice || 0),
     title: sanitizeSingleLine(exactMatch.productName || rawItem.title, 180) || rawItem.title,
+    sku: exactMatch.sku || rawItem.sku,
+    variantId: exactMatch.variantId || rawItem.variantId,
     variantLabel: exactMatch.variantLabel || rawItem.variantLabel,
+    variantAttributes: exactMatch.variantAttributes || rawItem.variantAttributes,
     pricingType: exactMatch.pricingType || 'retail',
     pricingTierLabel: exactMatch.pricingTierLabel || 'Order Historical Price',
     specialQuotationId: exactMatch.specialQuotationId,
@@ -199,6 +215,7 @@ function matchHistoricalWalkInItem(
     return null;
   }
   const requestedMinor = toMinorUnits(Number(rawItem.unitPriceLkr || 0));
+  const rawVariantId = sanitizeSingleLine(rawItem.variantId || '', 80);
   const rawVariant = sanitizeSingleLine(rawItem.variantLabel || '', 100).toLowerCase();
 
   const candidates = (linkedSale.items as WalkInSaleItem[]).filter(
@@ -209,6 +226,7 @@ function matchHistoricalWalkInItem(
   const exactMatch = candidates.find((it) => {
     const priceMatches = toMinorUnits(Number(it.unitPriceLkr || 0)) === requestedMinor;
     if (!priceMatches) return false;
+    if (rawVariantId && it.variantId) return it.variantId === rawVariantId;
     if (!rawVariant || !it.variantLabel) return true;
     return it.variantLabel.trim().toLowerCase() === rawVariant;
   });
@@ -217,7 +235,10 @@ function matchHistoricalWalkInItem(
   return {
     unitPriceLkr: Number(exactMatch.unitPriceLkr || 0),
     title: sanitizeSingleLine(exactMatch.productName || rawItem.title, 180) || rawItem.title,
+    sku: exactMatch.sku || rawItem.sku,
+    variantId: exactMatch.variantId || rawItem.variantId,
     variantLabel: exactMatch.variantLabel || rawItem.variantLabel,
+    variantAttributes: exactMatch.variantAttributes || rawItem.variantAttributes,
     pricingType: exactMatch.pricingType || 'retail',
     pricingTierLabel: exactMatch.pricingTierLabel || 'Walk-in Historical Price',
     specialQuotationId: exactMatch.specialQuotationId,
@@ -508,9 +529,11 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
         ...rawItem,
         itemType: 'erp_product',
         productId: product?.id || productId,
-        sku: product?.sku || rawItem.sku,
+        sku: sanitizeSingleLine(historicalMatch.sku || rawItem.sku || product?.sku || '', 64) || undefined,
         title: historicalMatch.title || product?.name || rawItem.title,
+        variantId: historicalMatch.variantId || rawItem.variantId,
         variantLabel: historicalMatch.variantLabel || rawItem.variantLabel,
+        variantAttributes: historicalMatch.variantAttributes,
         unitPriceLkr: historicalMatch.unitPriceLkr,
         pricingType: historicalMatch.pricingType || 'retail',
         pricingTierLabel: historicalMatch.pricingTierLabel,
@@ -543,21 +566,70 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
     }
 
     const qtyForPricing = Math.max(1, Math.round(Number(rawItem?.quantity || 1)));
-    let resolvedUnitPrice = Number(product.priceLkr || 0);
-    let resolvedPricingType: PricingType = 'retail';
-    let resolvedTierLabel = 'Retail Standard';
-    let resolvedSpecialQuoteId: string | undefined;
+    const variationsOn = hasVariationsEnabled(product);
+    const variantIdInput = sanitizeSingleLine(rawItem?.variantId || '', 80);
+    const variantLabelInput = sanitizeSingleLine(rawItem?.variantLabel || '', 100);
+    const skuInput = sanitizeSingleLine(rawItem?.sku || '', 64);
 
-    const variantLabel = sanitizeSingleLine(rawItem?.variantLabel || '', 100);
-    if (requestedPricingType === 'retail' && variantLabel && Array.isArray(product.variants)) {
-      const matchedVariant = product.variants.find(
-        (v) => v.label.trim().toLowerCase() === variantLabel.toLowerCase()
-      );
-      if (matchedVariant && Number.isFinite(matchedVariant.priceLkr) && matchedVariant.priceLkr > 0) {
-        resolvedUnitPrice = matchedVariant.priceLkr;
-        resolvedTierLabel = `Retail (${matchedVariant.label})`;
+    let matchedVariant = variationsOn
+      ? resolveProductVariant(
+          product,
+          {
+            variantId: variantIdInput,
+            variantLabel: variantLabelInput,
+            sku: skuInput,
+          },
+          { activeOnly: true }
+        )
+      : resolveProductVariant(
+          product,
+          {
+            variantId: variantIdInput,
+            variantLabel: variantLabelInput,
+            sku: skuInput,
+          },
+          { activeOnly: false }
+        );
+
+    if (variationsOn) {
+      const activeVariants = (product.variants || []).filter((v) => v.active !== false);
+      if (activeVariants.length === 0) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Line item #${i + 1}: "${product.name}" has no active variations configured.`,
+        };
+      }
+      if ((variantIdInput || variantLabelInput || skuInput) && !matchedVariant) {
+        return {
+          ok: false,
+          status: 400,
+          error: `Line item #${i + 1}: Selected variation for "${product.name}" is inactive or unavailable.`,
+        };
+      }
+      if (!matchedVariant) {
+        if (activeVariants.length === 1) {
+          matchedVariant = activeVariants[0];
+        } else {
+          return {
+            ok: false,
+            status: 400,
+            error: `Line item #${i + 1}: Select an active variation for "${product.name}".`,
+          };
+        }
       }
     }
+
+    let resolvedUnitPrice =
+      variationsOn && matchedVariant
+        ? getVariantSellingPriceLkr(product, matchedVariant)
+        : Number(product.priceLkr || 0);
+    let resolvedPricingType: PricingType = 'retail';
+    let resolvedTierLabel =
+      variationsOn && matchedVariant
+        ? `Retail (${matchedVariant.label})`
+        : 'Retail Standard';
+    let resolvedSpecialQuoteId: string | undefined;
 
     if (requestedPricingType !== 'retail') {
       let productPricing: ProductPricingConfig | null = null;
@@ -614,6 +686,9 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
         specialQuotations: specialQuotes,
         requestedPricingType,
         quantity: qtyForPricing,
+        variantId: matchedVariant?.id || variantIdInput,
+        variantLabel: matchedVariant?.label || variantLabelInput,
+        sku: matchedVariant?.sku || skuInput,
         specialQuotationId: quoteId,
         customerId,
         customerEmail: payload.customerSnapshot?.email,
@@ -631,12 +706,30 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
       resolvedSpecialQuoteId = outcome.specialQuotationId;
     }
 
+    const finalSku =
+      (variationsOn && matchedVariant?.sku) ||
+      (!variationsOn && matchedVariant?.sku) ||
+      product.sku;
+    const finalVariantLabel =
+      variationsOn && matchedVariant
+        ? getVariantDisplayLabel(matchedVariant)
+        : matchedVariant?.label || variantLabelInput || undefined;
+    const finalVariantAttributes = matchedVariant
+      ? sanitizeVariantAttributes(matchedVariant.attributes)
+      : undefined;
+
     normalizedInputItems.push({
       ...rawItem,
       itemType: 'erp_product',
       productId: product.id,
-      sku: product.sku,
+      sku: sanitizeSingleLine(finalSku || '', 64) || product.sku,
       title: product.name,
+      variantId: matchedVariant?.id || undefined,
+      variantLabel: finalVariantLabel,
+      variantAttributes:
+        finalVariantAttributes && finalVariantAttributes.length > 0
+          ? finalVariantAttributes
+          : undefined,
       unitPriceLkr: resolvedUnitPrice,
       pricingType: resolvedPricingType,
       pricingTierLabel: resolvedTierLabel,

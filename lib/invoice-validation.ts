@@ -1,15 +1,37 @@
 import { isValidEmail, isValidPhone, sanitizePhone, sanitizePlainText, sanitizeSingleLine } from './security';
 import {
   InvoiceCustomerSnapshot,
+  InvoiceCustomerSource,
   InvoiceItemRecord,
   InvoiceItemType,
   InvoiceRecord,
   InvoiceStatus,
   PricingType,
+  ProductVariantAttribute,
 } from './types';
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_LINE_ITEMS = 50;
+
+export const INVOICE_CUSTOMER_SOURCES = [
+  'Facebook',
+  'Instagram',
+  'YouTube',
+  'WhatsApp',
+  'OMS',
+] as const;
+
+export function normalizeInvoiceCustomerSource(
+  raw: unknown
+): InvoiceCustomerSource | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const match = INVOICE_CUSTOMER_SOURCES.find(
+    (opt) => opt.toLowerCase() === trimmed.toLowerCase()
+  );
+  return match;
+}
 
 export type InvoicePaymentMethod = 'cash' | 'bank_transfer' | 'card' | 'online_payment';
 
@@ -73,6 +95,7 @@ export interface InvoiceValidationInput {
   referenceCode?: string;
   linkedOrderId?: string;
   linkedWalkInSaleId?: string;
+  customerSource?: InvoiceCustomerSource | string;
   customerId?: string;
   customerSnapshot: {
     customerId?: string;
@@ -93,7 +116,9 @@ export interface InvoiceValidationInput {
     sku?: string;
     title: string;
     description?: string;
+    variantId?: string;
     variantLabel?: string;
+    variantAttributes?: ProductVariantAttribute[];
     unitPriceLkr: number;
     quantity: number;
     lineDiscountLkr?: number;
@@ -117,6 +142,7 @@ export interface ComputedInvoiceData {
   referenceCode?: string;
   linkedOrderId?: string;
   linkedWalkInSaleId?: string;
+  customerSource?: InvoiceCustomerSource;
   customerId?: string;
   customerSnapshot: InvoiceCustomerSnapshot;
   items: InvoiceItemRecord[];
@@ -158,6 +184,14 @@ export function validateAndComputeInvoice(input: InvoiceValidationInput): Invoic
   const referenceCode = sanitizeSingleLine(input.referenceCode || '', 80) || undefined;
   const linkedOrderId = sanitizeSingleLine(input.linkedOrderId || '', 120) || undefined;
   const linkedWalkInSaleId = sanitizeSingleLine(input.linkedWalkInSaleId || '', 120) || undefined;
+  const rawCustomerSource =
+    typeof input.customerSource === 'string' ? input.customerSource.trim() : '';
+  const customerSource = normalizeInvoiceCustomerSource(rawCustomerSource);
+  if (rawCustomerSource && !customerSource) {
+    errors.push(
+      'Customer source must be one of: Facebook, Instagram, YouTube, WhatsApp, or OMS.'
+    );
+  }
 
   const rawCustomer = input.customerSnapshot || { name: '', phone: '' };
   const customerId =
@@ -261,6 +295,16 @@ export function validateAndComputeInvoice(input: InvoiceValidationInput): Invoic
     lineDiscountTotalMinor += clampedDiscMinor;
 
     const itemId = sanitizeSingleLine(rawItem.id || `item_${idx + 1}`, 80) || `item_${idx + 1}`;
+    const variantId = sanitizeSingleLine(rawItem.variantId || '', 80) || undefined;
+    const variantAttributes = Array.isArray(rawItem.variantAttributes)
+      ? rawItem.variantAttributes
+          .map((attr) => ({
+            name: sanitizeSingleLine(attr?.name || '', 60),
+            value: sanitizeSingleLine(attr?.value || '', 80),
+          }))
+          .filter((attr) => attr.name && attr.value)
+          .slice(0, 12)
+      : undefined;
 
     normalizedItems.push({
       id: itemId,
@@ -269,7 +313,9 @@ export function validateAndComputeInvoice(input: InvoiceValidationInput): Invoic
       ...(sku ? { sku } : {}),
       title: title || `Line Item ${idx + 1}`,
       ...(description ? { description } : {}),
+      ...(variantId ? { variantId } : {}),
       ...(variantLabel ? { variantLabel } : {}),
+      ...(variantAttributes && variantAttributes.length > 0 ? { variantAttributes } : {}),
       unitPriceLkr: fromMinorUnits(unitPriceMinor),
       quantity: safeQty,
       lineDiscountLkr: fromMinorUnits(clampedDiscMinor),
@@ -347,6 +393,7 @@ export function validateAndComputeInvoice(input: InvoiceValidationInput): Invoic
       ...(referenceCode ? { referenceCode } : {}),
       ...(linkedOrderId ? { linkedOrderId } : {}),
       ...(linkedWalkInSaleId ? { linkedWalkInSaleId } : {}),
+      ...(customerSource ? { customerSource } : {}),
       ...(customerId ? { customerId } : {}),
       customerSnapshot,
       items: normalizedItems,

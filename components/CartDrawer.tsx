@@ -117,7 +117,14 @@ export function CartDrawer() {
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <p className="text-[11px] text-[#4a554a] mt-0.5">{line.variantLabel}</p>
+                    <p className="text-[11px] text-[#4a554a] mt-0.5">
+                      {line.variantLabel}
+                      {line.variantSku ? (
+                        <span className="ml-1.5 font-mono text-[10px] text-[#717a6d]">
+                          ({line.variantSku})
+                        </span>
+                      ) : null}
+                    </p>
                   </div>
 
                   <div className="flex items-center justify-between mt-2">

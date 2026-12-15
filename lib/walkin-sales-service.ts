@@ -41,6 +41,14 @@ import {
   WalkInSaleItem,
   WalkInSaleRecord,
 } from './types';
+import {
+  applyVariantStockDeltas,
+  getVariantDisplayLabel,
+  hasVariationsEnabled,
+  resolveProductVariant,
+  sanitizeVariantAttributes,
+  VariantStockDeltaInput,
+} from './variations';
 
 function computeStockStatus(qty: number, reorderLevel: number): {
   invStatus: InventoryItem['status'];
@@ -302,7 +310,9 @@ export function computeWalkInPaymentState(params: {
 
 export interface WalkInCartLineInput {
   product: Product;
+  variantId?: string;
   variantLabel?: string;
+  sku?: string;
   quantity: number;
   pricingType?: PricingType;
   specialQuotationId?: string;
@@ -390,12 +400,36 @@ export async function completeWalkInSale(
         ) || undefined
       : undefined;
 
+    const variationsOn = hasVariationsEnabled(entry.product);
+    const matchedVariant = variationsOn
+      ? resolveProductVariant(
+          entry.product,
+          {
+            variantId: entry.variantId,
+            variantLabel: entry.variantLabel,
+            sku: entry.sku,
+          },
+          { activeOnly: true }
+        )
+      : resolveProductVariant(
+          entry.product,
+          {
+            variantId: entry.variantId,
+            variantLabel: entry.variantLabel,
+            sku: entry.sku,
+          },
+          { activeOnly: false }
+        );
+
     const resolved = resolveAuthorizedProductUnitPrice({
       product: entry.product,
       productPricing: pricingCache.get(pid) || null,
       specialQuotations: quoteObj ? [quoteObj] : [],
       requestedPricingType: pType,
       quantity: qty,
+      variantId: matchedVariant?.id || entry.variantId,
+      variantLabel: matchedVariant?.label || entry.variantLabel,
+      sku: matchedVariant?.sku || entry.sku,
       specialQuotationId: entry.specialQuotationId,
       customerId,
       customerEmail,
@@ -407,12 +441,26 @@ export async function completeWalkInSale(
       throw new Error(resolved.error);
     }
 
+    const lineVariantId = matchedVariant?.id || resolved.variantId;
+    const lineSku =
+      resolved.sku ||
+      matchedVariant?.sku ||
+      entry.sku ||
+      entry.product.sku ||
+      entry.product.id.toUpperCase();
+    const lineVariantLabel = matchedVariant
+      ? getVariantDisplayLabel(matchedVariant)
+      : resolved.variantLabel || entry.variantLabel || entry.product.packSummary || 'Standard';
+    const lineVariantAttrs = matchedVariant
+      ? sanitizeVariantAttributes(matchedVariant.attributes)
+      : [];
+
     subtotalLkr += resolved.lineTotalLkr;
     itemCount += qty;
     return stripUndefined({
       id: `${saleId}_item_${idx + 1}`,
       productId: entry.product.id,
-      sku: sanitizeSingleLine(entry.product.sku || entry.product.id.toUpperCase(), 64),
+      sku: sanitizeSingleLine(lineSku, 64),
       productName: sanitizeSingleLine(entry.product.name, 200),
       brand: sanitizeSingleLine(entry.product.brand || '', 120),
       category: sanitizeSingleLine(
@@ -420,10 +468,9 @@ export async function completeWalkInSale(
         120
       ),
       image: entry.product.image ? sanitizeSingleLine(entry.product.image, 500) : undefined,
-      variantLabel: sanitizeSingleLine(
-        entry.variantLabel || entry.product.packSummary || 'Standard',
-        120
-      ),
+      variantId: lineVariantId,
+      variantLabel: sanitizeSingleLine(lineVariantLabel, 120),
+      variantAttributes: lineVariantAttrs.length > 0 ? lineVariantAttrs : undefined,
       unitPriceLkr: resolved.unitPriceLkr,
       listUnitPriceLkr: resolved.listUnitPriceLkr,
       quantity: qty,
@@ -462,14 +509,32 @@ export async function completeWalkInSale(
         ]
       : [];
 
-  // Aggregate unique product quantities for atomic stock deduction
-  const aggregatedQty = new Map<string, { product: Product; qty: number }>();
-  for (const entry of params.items) {
-    const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
-    const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
-    const existing = aggregatedQty.get(pid);
-    if (existing) existing.qty += qty;
-    else aggregatedQty.set(pid, { product: entry.product, qty });
+  // Aggregate per-variation stock deltas per product for atomic stock deduction
+  const aggregatedProducts = new Map<
+    string,
+    { product: Product; totalQty: number; deltas: VariantStockDeltaInput[] }
+  >();
+  for (const saleItem of saleItems) {
+    const srcEntry = params.items.find((it) => it.product.id === saleItem.productId);
+    const pid = toExactDocId(saleItem.productId) || toSafeId(saleItem.productId, 'prod');
+    const qty = Math.max(1, Math.min(10000, Math.round(saleItem.quantity || 1)));
+    const deltaEntry: VariantStockDeltaInput = {
+      variantId: saleItem.variantId,
+      variantLabel: saleItem.variantLabel,
+      sku: saleItem.sku,
+      quantityDelta: -qty,
+    };
+    const existing = aggregatedProducts.get(pid);
+    if (existing) {
+      existing.totalQty += qty;
+      existing.deltas.push(deltaEntry);
+    } else if (srcEntry) {
+      aggregatedProducts.set(pid, {
+        product: srcEntry.product,
+        totalQty: qty,
+        deltas: [deltaEntry],
+      });
+    }
   }
 
   const triggeredAlerts: Array<{
@@ -487,6 +552,7 @@ export async function completeWalkInSale(
       const stockSnapshots: Array<{
         pid: string;
         qtyToDeduct: number;
+        deltas: VariantStockDeltaInput[];
         fallbackProd: Product;
         invRef: ReturnType<typeof doc>;
         prodRef: ReturnType<typeof doc>;
@@ -494,13 +560,14 @@ export async function completeWalkInSale(
         prodSnap: Awaited<ReturnType<typeof tx.get>>;
       }> = [];
 
-      for (const [pid, { product, qty }] of aggregatedQty.entries()) {
+      for (const [pid, { product, totalQty, deltas }] of aggregatedProducts.entries()) {
         const invRef = doc(db, 'inventory', pid);
         const prodRef = doc(db, 'products', pid);
         const [invSnap, prodSnap] = await Promise.all([tx.get(invRef), tx.get(prodRef)]);
         stockSnapshots.push({
           pid,
-          qtyToDeduct: qty,
+          qtyToDeduct: totalQty,
+          deltas,
           fallbackProd: product,
           invRef,
           prodRef,
@@ -513,17 +580,23 @@ export async function completeWalkInSale(
       for (const entry of stockSnapshots) {
         const invData = entry.invSnap.exists() ? (entry.invSnap.data() as InventoryItem) : null;
         const prodData = entry.prodSnap.exists() ? (entry.prodSnap.data() as Product) : null;
-        const prevStock =
-          invData?.currentStock ?? prodData?.stockQuantity ?? entry.fallbackProd.stockQuantity ?? 0;
-        const nextFinalStock = prevStock - entry.qtyToDeduct;
+        const baseProduct: Product = prodData || {
+          ...entry.fallbackProd,
+          stockQuantity: invData?.currentStock ?? entry.fallbackProd.stockQuantity ?? 0,
+        };
+        const prevStock = hasVariationsEnabled(baseProduct)
+          ? baseProduct.stockQuantity
+          : invData?.currentStock ?? baseProduct.stockQuantity ?? 0;
 
-        if (nextFinalStock < 0) {
-          throw new Error(
-            `Insufficient stock for "${invData?.productName || prodData?.name || entry.fallbackProd.name}" (available: ${prevStock}, requested: ${entry.qtyToDeduct}).`
-          );
-        }
+        const varOutcome = applyVariantStockDeltas({
+          product: hasVariationsEnabled(baseProduct)
+            ? baseProduct
+            : { ...baseProduct, stockQuantity: prevStock },
+          deltas: entry.deltas,
+          allowNegativePreorder: false,
+        });
 
-        const clampedStock = Math.max(0, nextFinalStock);
+        const clampedStock = varOutcome.stockQuantity;
         const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
         const { invStatus, prodStatus } = computeStockStatus(clampedStock, reorderLevel);
         const resolvedName = invData?.productName || prodData?.name || entry.fallbackProd.name;
@@ -567,6 +640,7 @@ export async function completeWalkInSale(
                   : actor.role === 'owner'
                   ? 0
                   : undefined,
+              variantCosts: invData?.variantCosts,
               sellingPriceLkr: Math.max(
                 0,
                 Math.round(
@@ -592,18 +666,28 @@ export async function completeWalkInSale(
           );
 
           if (entry.prodSnap.exists()) {
-            tx.update(entry.prodRef, {
+            const prodUpdatePayload: Record<string, unknown> = {
               stockQuantity: clampedStock,
               availabilityStatus: prodStatus,
               updatedAt: serverTimestamp(),
-            });
+            };
+            if (varOutcome.variants.length > 0 && varOutcome.touchedVariantIds.length > 0) {
+              prodUpdatePayload.variants = varOutcome.variants;
+            }
+            tx.update(entry.prodRef, prodUpdatePayload);
           }
+
+          const skuSummary =
+            entry.deltas
+              .map((d) => d.sku || d.variantLabel)
+              .filter(Boolean)
+              .join(', ') || resolvedSku;
 
           tx.set(doc(db, 'stockMovements', movId), {
             id: movId,
             productId: entry.pid,
             productName: sanitizeSingleLine(resolvedName, 200),
-            sku: sanitizeSingleLine(resolvedSku, 64),
+            sku: sanitizeSingleLine(skuSummary, 64),
             movementType: 'order_deduction',
             quantityDelta: -entry.qtyToDeduct,
             previousStock: prevStock,

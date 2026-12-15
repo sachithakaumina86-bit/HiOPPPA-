@@ -10,7 +10,14 @@ import {
   saveGuestCart,
   saveGuestWishlist,
 } from '@/lib/store-service';
-import { CartItem, Product } from '@/lib/types';
+import {
+  getEffectiveVariantsForStorefront,
+  getVariantDisplayLabel,
+  getVariantSellingPriceLkr,
+  hasVariationsEnabled,
+  resolveProductVariant,
+} from '@/lib/variations';
+import { CartItem, Product, ProductVariantAttribute } from '@/lib/types';
 import { useCms } from './CmsContext';
 
 export interface ToastItem {
@@ -23,6 +30,8 @@ export interface HydratedCartLine {
   item: CartItem;
   product: Product;
   variantLabel: string;
+  variantSku?: string;
+  variantAttributes?: ProductVariantAttribute[];
   unitPrice: number;
   lineTotal: number;
   maxStock: number;
@@ -51,6 +60,24 @@ interface StoreContextValue {
 }
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
+
+function resolveCartMaxStock(
+  product: Product,
+  variant?: Product['variants'][number]
+): number {
+  if (product.availabilityStatus === 'preorder') {
+    return 50;
+  }
+  if (hasVariationsEnabled(product)) {
+    const stock = Math.max(0, Math.round(Number(variant?.stockQuantity) || 0));
+    return Math.min(50, stock);
+  }
+  const fallbackStock = Math.max(
+    0,
+    Math.round(Number(variant?.stockQuantity ?? product.stockQuantity ?? 50))
+  );
+  return Math.min(50, fallbackStock > 0 ? fallbackStock : Math.max(0, Math.round(product.stockQuantity || 0)));
+}
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const { products, getProductById } = useCms();
@@ -87,15 +114,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     for (const item of cart) {
       const product = getProductById(item.productId) || products.find((p) => p.id === item.productId);
       if (!product) continue;
-      const variants = product.variants || [];
-      const variant = variants.find((v) => v.id === item.variantId) || variants[0];
-      const isDefaultVariant = !variant || variant.id === variants[0]?.id;
-      const unitPrice = isDefaultVariant ? product.priceLkr : variant.priceLkr;
-      const maxQty = Math.max(25, variant?.stockQuantity || product.stockQuantity || 50);
+      const varMode = hasVariationsEnabled(product);
+      const activePool = getEffectiveVariantsForStorefront(product);
+      const variant =
+        resolveProductVariant(
+          product,
+          { variantId: item.variantId },
+          { activeOnly: varMode }
+        ) || (!varMode ? activePool[0] : undefined);
+      const unitPrice = getVariantSellingPriceLkr(product, variant);
+      const maxQty = Math.max(1, resolveCartMaxStock(product, variant));
       lines.push({
         item,
         product,
-        variantLabel: variant?.label || product.packSummary || 'Standard',
+        variantLabel: variant
+          ? getVariantDisplayLabel(variant, product.packSummary)
+          : product.packSummary || 'Standard',
+        variantSku: variant?.sku || product.sku,
+        variantAttributes: variant?.attributes,
         unitPrice,
         lineTotal: unitPrice * item.quantity,
         maxStock: maxQty,
@@ -123,13 +159,49 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const variants = product.variants || [];
-      const variant = variants.find((v) => v.id === variantId) || variants[0];
+      const varMode = hasVariationsEnabled(product);
+      const activePool = getEffectiveVariantsForStorefront(product);
+      let variant = resolveProductVariant(
+        product,
+        { variantId },
+        { activeOnly: varMode }
+      );
+
+      if (varMode) {
+        if (!variant && !variantId && activePool.length === 1) {
+          variant = activePool[0];
+        }
+        if (!variant) {
+          showToast('Please select an active product variation first.', 'info');
+          setQuickViewProductId(product.id);
+          return;
+        }
+        if (product.availabilityStatus !== 'preorder' && (variant.stockQuantity || 0) <= 0) {
+          showToast(`"${variant.label}" is currently out of stock.`, 'error');
+          return;
+        }
+      } else {
+        variant = variant || activePool[0];
+      }
+
       const resolvedVariantId = variant?.id || 'standard';
-      const maxQty = Math.max(25, variant?.stockQuantity || product.stockQuantity || 50);
+      const maxQty = resolveCartMaxStock(product, variant);
+      if (maxQty <= 0 && product.availabilityStatus !== 'preorder') {
+        showToast('This option is currently out of stock.', 'error');
+        return;
+      }
+
       const itemId = `${product.id}__${resolvedVariantId}`;
       const existing = cart.find((c) => c.id === itemId);
-      const nextQty = Math.min(maxQty, (existing?.quantity || 0) + quantity);
+      const desiredQty = (existing?.quantity || 0) + Math.max(1, quantity);
+      const effectiveCap = Math.max(1, maxQty);
+      const nextQty = Math.min(effectiveCap, desiredQty);
+
+      if (existing && existing.quantity >= effectiveCap) {
+        showToast(`Maximum available stock (${effectiveCap}) already in cart.`, 'info');
+        if (openDrawer) setCartDrawerOpen(true);
+        return;
+      }
 
       const nextItem: CartItem = {
         id: itemId,
@@ -145,7 +217,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setCart(nextCart);
       saveGuestCart(nextCart);
 
-      showToast(`${product.name} added to cart.`);
+      showToast(
+        varMode && variant
+          ? `${product.name} (${variant.label}) added to cart.`
+          : `${product.name} added to cart.`
+      );
       if (openDrawer) {
         setCartDrawerOpen(true);
       }
@@ -165,9 +241,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
 
       const product = getProductById(existing.productId);
-      const variants = product?.variants || [];
-      const variant = variants.find((v) => v.id === existing.variantId) || variants[0];
-      const maxQty = Math.max(25, variant?.stockQuantity || product?.stockQuantity || 50);
+      const varMode = hasVariationsEnabled(product);
+      const variant = product
+        ? resolveProductVariant(
+            product,
+            { variantId: existing.variantId },
+            { activeOnly: varMode }
+          ) || (!varMode ? product.variants?.[0] : undefined)
+        : undefined;
+      const maxQty = product ? Math.max(1, resolveCartMaxStock(product, variant)) : 25;
       const clampedQty = Math.min(maxQty, Math.max(1, quantity));
       const updatedItem: CartItem = { ...existing, quantity: clampedQty };
 

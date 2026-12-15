@@ -21,6 +21,7 @@ import {
   updateInventoryItemMeta,
 } from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
+import { getVariantSellingPriceLkr, hasVariationsEnabled } from '@/lib/variations';
 import { InventoryItem, Product, StockMovement } from '@/lib/types';
 
 function formatTimestamp(ts?: string): string {
@@ -50,6 +51,7 @@ export function InventoryModule({
     inv?: InventoryItem;
     product?: Product;
   } | null>(null);
+  const [selectedVariantId, setSelectedVariantId] = useState('');
   const [movType, setMovType] = useState<StockMovement['movementType']>('stock_in');
   const [qtyAmount, setQtyAmount] = useState(10);
   const [reason, setReason] = useState('Inbound batch restock');
@@ -156,7 +158,10 @@ export function InventoryModule({
         return (
           r.name.toLowerCase().includes(q) ||
           r.sku.toLowerCase().includes(q) ||
-          r.batchCode.toLowerCase().includes(q)
+          r.batchCode.toLowerCase().includes(q) ||
+          (r.product?.variants || []).some(
+            (v) => v.label.toLowerCase().includes(q) || (v.sku || '').toLowerCase().includes(q)
+          )
         );
       }),
     };
@@ -202,8 +207,16 @@ export function InventoryModule({
     }
   };
 
-  const openAdjustModal = (row: (typeof mergedStock.allRows)[number]) => {
+  const openAdjustModal = (row: (typeof mergedStock.allRows)[number], presetVariantId?: string) => {
     setAdjustTarget({ inv: row.inv, product: row.product });
+    const hasVars = Boolean(row.product && hasVariationsEnabled(row.product));
+    const defaultVarId = hasVars && row.product
+      ? presetVariantId ||
+        row.product.variants.find((v) => v.active !== false)?.id ||
+        row.product.variants[0]?.id ||
+        ''
+      : '';
+    setSelectedVariantId(defaultVarId);
     setMovType('stock_in');
     setQtyAmount(10);
     setReason('Warehouse stock replenishment');
@@ -239,6 +252,17 @@ export function InventoryModule({
     setError(null);
     setNotice(null);
 
+    const hasVars = Boolean(adjustTarget.product && hasVariationsEnabled(adjustTarget.product));
+    const matchedVar =
+      hasVars && adjustTarget.product
+        ? adjustTarget.product.variants.find((v) => v.id === selectedVariantId)
+        : undefined;
+    if (hasVars && !matchedVar) {
+      setError('Select the specific product variation whose stock should be adjusted.');
+      setSavingAdjust(false);
+      return;
+    }
+
     const signedDelta =
       movType === 'stock_out'
         ? -Math.abs(qtyAmount)
@@ -251,6 +275,8 @@ export function InventoryModule({
         {
           inventoryItem: adjustTarget.inv,
           product: adjustTarget.product,
+          variantId: matchedVar?.id,
+          variantLabel: matchedVar?.label,
           movementType: movType,
           quantityDelta: signedDelta,
           reason,
@@ -504,69 +530,137 @@ export function InventoryModule({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#e6ebe6]">
-                  {mergedStock.filtered.map((row) => (
-                    <tr key={row.id} className="hover:bg-[#f5f7f5]/60">
-                      <td className="py-3 px-4 font-mono">
-                        <div className="font-bold text-[#1b5e20]">{row.sku}</div>
-                        <div className="text-[10px] text-[#717a6d]">{row.batchCode}</div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-[#171c18]">{row.name}</div>
-                        <div className="text-[10px] text-[#717a6d]">{row.warehouse}</div>
-                      </td>
-                      <td className="py-3 px-4 font-extrabold text-sm tabular-nums">{row.qty}</td>
-                      <td className="py-3 px-4 text-[#4a554a] tabular-nums">{row.reorder}</td>
-                      {isOwner && (
-                        <td className="py-3 px-4 tabular-nums">
-                          {row.unitCost > 0 ? (
-                            <span className="font-bold text-[#171c18]">
-                              {currency} {row.unitCost.toLocaleString()}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-[#717a6d]">Cost not set</span>
+                  {mergedStock.filtered.map((row) => {
+                    const hasVars = Boolean(row.product && hasVariationsEnabled(row.product));
+                    return (
+                      <React.Fragment key={row.id}>
+                        <tr className="hover:bg-[#f5f7f5]/60">
+                          <td className="py-3 px-4 font-mono">
+                            <div className="font-bold text-[#1b5e20]">{row.sku}</div>
+                            <div className="text-[10px] text-[#717a6d]">{row.batchCode}</div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-[#171c18] flex flex-wrap items-center gap-1.5">
+                              <span>{row.name}</span>
+                              {hasVars && row.product && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[9px] font-extrabold uppercase">
+                                  {row.product.variants.length} variations
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] text-[#717a6d]">{row.warehouse}</div>
+                          </td>
+                          <td className="py-3 px-4 font-extrabold text-sm tabular-nums">{row.qty}</td>
+                          <td className="py-3 px-4 text-[#4a554a] tabular-nums">{row.reorder}</td>
+                          {isOwner && (
+                            <td className="py-3 px-4 tabular-nums">
+                              {row.unitCost > 0 ? (
+                                <span className="font-bold text-[#171c18]">
+                                  {currency} {row.unitCost.toLocaleString()}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-[#717a6d]">Cost not set</span>
+                              )}
+                            </td>
                           )}
-                        </td>
-                      )}
-                      <td className="py-3 px-4 font-bold text-[#171c18] tabular-nums">
-                        {currency} {row.sellPrice.toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
-                            row.status === 'out_of_stock'
-                              ? 'bg-[#ffdad6]/70 text-[#93000a]'
-                              : row.status === 'low_stock'
-                              ? 'bg-[#f0f7f0] text-[#1b5e20] border border-dashed border-[#388e3c]'
-                              : 'bg-[#e8f5e9] text-[#1b5e20]'
-                          }`}
-                        >
-                          {row.status.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-                        {canEdit && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openMetaModal(row)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] font-bold text-[11px]"
+                          <td className="py-3 px-4 font-bold text-[#171c18] tabular-nums">
+                            {currency} {row.sellPrice.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                                row.status === 'out_of_stock'
+                                  ? 'bg-[#ffdad6]/70 text-[#93000a]'
+                                  : row.status === 'low_stock'
+                                  ? 'bg-[#f0f7f0] text-[#1b5e20] border border-dashed border-[#388e3c]'
+                                  : 'bg-[#e8f5e9] text-[#1b5e20]'
+                              }`}
                             >
-                              <Pencil className="w-3 h-3" />
-                              <span>{isOwner ? 'Cost' : 'Threshold'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openAdjustModal(row)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] font-bold text-[11px]"
-                            >
-                              <SlidersHorizontal className="w-3.5 h-3.5" />
-                              <span>Stock</span>
-                            </button>
-                          </>
+                              {row.status.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+                            {canEdit && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openMetaModal(row)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] font-bold text-[11px]"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>{isOwner ? 'Cost' : 'Threshold'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openAdjustModal(row)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] font-bold text-[11px]"
+                                >
+                                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                                  <span>Stock</span>
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                        {hasVars && row.product && (
+                          <tr className="bg-[#f5f7f5]/50">
+                            <td colSpan={isOwner ? 8 : 7} className="py-2 px-4 pl-8">
+                              <div className="flex flex-wrap gap-2">
+                                {row.product.variants.map((v) => {
+                                  const vPrice = getVariantSellingPriceLkr(row.product!, v);
+                                  const vCost = row.inv?.variantCosts?.[v.id];
+                                  return (
+                                    <div
+                                      key={v.id}
+                                      className="px-2.5 py-1.5 rounded-lg bg-white border border-[#e6ebe6] flex items-center gap-2 text-[11px]"
+                                    >
+                                      <span className="font-mono font-bold text-[#1b5e20]">
+                                        {v.sku || row.sku}
+                                      </span>
+                                      <span className="font-bold text-[#171c18]">{v.label}</span>
+                                      <span
+                                        className={`font-extrabold tabular-nums ${
+                                          v.stockQuantity <= 0
+                                            ? 'text-[#ba1a1a]'
+                                            : v.stockQuantity <= row.reorder
+                                            ? 'text-[#388e3c]'
+                                            : 'text-[#1b5e20]'
+                                        }`}
+                                      >
+                                        ({v.stockQuantity} in stock)
+                                      </span>
+                                      <span className="text-[#4a554a] tabular-nums">
+                                        {currency} {vPrice.toLocaleString()}
+                                      </span>
+                                      {isOwner && typeof vCost === 'number' && vCost > 0 && (
+                                        <span className="text-[10px] text-[#717a6d] tabular-nums">
+                                          Cost: {currency} {vCost.toLocaleString()}
+                                        </span>
+                                      )}
+                                      {v.active === false && (
+                                        <span className="text-[9px] font-bold uppercase text-[#ba1a1a]">
+                                          Inactive
+                                        </span>
+                                      )}
+                                      {canEdit && (
+                                        <button
+                                          type="button"
+                                          onClick={() => openAdjustModal(row, v.id)}
+                                          className="ml-1 px-1.5 py-0.5 rounded bg-[#e8f5e9] hover:bg-[#c8e6c9] text-[#1b5e20] text-[10px] font-bold"
+                                        >
+                                          Adjust
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </td>
+                          </tr>
                         )}
-                      </td>
-                    </tr>
-                  ))}
+                      </React.Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -649,6 +743,28 @@ export function InventoryModule({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {adjustTarget.product && hasVariationsEnabled(adjustTarget.product) && (
+              <div className="text-xs">
+                <label className="font-bold block mb-1 text-[#1b5e20]">
+                  Target Product Variation *
+                </label>
+                <select
+                  required
+                  value={selectedVariantId}
+                  onChange={(e) => setSelectedVariantId(e.target.value)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#81c784] font-semibold"
+                >
+                  <option value="">-- Choose variation --</option>
+                  {adjustTarget.product.variants.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} ({v.sku || adjustTarget.product?.sku}) — {v.stockQuantity} in stock
+                      {v.active === false ? ' [Inactive]' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>

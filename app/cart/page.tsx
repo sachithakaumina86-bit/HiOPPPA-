@@ -136,8 +136,8 @@ export default function CartPage() {
                         <span className="text-[10px] font-bold uppercase tracking-wider text-[#388e3c]">
                           {line.product.brand}
                         </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#f0f5ee] text-[#4a554a]">
-                          SKU: {line.product.sku}
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#f0f5ee] text-[#4a554a] font-mono">
+                          SKU: {line.variantSku || line.product.sku}
                         </span>
                       </div>
                       <Link href={`/product/${line.product.slug}`}>

@@ -21,6 +21,7 @@ import { useCms } from '@/components/CmsContext';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
+import { ProductVariationsEditor } from '@/components/management/ProductVariationsEditor';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { formatLkr } from '@/lib/catalog';
 import {
@@ -32,6 +33,10 @@ import {
   toSlug,
 } from '@/lib/cms-service';
 import { normalizeExternalImageUrl } from '@/lib/image-utils';
+import {
+  getProductVariantCosts,
+  saveProductVariantCosts,
+} from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
 import {
   SKIN_CONCERN_OPTIONS,
@@ -39,6 +44,14 @@ import {
   sanitizeSkinConcerns,
   sanitizeSkinTypes,
 } from '@/lib/skincare';
+import {
+  computeAggregateStockFromVariants,
+  computeBaseSellingPriceFromVariants,
+  getProductListingPriceSummary,
+  hasVariationsEnabled,
+  sanitizeProductVariants,
+  validateProductVariations,
+} from '@/lib/variations';
 import {
   AvailabilityStatus,
   BrandMeta,
@@ -48,7 +61,6 @@ import {
   GalleryImageMeta,
   Product,
   ProductSpecification,
-  ProductVariant,
 } from '@/lib/types';
 
 function generateShortSuffix(): string {
@@ -118,7 +130,9 @@ function createEmptyProduct(): Product {
 }
 
 function ProductsManagementContent() {
-  const { user } = useAdminAuth();
+  const { user, role, hasPermission } = useAdminAuth();
+  const canViewCost = role === 'owner' || hasPermission('finance', 'view');
+  const canEditCost = role === 'owner';
   const {
     websiteSettings,
     rawProducts: cmsProducts,
@@ -148,6 +162,7 @@ function ProductsManagementContent() {
 
   const [editing, setEditing] = useState<Product | null>(null);
   const [isNewRecord, setIsNewRecord] = useState(false);
+  const [variantCosts, setVariantCosts] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ text: string; type: 'ok' | 'err' } | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
@@ -207,6 +222,7 @@ function ProductsManagementContent() {
     }
     setIsNewRecord(true);
     setQuickImageUrl('');
+    setVariantCosts({});
     setEditing(next);
   };
 
@@ -219,8 +235,15 @@ function ProductsManagementContent() {
           );
     setIsNewRecord(false);
     setQuickImageUrl('');
+    setVariantCosts({});
+    if (canViewCost && p.id) {
+      void getProductVariantCosts(p.id).then((costs) => {
+        setVariantCosts(costs);
+      });
+    }
     setEditing({
       ...p,
+      variationsEnabled: Boolean(p.variationsEnabled),
       galleryMeta,
       specifications: p.specifications || [],
       variants: p.variants || [],
@@ -350,18 +373,35 @@ function ProductsManagementContent() {
       const galleryUrls = meta.map((m) => m.url).filter(Boolean);
 
       const finalStatus = targetStatus || editing.status || 'draft';
-      const finalPrice = Math.max(0, Number(editing.priceLkr) || 0);
+      const resolvedSku = editing.sku.trim().toUpperCase() || generateFallbackSku();
+      const variationsEnabled = Boolean(editing.variationsEnabled);
+      const cleanedVariants = sanitizeProductVariants(editing.variants, resolvedSku);
+
+      if (variationsEnabled) {
+        const validation = validateProductVariations(cleanedVariants, resolvedSku);
+        if (!validation.valid) {
+          setNotice({ text: validation.errors[0] || 'Please fix variation errors.', type: 'err' });
+          setSaving(false);
+          return;
+        }
+      }
+
+      const finalPrice = variationsEnabled
+        ? computeBaseSellingPriceFromVariants(cleanedVariants, editing.priceLkr)
+        : Math.max(0, Number(editing.priceLkr) || 0);
       const finalOriginalPrice =
         editing.originalPriceLkr && Number(editing.originalPriceLkr) > 0
           ? Number(editing.originalPriceLkr)
           : undefined;
-      const finalStock = Math.max(0, Number(editing.stockQuantity) || 0);
+      const finalStock = variationsEnabled
+        ? computeAggregateStockFromVariants(cleanedVariants)
+        : Math.max(0, Number(editing.stockQuantity) || 0);
 
       const payload: Product = {
         ...editing,
         id: resolvedId,
         slug: resolvedSlug || resolvedId,
-        sku: editing.sku.trim() || generateFallbackSku(),
+        sku: resolvedSku,
         name: editing.name.trim(),
         shortDescription: editing.shortDescription.trim(),
         description: editing.description.trim() || editing.shortDescription.trim(),
@@ -371,31 +411,33 @@ function ProductsManagementContent() {
         priceLkr: finalPrice,
         originalPriceLkr: finalOriginalPrice,
         stockQuantity: finalStock,
+        variationsEnabled,
         rating: Math.min(5, Math.max(0, Number(editing.rating) || 4.9)),
         reviewCount: Math.max(0, Number(editing.reviewCount) || 0),
         image: mainImg,
         gallery: galleryUrls,
         galleryMeta: meta,
-        variants:
-          editing.variants && editing.variants.length > 0
-            ? editing.variants.map((v, idx) =>
-                idx === 0
-                  ? {
-                      ...v,
-                      priceLkr: finalPrice,
-                      originalPriceLkr: finalOriginalPrice,
-                    }
-                  : v
-              )
-            : [
-                {
-                  id: 'standard',
-                  label: editing.packSummary || 'Standard',
-                  priceLkr: finalPrice,
-                  originalPriceLkr: finalOriginalPrice,
-                  stockQuantity: finalStock || 10,
-                },
-              ],
+        variants: variationsEnabled
+          ? cleanedVariants
+          : editing.variants && editing.variants.length > 0
+          ? editing.variants.map((v, idx) =>
+              idx === 0
+                ? {
+                    ...v,
+                    priceLkr: finalPrice,
+                    originalPriceLkr: finalOriginalPrice,
+                  }
+                : v
+            )
+          : [
+              {
+                id: 'standard',
+                label: editing.packSummary || 'Standard',
+                priceLkr: finalPrice,
+                originalPriceLkr: finalOriginalPrice,
+                stockQuantity: finalStock || 10,
+              },
+            ],
         skinTypes: sanitizeSkinTypes(editing.skinTypes),
         skinConcerns: sanitizeSkinConcerns(editing.skinConcerns),
         status: finalStatus,
@@ -407,6 +449,14 @@ function ProductsManagementContent() {
         action: isNewRecord ? 'create' : targetStatus === 'published' ? 'publish' : 'update',
         summary: `${isNewRecord ? 'Created' : 'Saved'} product "${payload.name}" (${finalStatus})`,
       });
+
+      if (canEditCost && (variationsEnabled || Object.keys(variantCosts).length > 0)) {
+        await saveProductVariantCosts(payload, variantCosts, {
+          uid: actor.uid,
+          email: actor.email,
+          role: 'owner',
+        });
+      }
 
       setNotice({
         text: `Saved "${payload.name}" as ${finalStatus}.`,
@@ -597,20 +647,32 @@ function ProductsManagementContent() {
                         <td className="py-3 px-3 tabular-nums">
                           {(() => {
                             const effective = applyActiveOffersToProduct(p, activeOffers);
+                            const summary = getProductListingPriceSummary(p);
+                            const effectiveSummary = getProductListingPriceSummary(effective);
                             const hasOfferOverride = effective.priceLkr !== p.priceLkr;
                             return (
                               <>
                                 <div className="font-extrabold text-[#1b5e20]">
-                                  {formatLkr(p.priceLkr)}
+                                  {summary.hasPriceRange
+                                    ? `${formatLkr(summary.minPriceLkr)} – ${formatLkr(summary.maxPriceLkr)}`
+                                    : formatLkr(p.priceLkr)}
                                 </div>
-                                {p.originalPriceLkr && (
+                                {hasVariationsEnabled(p) && (
+                                  <div className="text-[10px] font-bold text-[#388e3c]">
+                                    {summary.activeVariantsCount} active variations &bull; {p.stockQuantity} total stock
+                                  </div>
+                                )}
+                                {p.originalPriceLkr && !summary.hasPriceRange && (
                                   <div className="text-[10px] text-[#717a6d] line-through">
                                     {formatLkr(p.originalPriceLkr)}
                                   </div>
                                 )}
                                 {hasOfferOverride && (
                                   <div className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 inline-block mt-1">
-                                    Active Offer Live: {formatLkr(effective.priceLkr)}
+                                    Active Offer Live:{' '}
+                                    {effectiveSummary.hasPriceRange
+                                      ? `${formatLkr(effectiveSummary.minPriceLkr)} – ${formatLkr(effectiveSummary.maxPriceLkr)}`
+                                      : formatLkr(effective.priceLkr)}
                                   </div>
                                 )}
                               </>
@@ -847,25 +909,32 @@ function ProductsManagementContent() {
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <div>
-                  <label className="font-bold text-[#171c18] block mb-1">Selling Price (LKR) *</label>
+                  <label className="font-bold text-[#171c18] block mb-1">
+                    {editing.variationsEnabled ? 'Starting Price (Auto)' : 'Selling Price (LKR) *'}
+                  </label>
                   <input
                     type="number"
                     min={0}
-                    value={editing.priceLkr}
+                    disabled={Boolean(editing.variationsEnabled)}
+                    value={
+                      editing.variationsEnabled
+                        ? computeBaseSellingPriceFromVariants(editing.variants, editing.priceLkr)
+                        : editing.priceLkr
+                    }
                     onChange={(e) => {
                       const nextPrice = Number(e.target.value);
                       setEditing({
                         ...editing,
                         priceLkr: nextPrice,
                         variants:
-                          editing.variants && editing.variants.length > 0
+                          !editing.variationsEnabled && editing.variants && editing.variants.length > 0
                             ? editing.variants.map((v, idx) =>
                                 idx === 0 ? { ...v, priceLkr: nextPrice } : v
                               )
                             : editing.variants,
                       });
                     }}
-                    className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 font-bold tabular-nums focus:outline-none focus:border-[#1b5e20]"
+                    className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 font-bold tabular-nums disabled:opacity-60 focus:outline-none focus:border-[#1b5e20]"
                   />
                 </div>
                 <div>
@@ -875,6 +944,7 @@ function ProductsManagementContent() {
                   <input
                     type="number"
                     min={0}
+                    disabled={Boolean(editing.variationsEnabled)}
                     value={editing.originalPriceLkr || ''}
                     onChange={(e) => {
                       const nextOrig = e.target.value ? Number(e.target.value) : undefined;
@@ -882,15 +952,15 @@ function ProductsManagementContent() {
                         ...editing,
                         originalPriceLkr: nextOrig,
                         variants:
-                          editing.variants && editing.variants.length > 0
+                          !editing.variationsEnabled && editing.variants && editing.variants.length > 0
                             ? editing.variants.map((v, idx) =>
                                 idx === 0 ? { ...v, originalPriceLkr: nextOrig } : v
                               )
                             : editing.variants,
                       });
                     }}
-                    placeholder="Optional compare price"
-                    className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 tabular-nums focus:outline-none focus:border-[#1b5e20]"
+                    placeholder={editing.variationsEnabled ? 'Managed per variation' : 'Optional compare price'}
+                    className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 tabular-nums disabled:opacity-60 focus:outline-none focus:border-[#1b5e20]"
                   />
                 </div>
                 <div>
@@ -1218,92 +1288,37 @@ function ProductsManagementContent() {
                 )}
               </div>
 
-              {/* Variants Builder */}
-              <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#171c18] uppercase tracking-wider text-[11px]">
-                    Product Variants (Pack / Size Options)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextVar: ProductVariant = {
-                        id: `var-${Date.now().toString(36)}`,
-                        label: 'Value Bundle',
-                        priceLkr: editing.priceLkr,
-                        stockQuantity: 10,
-                      };
-                      setEditing({
-                        ...editing,
-                        variants: [...(editing.variants || []), nextVar],
-                      });
-                    }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-[#e6ebe6] hover:border-[#1b5e20] text-[11px] font-bold text-[#1b5e20]"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Variant</span>
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {(editing.variants || []).map((v, idx) => (
-                    <div
-                      key={v.id}
-                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 bg-white p-2.5 rounded-lg border border-[#e6ebe6] items-center"
-                    >
-                      <input
-                        type="text"
-                        value={v.label}
-                        onChange={(e) => {
-                          const next = [...editing.variants];
-                          next[idx] = { ...v, label: e.target.value };
-                          setEditing({ ...editing, variants: next });
-                        }}
-                        placeholder="Label (e.g. 50ml Bottle)"
-                        className="sm:col-span-5 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5"
-                      />
-                      <input
-                        type="number"
-                        value={idx === 0 ? editing.priceLkr : v.priceLkr}
-                        onChange={(e) => {
-                          const nextVal = Number(e.target.value);
-                          const next = [...editing.variants];
-                          next[idx] = { ...v, priceLkr: nextVal };
-                          setEditing({
-                            ...editing,
-                            priceLkr: idx === 0 ? nextVal : editing.priceLkr,
-                            variants: next,
-                          });
-                        }}
-                        placeholder="Price LKR"
-                        className="sm:col-span-3 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5 tabular-nums"
-                      />
-                      <input
-                        type="text"
-                        value={v.badgeText || ''}
-                        onChange={(e) => {
-                          const next = [...editing.variants];
-                          next[idx] = { ...v, badgeText: e.target.value };
-                          setEditing({ ...editing, variants: next });
-                        }}
-                        placeholder="Badge (optional)"
-                        className="sm:col-span-3 bg-[#f5f7f5] border border-[#e6ebe6] rounded px-2.5 py-1.5"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditing({
-                            ...editing,
-                            variants: editing.variants.filter((_, i) => i !== idx),
-                          })
+              {/* Product Variations Manager */}
+              <ProductVariationsEditor
+                variationsEnabled={Boolean(editing.variationsEnabled)}
+                onToggleVariations={(enabled) =>
+                  setEditing((prev) => (prev ? { ...prev, variationsEnabled: enabled } : null))
+                }
+                variants={editing.variants || []}
+                onChangeVariants={(nextVars) =>
+                  setEditing((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          variants: nextVars,
+                          ...(prev.variationsEnabled
+                            ? {
+                                stockQuantity: computeAggregateStockFromVariants(nextVars),
+                                priceLkr: computeBaseSellingPriceFromVariants(nextVars, prev.priceLkr),
+                              }
+                            : {}),
                         }
-                        className="sm:col-span-1 text-[#ba1a1a] flex justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                      : null
+                  )
+                }
+                parentSku={editing.sku}
+                defaultSellingPriceLkr={editing.priceLkr}
+                defaultStockQuantity={editing.stockQuantity}
+                canViewCost={canViewCost}
+                canEditCost={canEditCost}
+                variantCosts={variantCosts}
+                onChangeVariantCosts={setVariantCosts}
+              />
 
               {/* Specifications & Benefits */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

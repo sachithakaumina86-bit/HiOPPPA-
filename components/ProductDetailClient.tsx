@@ -28,6 +28,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
+import {
+  formatVariantAttributesLabel,
+  getEffectiveVariantsForStorefront,
+  getVariantOriginalPriceLkr,
+  getVariantSellingPriceLkr,
+  hasVariationsEnabled,
+} from '@/lib/variations';
 import { Product } from '@/lib/types';
 import { useCms } from './CmsContext';
 import { ProductCard } from './ProductCard';
@@ -69,8 +76,12 @@ export function ProductDetailClient({
     return undefined;
   }, [getProductById, getProductBySlug, initialProduct, slug]);
 
+  const initialVariants = getEffectiveVariantsForStorefront(product);
+  const initialDefaultVariant =
+    initialVariants.find((v) => (v.stockQuantity || 0) > 0) || initialVariants[0];
+
   const [selectedVariantId, setSelectedVariantId] = useState(
-    product?.variants?.[0]?.id || ''
+    initialDefaultVariant?.id || ''
   );
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'details' | 'usage' | 'ingredients' | 'shipping'>(
@@ -116,11 +127,31 @@ export function ProductDetailClient({
     );
   }
 
-  const variants = product.variants || [];
+  const variationsEnabled = hasVariationsEnabled(product);
+  const variants = getEffectiveVariantsForStorefront(product);
   const activeVariant =
-    variants.find((v) => v.id === selectedVariantId) || variants[0];
+    variants.find((v) => v.id === selectedVariantId) ||
+    variants.find((v) => (v.stockQuantity || 0) > 0) ||
+    variants[0];
   const wishlisted = isWishlisted(product.id);
-  const outOfStock = product.availabilityStatus === 'out_of_stock';
+  const variantOutOfStock =
+    variationsEnabled &&
+    product.availabilityStatus !== 'preorder' &&
+    (!activeVariant || (activeVariant.stockQuantity || 0) <= 0);
+  const outOfStock = product.availabilityStatus === 'out_of_stock' || variantOutOfStock;
+  const maxSelectableQty =
+    product.availabilityStatus === 'preorder'
+      ? 50
+      : Math.max(
+          1,
+          Math.min(
+            50,
+            variationsEnabled
+              ? activeVariant?.stockQuantity || 0
+              : activeVariant?.stockQuantity || product.stockQuantity || 50
+          )
+        );
+  const effectiveQty = Math.min(quantity, maxSelectableQty);
 
   const images = (() => {
     if (product.gallery && product.gallery.length > 0) return product.gallery;
@@ -144,43 +175,50 @@ export function ProductDetailClient({
 
   const handleAddSingle = async () => {
     if (outOfStock) return;
-    await addToCart(product.id, activeVariant?.id, quantity, true);
+    await addToCart(product.id, activeVariant?.id, effectiveQty, true);
   };
 
   const handleBuyNow = async () => {
     if (outOfStock) return;
-    await addToCart(product.id, activeVariant?.id, quantity, false);
+    await addToCart(product.id, activeVariant?.id, effectiveQty, false);
     router.push('/checkout');
   };
 
   const handleAddBundle = async () => {
     if (!companionProduct || outOfStock) return;
     await addToCart(product.id, activeVariant?.id, 1, false);
-    await addToCart(companionProduct.id, companionProduct.variants?.[0]?.id, 1, true);
+    const companionVariants = getEffectiveVariantsForStorefront(companionProduct);
+    const companionVar =
+      companionVariants.find((v) => (v.stockQuantity || 0) > 0) || companionVariants[0];
+    await addToCart(companionProduct.id, companionVar?.id, 1, true);
     showToast('Added Korean duo to your cart.');
   };
 
-  const isDefaultVariant = !activeVariant || activeVariant.id === variants[0]?.id;
-  const currentPrice = isDefaultVariant ? product.priceLkr : (activeVariant?.priceLkr ?? product.priceLkr);
-  const currentOriginal = isDefaultVariant
-    ? product.originalPriceLkr
-    : (activeVariant?.originalPriceLkr ?? product.originalPriceLkr);
+  const currentPrice = getVariantSellingPriceLkr(product, activeVariant);
+  const currentOriginal = getVariantOriginalPriceLkr(product, activeVariant);
   const discountPct =
     currentOriginal && currentOriginal > currentPrice
       ? Math.round(((currentOriginal - currentPrice) / currentOriginal) * 100)
       : null;
 
+  const activeStockCount = variationsEnabled
+    ? activeVariant?.stockQuantity ?? 0
+    : product.stockQuantity;
+  const activeSku = (variationsEnabled && activeVariant?.sku) || product.sku;
+
   const availabilityBannerText =
     product.availabilityStatus === 'out_of_stock'
       ? 'Currently Out of Stock'
-      : product.availabilityStatus === 'low_stock'
-      ? `Low Stock (${product.stockQuantity} available) — Ships within 24–48 Hours across Sri Lanka`
+      : variantOutOfStock
+      ? `Selected option (${activeVariant?.label || 'Option'}) is Out of Stock — choose another option below`
       : product.availabilityStatus === 'preorder'
       ? 'Available for Pre-Order — Scheduled Incheon Air Freight Inbound'
-      : `In Stock${product.stockQuantity > 0 ? ` (${product.stockQuantity} available)` : ''} — Ships within 24–48 Hours across Sri Lanka`;
+      : product.availabilityStatus === 'low_stock' || (activeStockCount > 0 && activeStockCount <= 5)
+      ? `Low Stock (${activeStockCount} available) — Ships within 24–48 Hours across Sri Lanka`
+      : `In Stock${activeStockCount > 0 ? ` (${activeStockCount} available)` : ''} — Ships within 24–48 Hours across Sri Lanka`;
 
   const whatsappInquiryUrl = buildWhatsAppUrl(
-    `Hello HI OPPA, I would like to inquire about "${product.name}" (SKU: ${product.sku}).`
+    `Hello HI OPPA, I would like to inquire about "${product.name}"${activeVariant ? ` (${activeVariant.label})` : ''} (SKU: ${activeSku}).`
   );
 
   return (
@@ -314,8 +352,8 @@ export function ProductDetailClient({
                   <Sparkles className="w-4 h-4" />
                   <span>{product.brand}</span>
                 </Link>
-                <span className="bg-[#f0f5ee] text-[#4a554a] text-[11px] font-bold px-2.5 py-1 rounded border border-[#e2e8e2]">
-                  SKU: {product.sku}
+                <span className="bg-[#f0f5ee] text-[#4a554a] text-[11px] font-bold px-2.5 py-1 rounded border border-[#e2e8e2] font-mono">
+                  SKU: {activeSku}
                 </span>
               </div>
 
@@ -394,20 +432,31 @@ export function ProductDetailClient({
               {variants.length > 0 && (
                 <div className="pt-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[#171c18] block mb-2">
-                    Select Size / Pack:
+                    Select Option{variationsEnabled ? ` (${variants.length} Available)` : ''}:
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {variants.map((v, idx) => {
+                    {variants.map((v) => {
                       const active = v.id === activeVariant?.id;
-                      const variantPrice = idx === 0 ? product.priceLkr : v.priceLkr;
+                      const variantPrice = getVariantSellingPriceLkr(product, v);
+                      const variantOrig = getVariantOriginalPriceLkr(product, v);
+                      const attrText = formatVariantAttributesLabel(v);
+                      const varOut =
+                        variationsEnabled &&
+                        product.availabilityStatus !== 'preorder' &&
+                        (v.stockQuantity || 0) <= 0;
                       return (
                         <button
                           key={v.id}
                           type="button"
-                          onClick={() => setSelectedVariantId(v.id)}
+                          onClick={() => {
+                            setSelectedVariantId(v.id);
+                            setQuantity(1);
+                          }}
                           className={`p-3 rounded-xl text-left border transition-all ${
                             active
                               ? 'bg-[#f0f5ee] border-2 border-[#1b5e20] shadow-xs'
+                              : varOut
+                              ? 'bg-[#f5f7f5]/60 border-[#e2e8e2] opacity-65 hover:border-[#388e3c]'
                               : 'bg-[#f5f7f5] border-[#e2e8e2] hover:border-[#388e3c]'
                           }`}
                         >
@@ -420,16 +469,32 @@ export function ProductDetailClient({
                               {v.label}
                             </span>
                             {active ? (
-                              <CheckCircle2 className="w-4 h-4 text-[#1b5e20]" />
+                              <CheckCircle2 className="w-4 h-4 text-[#1b5e20] shrink-0" />
                             ) : v.badgeText ? (
-                              <span className="text-[10px] font-bold bg-white px-1.5 py-0.5 rounded border border-[#e2e8e2]">
+                              <span className="text-[10px] font-bold bg-white px-1.5 py-0.5 rounded border border-[#e2e8e2] shrink-0">
                                 {v.badgeText}
                               </span>
                             ) : null}
                           </div>
-                          <div className="text-xs font-semibold text-[#4a554a] tabular-nums">
-                            {formatLkr(variantPrice)}
-                            {v.stockQuantity > 0 ? ` (${v.stockQuantity} in stock)` : ''}
+                          {attrText && (
+                            <div className="text-[10px] text-[#4a554a] mb-0.5">{attrText}</div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#4a554a] tabular-nums">
+                            <span className="text-[#1b5e20] font-bold">{formatLkr(variantPrice)}</span>
+                            {variantOrig && variantOrig > variantPrice && (
+                              <span className="text-[10px] line-through text-[#717a6d]">
+                                {formatLkr(variantOrig)}
+                              </span>
+                            )}
+                            <span className="text-[11px] font-medium">
+                              {product.availabilityStatus === 'preorder'
+                                ? '(Pre-order)'
+                                : v.stockQuantity > 0
+                                ? `(${v.stockQuantity} in stock)`
+                                : variationsEnabled
+                                ? '(Out of stock)'
+                                : ''}
+                            </span>
                           </div>
                         </button>
                       );
@@ -451,17 +516,16 @@ export function ProductDetailClient({
                       <Minus className="w-4 h-4" />
                     </button>
                     <span className="w-10 text-center text-sm font-bold tabular-nums">
-                      {quantity}
+                      {effectiveQty}
                     </span>
                     <button
                       type="button"
                       aria-label="Increase quantity"
+                      disabled={effectiveQty >= maxSelectableQty}
                       onClick={() =>
-                        setQuantity((q) =>
-                          Math.min(Math.max(20, activeVariant?.stockQuantity || 50), q + 1)
-                        )
+                        setQuantity((q) => Math.min(maxSelectableQty, q + 1))
                       }
-                      className="w-9 h-9 flex items-center justify-center rounded text-[#171c18] hover:bg-white transition-colors"
+                      className="w-9 h-9 flex items-center justify-center rounded text-[#171c18] hover:bg-white transition-colors disabled:opacity-40"
                     >
                       <Plus className="w-4 h-4" />
                     </button>

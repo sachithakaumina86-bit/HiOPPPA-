@@ -19,6 +19,7 @@ import {
   submitReturnOperationalReview,
 } from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
+import { getVariantSellingPriceLkr, hasVariationsEnabled } from '@/lib/variations';
 import { CouponRecord, OrderRecord, ReturnRecord } from '@/lib/types';
 
 function getTodayDateString(): string {
@@ -58,6 +59,7 @@ export function ReturnsCouponsModule({
   const [retCustName, setRetCustName] = useState('');
   const [retCustPhone, setRetCustPhone] = useState('');
   const [retProdId, setRetProdId] = useState('');
+  const [retVariantId, setRetVariantId] = useState('');
   const [retQty, setRetQty] = useState(1);
   const [retRefund, setRetRefund] = useState(0);
   const [retReason, setRetReason] = useState('Damaged packaging / customer exchange');
@@ -104,12 +106,19 @@ export function ReturnsCouponsModule({
   const openNewReturn = () => {
     const ord = orders[0];
     const prod = products[0];
+    const firstVar =
+      prod && hasVariationsEnabled(prod)
+        ? prod.variants.find((v) => v.active !== false) || prod.variants[0]
+        : undefined;
     setRetOrderId(ord?.orderId || 'HO-REF');
     setRetCustName(ord?.customerName || '');
     setRetCustPhone(ord?.customerPhone || '');
     setRetProdId(prod?.id || '');
+    setRetVariantId(firstVar?.id || '');
     setRetQty(1);
-    setRetRefund(prod?.priceLkr || 0);
+    setRetRefund(
+      prod ? (firstVar ? getVariantSellingPriceLkr(prod, firstVar) : prod.priceLkr) : 0
+    );
     setRetRestock(true);
     setRetModalOpen(true);
   };
@@ -121,6 +130,10 @@ export function ReturnsCouponsModule({
     setError(null);
     try {
       const prod = products.find((p) => p.id === retProdId);
+      const matchedVar =
+        prod && hasVariationsEnabled(prod)
+          ? prod.variants.find((v) => v.id === retVariantId) || prod.variants[0]
+          : undefined;
       const id = createReturnId();
       await saveReturnRecord(
         {
@@ -129,7 +142,10 @@ export function ReturnsCouponsModule({
           customerName: retCustName,
           customerPhone: retCustPhone,
           productId: prod?.id || retProdId,
+          sku: matchedVar?.sku || prod?.sku,
           productName: prod?.name || 'HI OPPA Product',
+          variantId: matchedVar?.id,
+          variantLabel: matchedVar?.label || prod?.packSummary,
           quantity: retQty,
           refundAmountLkr: retRefund,
           reason: retReason,
@@ -340,6 +356,12 @@ export function ReturnsCouponsModule({
                         <div className="font-bold text-[#171c18]">
                           {r.productName} (&times;{r.quantity})
                         </div>
+                        {(r.variantLabel || r.sku) && (
+                          <div className="text-[10px] font-mono text-[#1b5e20]">
+                            {r.variantLabel ? `${r.variantLabel} ` : ''}
+                            {r.sku ? `[${r.sku}]` : ''}
+                          </div>
+                        )}
                         <div className="text-[11px] text-[#717a6d]">{r.reason}</div>
                         {r.operationalNotes && (
                           <div className="text-[11px] text-[#1b5e20] mt-0.5">
@@ -535,7 +557,22 @@ export function ReturnsCouponsModule({
                 <label className="font-bold block mb-1">Product</label>
                 <select
                   value={retProdId}
-                  onChange={(e) => setRetProdId(e.target.value)}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setRetProdId(nextId);
+                    const nextProd = products.find((p) => p.id === nextId);
+                    const nextVar =
+                      nextProd && hasVariationsEnabled(nextProd)
+                        ? nextProd.variants.find((v) => v.active !== false) || nextProd.variants[0]
+                        : undefined;
+                    setRetVariantId(nextVar?.id || '');
+                    if (nextProd) {
+                      setRetRefund(
+                        (nextVar ? getVariantSellingPriceLkr(nextProd, nextVar) : nextProd.priceLkr) *
+                          retQty
+                      );
+                    }
+                  }}
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 >
                   {products.map((p) => (
@@ -545,6 +582,34 @@ export function ReturnsCouponsModule({
                   ))}
                 </select>
               </div>
+              {(() => {
+                const selectedRetProd = products.find((p) => p.id === retProdId);
+                if (!selectedRetProd || !hasVariationsEnabled(selectedRetProd)) return null;
+                return (
+                  <div>
+                    <label className="font-bold block mb-1">Product Variation</label>
+                    <select
+                      value={retVariantId}
+                      onChange={(e) => {
+                        const nextVarId = e.target.value;
+                        setRetVariantId(nextVarId);
+                        const nextVar = selectedRetProd.variants.find((v) => v.id === nextVarId);
+                        if (nextVar) {
+                          setRetRefund(getVariantSellingPriceLkr(selectedRetProd, nextVar) * retQty);
+                        }
+                      }}
+                      className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                    >
+                      {selectedRetProd.variants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label} ({v.sku || selectedRetProd.sku}) — {currency}{' '}
+                          {getVariantSellingPriceLkr(selectedRetProd, v).toLocaleString()}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="font-bold block mb-1">Quantity</label>

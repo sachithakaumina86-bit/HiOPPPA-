@@ -47,6 +47,13 @@ import {
 } from './image-utils';
 import { sanitizeSkinConcerns, sanitizeSkinTypes } from './skincare';
 import {
+  computeAggregateStockFromVariants,
+  computeBaseSellingPriceFromVariants,
+  deriveProductAvailabilityStatus,
+  sanitizeProductVariants,
+  validateProductVariations,
+} from './variations';
+import {
   ActivityLogEntry,
   BrandMeta,
   CategoryMeta,
@@ -157,6 +164,62 @@ export function applyActiveOffersToProduct(product: Product, activeOffers: CmsOf
   });
 
   if (matching.length === 0) return product;
+
+  if (product.variationsEnabled && Array.isArray(product.variants) && product.variants.length > 0) {
+    let anyDiscounted = false;
+    let appliedBadge = product.badge;
+
+    const discountedVariants = product.variants.map((variant) => {
+      const varOrig =
+        variant.originalPriceLkr && variant.originalPriceLkr > variant.priceLkr
+          ? variant.originalPriceLkr
+          : variant.priceLkr;
+      let varBestPrice = variant.priceLkr;
+      let varBestOffer: CmsOffer | null = null;
+
+      for (const offer of matching) {
+        const candidate =
+          offer.discountType === 'percentage'
+            ? Math.max(0, Math.round(varOrig * (1 - offer.discountValue / 100)))
+            : Math.max(0, Math.round(varOrig - offer.discountValue));
+        if (candidate < varBestPrice) {
+          varBestPrice = candidate;
+          varBestOffer = offer;
+        }
+      }
+
+      if (!varBestOffer || varBestPrice >= variant.priceLkr) {
+        return variant;
+      }
+
+      anyDiscounted = true;
+      if (!appliedBadge && varBestOffer.badgeText) {
+        appliedBadge = varBestOffer.badgeText;
+      }
+      return {
+        ...variant,
+        priceLkr: varBestPrice,
+        originalPriceLkr: varOrig,
+      };
+    });
+
+    if (!anyDiscounted) return product;
+
+    const minActive = computeBaseSellingPriceFromVariants(discountedVariants, product.priceLkr);
+    const activeMatchedOrig = discountedVariants
+      .filter((v) => v.active !== false && v.priceLkr === minActive)
+      .map((v) => v.originalPriceLkr)
+      .find((orig): orig is number => Boolean(orig && orig > minActive));
+
+    return {
+      ...product,
+      priceLkr: minActive,
+      originalPriceLkr: activeMatchedOrig ?? product.originalPriceLkr,
+      badge: appliedBadge,
+      isSpecialOffer: true,
+      variants: discountedVariants,
+    };
+  }
 
   let bestPrice = product.priceLkr;
   let bestOffer: CmsOffer | null = null;
@@ -392,17 +455,47 @@ export async function saveProduct(
   await autoSyncCatalogIfNeeded(actor);
   const safeName = (product.name || 'HI OPPA Korean Product').trim().slice(0, 200) || 'HI OPPA Korean Product';
   const safeId = toSafeId(product.id || product.slug || safeName, 'prod');
+  const safeSku = (product.sku || safeId.toUpperCase()).trim().slice(0, 64) || safeId.toUpperCase();
   const safeBrand = (product.brand || 'HI OPPA').trim().slice(0, 120) || 'HI OPPA';
   const safeMainCategory = (product.mainCategory || 'k-beauty').trim().slice(0, 120) || 'k-beauty';
   const safeMainCategoryLabel = (product.mainCategoryLabel || safeMainCategory).trim().slice(0, 120) || 'K-Beauty';
   const cleanedSkinTypes = sanitizeSkinTypes(product.skinTypes);
   const cleanedSkinConcerns = sanitizeSkinConcerns(product.skinConcerns);
 
+  const variationsEnabled = Boolean(product.variationsEnabled);
+  const sanitizedVariants = sanitizeProductVariants(
+    product.variants,
+    safeSku
+  );
+
+  if (variationsEnabled) {
+    const validation = validateProductVariations(sanitizedVariants, safeSku);
+    if (!validation.valid) {
+      throw new Error(validation.errors[0] || 'Invalid product variation configuration.');
+    }
+  }
+
+  const baseSellingPrice = variationsEnabled
+    ? computeBaseSellingPriceFromVariants(sanitizedVariants, product.priceLkr)
+    : Math.max(0, Math.round(Number(product.priceLkr) || 0));
+  const resolvedStockQuantity = variationsEnabled
+    ? computeAggregateStockFromVariants(sanitizedVariants)
+    : Math.max(0, Math.round(Number(product.stockQuantity) || 0));
+  const resolvedAvailability = variationsEnabled
+    ? deriveProductAvailabilityStatus(resolvedStockQuantity, product.availabilityStatus)
+    : (product.availabilityStatus || 'in_stock');
+
+  // Defense-in-depth: never allow internal cost fields on public products/{productId}
+  const safeProductBase = { ...(product as Product & Record<string, unknown>) };
+  delete safeProductBase.costPriceLkr;
+  delete safeProductBase.unitCostLkr;
+  delete safeProductBase.variantCosts;
+
   const normalizedProduct: Product = {
-    ...product,
+    ...(safeProductBase as Product),
     id: safeId,
     slug: toSlug(product.slug || safeName) || safeId,
-    sku: (product.sku || safeId.toUpperCase()).trim().slice(0, 64) || safeId.toUpperCase(),
+    sku: safeSku,
     name: safeName,
     brand: safeBrand,
     brandSlug: toSlug(product.brandSlug || safeBrand) || 'hi-oppa',
@@ -411,10 +504,10 @@ export async function saveProduct(
     subcategory: (product.subcategory || safeMainCategoryLabel).trim().slice(0, 120) || safeMainCategoryLabel,
     shortDescription: (product.shortDescription || safeName).trim().slice(0, 500) || safeName,
     description: (product.description || product.shortDescription || safeName).trim().slice(0, 6000) || safeName,
-    priceLkr: Math.max(0, Math.round(Number(product.priceLkr) || 0)),
+    priceLkr: baseSellingPrice,
     originTag: (product.originTag || 'Seoul, South Korea').trim().slice(0, 80) || 'Seoul, South Korea',
-    stockQuantity: Math.max(0, Math.round(Number(product.stockQuantity) || 0)),
-    availabilityStatus: product.availabilityStatus || 'in_stock',
+    stockQuantity: resolvedStockQuantity,
+    availabilityStatus: resolvedAvailability,
     rating: Math.min(5, Math.max(0, Number.isFinite(Number(product.rating)) ? Number(product.rating) : 5)),
     reviewCount: Math.max(0, Math.round(Number(product.reviewCount) || 0)),
     lotCode: (product.lotCode || 'KR-BATCH-01').trim().slice(0, 80) || 'KR-BATCH-01',
@@ -422,7 +515,8 @@ export async function saveProduct(
     benefits: Array.isArray(product.benefits) ? product.benefits.slice(0, 40) : [],
     usageSteps: Array.isArray(product.usageSteps) ? product.usageSteps.slice(0, 20) : [],
     keyIngredients: Array.isArray(product.keyIngredients) ? product.keyIngredients.slice(0, 40) : [],
-    variants: Array.isArray(product.variants) ? product.variants.slice(0, 30) : [],
+    variationsEnabled,
+    variants: sanitizedVariants,
     skinTypes: cleanedSkinTypes.length > 0 ? cleanedSkinTypes : undefined,
     skinConcerns: cleanedSkinConcerns.length > 0 ? cleanedSkinConcerns : undefined,
     status: product.status || 'published',

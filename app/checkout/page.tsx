@@ -187,7 +187,10 @@ export default function CheckoutPage() {
             id: string;
             productId: string;
             productName: string;
+            variantId?: string;
+            sku?: string;
             variantLabel: string;
+            variantAttributes?: Array<{ name: string; value: string }>;
             unitPrice: number;
             quantity: number;
             lineTotal: number;

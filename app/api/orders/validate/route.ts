@@ -7,12 +7,18 @@ import {
 } from '@/lib/catalog';
 import { applyActiveOffersToProduct, isOfferCurrentlyActive } from '@/lib/cms-service';
 import {
-  isValidEmail,
-  isValidPhone,
   sanitizePhone,
   sanitizePlainText,
   sanitizeSingleLine,
+  isValidEmail,
+  isValidPhone,
 } from '@/lib/security';
+import {
+  getVariantDisplayLabel,
+  getVariantSellingPriceLkr,
+  hasVariationsEnabled,
+  resolveProductVariant,
+} from '@/lib/variations';
 import {
   CmsOffer,
   CouponRecord,
@@ -341,12 +347,30 @@ export async function POST(req: NextRequest) {
           ? applyActiveOffersToProduct(rawProduct, activeOffers)
           : rawProduct;
 
-      const variant =
-        product.variants?.find((v) => v.id === safeVariantId) || product.variants?.[0];
-      const isDefaultVariant = !variant || variant.id === product.variants?.[0]?.id;
-      const unitPrice = Number(
-        isDefaultVariant ? product.priceLkr : variant?.priceLkr ?? product.priceLkr
-      );
+      const varMode = hasVariationsEnabled(rawProduct);
+      const variant = varMode
+        ? resolveProductVariant(
+            product,
+            { variantId: safeVariantId },
+            { activeOnly: true }
+          )
+        : resolveProductVariant(product, { variantId: safeVariantId }, { activeOnly: false }) ||
+          product.variants?.[0];
+
+      if (varMode && !variant) {
+        return NextResponse.json(
+          {
+            error: `Please select a valid active option for "${product.name}".`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const rawVariant = variant
+        ? resolveProductVariant(rawProduct, { variantId: variant.id }, { activeOnly: false })
+        : rawProduct.variants?.[0];
+
+      const unitPrice = getVariantSellingPriceLkr(product, variant);
 
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
         return NextResponse.json(
@@ -371,7 +395,27 @@ export async function POST(req: NextRequest) {
           { status: 400 }
         );
       }
-      if (
+
+      if (varMode && variant) {
+        const availableVarStock = Math.max(
+          0,
+          Math.round(Number(rawVariant?.stockQuantity ?? variant.stockQuantity) || 0)
+        );
+        if (
+          rawProduct.availabilityStatus !== 'preorder' &&
+          totalRequestedForSku > availableVarStock
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                availableVarStock <= 0
+                  ? `"${rawProduct.name}" (${variant.label}) is currently out of stock.`
+                  : `Only ${availableVarStock} units available for "${rawProduct.name}" (${variant.label}).`,
+            },
+            { status: 400 }
+          );
+        }
+      } else if (
         rawProduct.availabilityStatus !== 'preorder' &&
         typeof rawProduct.stockQuantity === 'number' &&
         totalRequestedForSku > rawProduct.stockQuantity
@@ -392,9 +436,7 @@ export async function POST(req: NextRequest) {
       subtotal += lineTotal;
       itemCount += qty;
 
-      const baseRetailPrice = Number(
-        isDefaultVariant ? rawProduct.priceLkr : variant?.priceLkr ?? rawProduct.priceLkr
-      );
+      const baseRetailPrice = getVariantSellingPriceLkr(rawProduct, rawVariant);
       const listUnitPriceLkr = Number.isFinite(baseRetailPrice) && baseRetailPrice > 0 ? baseRetailPrice : unitPrice;
       const lineDiscountApplied = Math.max(0, (listUnitPriceLkr - unitPrice) * qty);
 
@@ -402,7 +444,14 @@ export async function POST(req: NextRequest) {
         id: `item_${index + 1}_${product.id.slice(0, 24)}`,
         productId: product.id,
         productName: product.name,
-        variantLabel: variant?.label || product.packSummary || 'Standard',
+        variantId: variant?.id,
+        sku: (varMode && variant?.sku) || product.sku,
+        variantLabel: variant
+          ? getVariantDisplayLabel(variant, product.packSummary)
+          : product.packSummary || 'Standard',
+        ...(variant?.attributes && variant.attributes.length > 0
+          ? { variantAttributes: variant.attributes }
+          : {}),
         unitPrice,
         quantity: qty,
         lineTotal,

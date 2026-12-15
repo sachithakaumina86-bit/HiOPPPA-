@@ -4,6 +4,11 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { Check, Eye, Heart, Leaf, ShoppingCart, Sparkles, Star } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
+import {
+  getEffectiveVariantsForStorefront,
+  getProductListingPriceSummary,
+  hasVariationsEnabled,
+} from '@/lib/variations';
 import { Product } from '@/lib/types';
 import { StoreImage } from './StoreImage';
 import { useStore } from './StoreContext';
@@ -23,9 +28,15 @@ export function ProductCard({
   const [justAdded, setJustAdded] = useState(false);
 
   const wishlisted = isWishlisted(product.id);
-  const outOfStock = product.availabilityStatus === 'out_of_stock';
+  const varMode = hasVariationsEnabled(product);
+  const activeVariants = getEffectiveVariantsForStorefront(product);
+  const priceSummary = getProductListingPriceSummary(product);
+  const hasMultipleOptions = varMode && activeVariants.length > 1;
+  const outOfStock =
+    product.availabilityStatus === 'out_of_stock' ||
+    (varMode && product.availabilityStatus !== 'preorder' && priceSummary.inStockVariantsCount === 0);
   const availabilityLabel =
-    product.availabilityStatus === 'out_of_stock'
+    outOfStock
       ? 'Out of Stock'
       : product.availabilityStatus === 'low_stock'
       ? 'Low Stock'
@@ -37,7 +48,12 @@ export function ProductCard({
     e.preventDefault();
     e.stopPropagation();
     if (outOfStock) return;
-    await addToCart(product.id, product.variants?.[0]?.id, 1, true);
+    if (hasMultipleOptions) {
+      openQuickView(product);
+      return;
+    }
+    const chosenVariant = activeVariants[0] || product.variants?.[0];
+    await addToCart(product.id, chosenVariant?.id, 1, true);
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1400);
   };
@@ -96,7 +112,15 @@ export function ProductCard({
                 className="flex-1 bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold uppercase tracking-wider py-2 px-3 rounded-lg shadow-md transition-colors flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
                 {justAdded ? <Check className="w-3.5 h-3.5" /> : <ShoppingCart className="w-3.5 h-3.5" />}
-                <span>{outOfStock ? 'Out of Stock' : justAdded ? 'Added' : 'Quick Add'}</span>
+                <span>
+                  {outOfStock
+                    ? 'Out of Stock'
+                    : justAdded
+                    ? 'Added'
+                    : hasMultipleOptions
+                    ? 'Select Option'
+                    : 'Quick Add'}
+                </span>
               </button>
               <button
                 type="button"
@@ -186,7 +210,7 @@ export function ProductCard({
             </p>
             <div className="flex flex-wrap items-center gap-2 mt-2.5 text-[11px]">
               <span className="bg-[#e8f5e9] text-[#1b5e20] font-semibold px-2 py-0.5 rounded">
-                {product.packSummary}
+                {varMode ? `${activeVariants.length} Options` : product.packSummary}
               </span>
               <span className="bg-[#f5f7f5] text-[#4a554a] px-2 py-0.5 rounded border border-[#e2e8e2]">
                 {availabilityLabel}
@@ -197,13 +221,17 @@ export function ProductCard({
           <div className="pt-4 mt-4 border-t border-[#e2e8e2] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-baseline gap-2 tabular-nums">
               <span className="text-lg font-extrabold text-[#1b5e20]">
-                {formatLkr(product.priceLkr)}
+                {priceSummary.hasPriceRange
+                  ? `${formatLkr(priceSummary.minPriceLkr)} – ${formatLkr(priceSummary.maxPriceLkr)}`
+                  : formatLkr(priceSummary.minPriceLkr)}
               </span>
-              {product.originalPriceLkr && product.originalPriceLkr > product.priceLkr && (
-                <span className="text-xs text-[#717a6d] line-through">
-                  {formatLkr(product.originalPriceLkr)}
-                </span>
-              )}
+              {!priceSummary.hasPriceRange &&
+                priceSummary.originalPriceLkr &&
+                priceSummary.originalPriceLkr > priceSummary.minPriceLkr && (
+                  <span className="text-xs text-[#717a6d] line-through">
+                    {formatLkr(priceSummary.originalPriceLkr)}
+                  </span>
+                )}
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -220,7 +248,15 @@ export function ProductCard({
                 className="px-4 py-2 bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
               >
                 {justAdded ? <Check className="w-4 h-4" /> : <ShoppingCart className="w-4 h-4" />}
-                <span>{outOfStock ? 'Out of Stock' : justAdded ? 'Added' : 'Add To Cart'}</span>
+                <span>
+                  {outOfStock
+                    ? 'Out of Stock'
+                    : justAdded
+                    ? 'Added'
+                    : hasMultipleOptions
+                    ? 'Select Option'
+                    : 'Add To Cart'}
+                </span>
               </button>
             </div>
           </div>
@@ -270,24 +306,28 @@ export function ProductCard({
 
       <div className="mt-4 pt-3 border-t border-[#e2e8e2]">
         <div className="flex items-baseline justify-between gap-2 mb-2.5 tabular-nums">
-          <div className="flex items-baseline gap-1.5">
+          <div className="flex items-baseline gap-1.5 flex-wrap">
             <span className="text-sm sm:text-base font-extrabold text-[#1b5e20]">
-              {formatLkr(product.priceLkr)}
+              {priceSummary.hasPriceRange
+                ? `${formatLkr(priceSummary.minPriceLkr)} – ${formatLkr(priceSummary.maxPriceLkr)}`
+                : formatLkr(priceSummary.minPriceLkr)}
             </span>
-            {product.originalPriceLkr && product.originalPriceLkr > product.priceLkr && (
-              <span className="text-[11px] text-[#717a6d] line-through">
-                {formatLkr(product.originalPriceLkr)}
-              </span>
-            )}
+            {!priceSummary.hasPriceRange &&
+              priceSummary.originalPriceLkr &&
+              priceSummary.originalPriceLkr > priceSummary.minPriceLkr && (
+                <span className="text-[11px] text-[#717a6d] line-through">
+                  {formatLkr(priceSummary.originalPriceLkr)}
+                </span>
+              )}
           </div>
           <span
-            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
               outOfStock
                 ? 'bg-[#ffdad6]/60 text-[#ba1a1a]'
                 : 'text-[#388e3c] bg-[#f0f5ee]'
             }`}
           >
-            {availabilityLabel}
+            {hasMultipleOptions ? `${activeVariants.length} Options` : availabilityLabel}
           </span>
         </div>
 
@@ -303,6 +343,8 @@ export function ProductCard({
               ? 'Out of Stock'
               : justAdded
               ? 'Added to Cart'
+              : hasMultipleOptions
+              ? 'Select Option'
               : variant === 'compact'
               ? 'Add'
               : 'Add To Cart'}

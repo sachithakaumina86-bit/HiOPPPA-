@@ -181,6 +181,16 @@ export async function savePublicOrder(order: OrderRecord): Promise<void> {
         productId: String(it.productId).slice(0, 128),
         productName: String(it.productName).slice(0, 200),
         variantLabel: String(it.variantLabel).slice(0, 120),
+        ...(it.variantId ? { variantId: String(it.variantId).slice(0, 64) } : {}),
+        ...(it.sku ? { sku: String(it.sku).slice(0, 64) } : {}),
+        ...(Array.isArray(it.variantAttributes) && it.variantAttributes.length > 0
+          ? {
+              variantAttributes: it.variantAttributes.slice(0, 8).map((a) => ({
+                name: String(a.name || '').slice(0, 48),
+                value: String(a.value || '').slice(0, 80),
+              })),
+            }
+          : {}),
         unitPrice: Math.max(0, Math.round(it.unitPrice)),
         quantity: Math.max(1, Math.round(it.quantity)),
         lineTotal: Math.max(0, Math.round(it.lineTotal)),

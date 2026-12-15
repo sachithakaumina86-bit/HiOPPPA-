@@ -17,13 +17,21 @@ export type OrderStatus =
   | 'delivered'
   | 'cancelled';
 
+export interface ProductVariantAttribute {
+  name: string;
+  value: string;
+}
+
 export interface ProductVariant {
   id: string;
   label: string;
+  sku?: string;
   priceLkr: number;
   originalPriceLkr?: number;
   stockQuantity: number;
   badgeText?: string;
+  active?: boolean;
+  attributes?: ProductVariantAttribute[];
 }
 
 export interface ProductSpecification {
@@ -96,6 +104,7 @@ export interface Product {
   collectionSlugs?: string[];
   skinTypes?: string[];
   skinConcerns?: string[];
+  variationsEnabled?: boolean;
   variants: ProductVariant[];
   companionProductId?: string;
   sampleReviews: ProductReview[];
@@ -539,7 +548,9 @@ export interface OrderItem {
   productId: string;
   sku?: string;
   productName: string;
+  variantId?: string;
   variantLabel: string;
+  variantAttributes?: ProductVariantAttribute[];
   unitPrice: number;
   quantity: number;
   lineTotal: number;
@@ -650,6 +661,7 @@ export interface InventoryItem {
   reservedStock: number;
   reorderLevel: number;
   unitCostLkr: number;
+  variantCosts?: Record<string, number>;
   sellingPriceLkr: number;
   warehouseLocation: string;
   batchCode?: string;
@@ -757,7 +769,9 @@ export interface WalkInSaleItem {
   brand?: string;
   category?: string;
   image?: string;
+  variantId?: string;
   variantLabel: string;
+  variantAttributes?: ProductVariantAttribute[];
   unitPriceLkr: number;
   listUnitPriceLkr: number;
   quantity: number;
@@ -967,7 +981,10 @@ export interface ReturnRecord {
   customerName: string;
   customerPhone: string;
   productId: string;
+  sku?: string;
   productName: string;
+  variantId?: string;
+  variantLabel?: string;
   quantity: number;
   refundAmountLkr: number;
   reason: string;
@@ -1083,6 +1100,13 @@ export type InvoiceStatus =
 
 export type InvoiceItemType = 'erp_product' | 'manual_item';
 
+export type InvoiceCustomerSource =
+  | 'Facebook'
+  | 'Instagram'
+  | 'YouTube'
+  | 'WhatsApp'
+  | 'OMS';
+
 export interface InvoiceItemRecord {
   id: string;
   itemType: InvoiceItemType;
@@ -1090,7 +1114,9 @@ export interface InvoiceItemRecord {
   sku?: string;
   title: string;
   description?: string;
+  variantId?: string;
   variantLabel?: string;
+  variantAttributes?: ProductVariantAttribute[];
   unitPriceLkr: number;
   quantity: number;
   lineDiscountLkr: number;
@@ -1126,6 +1152,7 @@ export interface InvoiceRecord {
   referenceCode?: string;
   linkedOrderId?: string;
   linkedWalkInSaleId?: string;
+  customerSource?: InvoiceCustomerSource;
   customerId?: string;
   customerSnapshot: InvoiceCustomerSnapshot;
   items: InvoiceItemRecord[];

@@ -20,6 +20,9 @@ import firebaseConfig from '../../../../firebase-applet-config.json';
 interface PricingLineRequest {
   productId: string;
   quantity: number;
+  variantId?: string;
+  variantLabel?: string;
+  sku?: string;
   pricingType?: PricingType;
   specialQuotationId?: string;
 }
@@ -161,6 +164,9 @@ export async function POST(req: NextRequest) {
       const line = body.items[i];
       const productId = sanitizeSingleLine(line?.productId || '', 128);
       const qty = Math.round(Number(line?.quantity || 0));
+      const variantId = sanitizeSingleLine(line?.variantId || '', 80);
+      const variantLabel = sanitizeSingleLine(line?.variantLabel || '', 120);
+      const sku = sanitizeSingleLine(line?.sku || '', 64);
       const requestedPricingType: PricingType =
         line?.pricingType === 'wholesale' ||
         line?.pricingType === 'bulk' ||
@@ -239,6 +245,9 @@ export async function POST(req: NextRequest) {
         specialQuotations: specialQuotes,
         requestedPricingType,
         quantity: qty,
+        variantId,
+        variantLabel,
+        sku,
         specialQuotationId,
         customerId,
         customerEmail,
@@ -255,6 +264,9 @@ export async function POST(req: NextRequest) {
       validatedLines.push({
         productId: product.id,
         productName: product.name,
+        variantId: outcome.variantId,
+        variantLabel: outcome.variantLabel,
+        sku: outcome.sku || product.sku,
         quantity: qty,
         pricingType: outcome.pricingType,
         pricingTierLabel: outcome.tierLabel,

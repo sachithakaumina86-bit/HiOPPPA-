@@ -5,6 +5,12 @@ import {
   ProductPricingConfig,
   SpecialQuotationPrice,
 } from './types';
+import {
+  getVariantDisplayLabel,
+  getVariantSellingPriceLkr,
+  hasVariationsEnabled,
+  resolveProductVariant,
+} from './variations';
 
 export interface WholesaleValidationResult {
   valid: boolean;
@@ -49,6 +55,9 @@ export type ResolvedPriceOutcome =
       tierLabel: string;
       specialQuotationId?: string;
       eligibilityRef?: string;
+      variantId?: string;
+      variantLabel?: string;
+      sku?: string;
     }
   | {
       ok: false;
@@ -330,11 +339,14 @@ function normalizePhoneTail(raw?: string): string {
 }
 
 export function resolveAuthorizedProductUnitPrice(params: {
-  product: Pick<Product, 'id' | 'name' | 'priceLkr'>;
+  product: Pick<Product, 'id' | 'name' | 'priceLkr' | 'variationsEnabled' | 'variants' | 'sku'>;
   productPricing?: ProductPricingConfig | null;
   specialQuotations?: SpecialQuotationPrice[];
   requestedPricingType: PricingType;
   quantity: number;
+  variantId?: string;
+  variantLabel?: string;
+  sku?: string;
   specialQuotationId?: string;
   customerId?: string;
   customerEmail?: string;
@@ -347,10 +359,61 @@ export function resolveAuthorizedProductUnitPrice(params: {
     return { ok: false, error: `Quantity for "${params.product.name}" must be at least 1.` };
   }
 
-  const listRetailPrice = Math.max(0, Math.round(Number(params.product.priceLkr)));
+  const variationsOn = hasVariationsEnabled(params.product);
+  const requestedVariantRefProvided = Boolean(
+    (params.variantId || '').trim() ||
+      (params.variantLabel || '').trim() ||
+      (params.sku || '').trim()
+  );
+
+  let resolvedVariant = variationsOn
+    ? resolveProductVariant(
+        params.product,
+        {
+          variantId: params.variantId,
+          variantLabel: params.variantLabel,
+          sku: params.sku,
+        },
+        { activeOnly: true }
+      )
+    : undefined;
+
+  if (variationsOn) {
+    const activeVariants = (params.product.variants || []).filter((v) => v.active !== false);
+    if (activeVariants.length === 0) {
+      return {
+        ok: false,
+        error: `No active variations are configured for "${params.product.name}".`,
+      };
+    }
+    if (requestedVariantRefProvided && !resolvedVariant) {
+      return {
+        ok: false,
+        error: `Selected variation for "${params.product.name}" is inactive or no longer exists.`,
+      };
+    }
+    if (!resolvedVariant) {
+      if (activeVariants.length === 1) {
+        resolvedVariant = activeVariants[0];
+      } else {
+        return {
+          ok: false,
+          error: `Please select a variation for "${params.product.name}".`,
+        };
+      }
+    }
+  }
+
+  const listRetailPrice = variationsOn && resolvedVariant
+    ? getVariantSellingPriceLkr(params.product, resolvedVariant)
+    : Math.max(0, Math.round(Number(params.product.priceLkr)));
   if (!Number.isFinite(listRetailPrice) || listRetailPrice <= 0) {
     return { ok: false, error: `Product "${params.product.name}" has an invalid retail price.` };
   }
+
+  const resolvedSku = (variationsOn && resolvedVariant?.sku) || params.product.sku;
+  const resolvedVariantId = resolvedVariant?.id;
+  const resolvedVariantLabel = resolvedVariant ? getVariantDisplayLabel(resolvedVariant) : undefined;
 
   const type = params.requestedPricingType || 'retail';
 
@@ -369,7 +432,10 @@ export function resolveAuthorizedProductUnitPrice(params: {
       listUnitPriceLkr: listRetailPrice,
       lineTotalLkr: listRetailPrice * qty,
       discountAppliedLkr: 0,
-      tierLabel: 'Retail Standard',
+      tierLabel: resolvedVariant ? `Retail (${resolvedVariant.label})` : 'Retail Standard',
+      variantId: resolvedVariantId,
+      variantLabel: resolvedVariantLabel,
+      sku: resolvedSku,
     };
   }
 
@@ -408,6 +474,9 @@ export function resolveAuthorizedProductUnitPrice(params: {
       discountAppliedLkr: Math.max(0, (listRetailPrice - wCheck.normalizedPrice) * qty),
       tierLabel: `Wholesale (Min ${wCheck.normalizedMinQty})`,
       eligibilityRef: `wholesale_min_${wCheck.normalizedMinQty}`,
+      variantId: resolvedVariantId,
+      variantLabel: resolvedVariantLabel,
+      sku: resolvedSku,
     };
   }
 
@@ -446,6 +515,9 @@ export function resolveAuthorizedProductUnitPrice(params: {
       discountAppliedLkr: Math.max(0, (listRetailPrice - matched.unitPriceLkr) * qty),
       tierLabel: matched.label || `Bulk (${rangeLabel})`,
       eligibilityRef: `bulk_${matched.minQty}_${matched.maxQty ?? 'plus'}`,
+      variantId: resolvedVariantId,
+      variantLabel: resolvedVariantLabel,
+      sku: resolvedSku,
     };
   }
 
@@ -512,6 +584,9 @@ export function resolveAuthorizedProductUnitPrice(params: {
       tierLabel: `Special Quote: ${quote.arrangementLabel || quote.customerName}`,
       specialQuotationId: quote.id,
       eligibilityRef: quote.customerName || quote.arrangementLabel,
+      variantId: resolvedVariantId,
+      variantLabel: resolvedVariantLabel,
+      sku: resolvedSku,
     };
   }
 

@@ -377,6 +377,14 @@ export function InvoicePreviewModal({
                           </span>
                         </div>
                       )}
+                      {invoice.customerSource && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-[#4a554a]">Customer Source:</span>
+                          <span className="font-bold text-[#171c18]">
+                            {invoice.customerSource}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>

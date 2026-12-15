@@ -39,6 +39,13 @@ import {
 } from '@/lib/pricing-utils';
 import { toSafeUserMessage } from '@/lib/security';
 import {
+  getEffectiveVariantsForStorefront,
+  getProductListingPriceSummary,
+  getVariantDisplayLabel,
+  hasVariationsEnabled,
+  resolveProductVariant,
+} from '@/lib/variations';
+import {
   AuditLogRecord,
   InvoiceRecord,
   OrderRecord,
@@ -130,6 +137,9 @@ export function OrdersModule({
   const [draftLines, setDraftLines] = useState<
     {
       productId: string;
+      variantId?: string;
+      variantLabel?: string;
+      sku?: string;
       quantity: number;
       pricingType: PricingType;
       specialQuotationId?: string;
@@ -258,13 +268,23 @@ export function OrdersModule({
     await commitOrderUpdate();
   };
 
+  const buildDefaultLineForProduct = (prod: (typeof products)[number]) => {
+    const activeVars = hasVariationsEnabled(prod) ? getEffectiveVariantsForStorefront(prod) : [];
+    const defaultVar = activeVars.find((v) => v.stockQuantity > 0) || activeVars[0];
+    return {
+      productId: prod.id,
+      variantId: defaultVar?.id,
+      variantLabel: defaultVar ? getVariantDisplayLabel(defaultVar) : undefined,
+      sku: defaultVar?.sku || prod.sku,
+      quantity: 1,
+      pricingType: 'retail' as PricingType,
+    };
+  };
+
   const handleAddDraftLine = () => {
     const firstProd = products[0];
     if (!firstProd) return;
-    setDraftLines((prev) => [
-      ...prev,
-      { productId: firstProd.id, quantity: 1, pricingType: 'retail' },
-    ]);
+    setDraftLines((prev) => [...prev, buildDefaultLineForProduct(firstProd)]);
   };
 
   const draftPreview = useMemo(() => {
@@ -278,6 +298,9 @@ export function OrdersModule({
         specialQuotations,
         requestedPricingType: pType,
         quantity: line.quantity,
+        variantId: line.variantId,
+        variantLabel: line.variantLabel,
+        sku: line.sku,
         specialQuotationId: line.specialQuotationId,
         customerEmail: newCustomerEmail,
         customerPhone: newCustomerPhone,
@@ -310,9 +333,20 @@ export function OrdersModule({
         .map((line) => {
           const prod = products.find((p) => p.id === line.productId);
           const pricingType: PricingType = canUseTieredPricing ? line.pricingType || 'retail' : 'retail';
+          const matchedVariant =
+            prod && hasVariationsEnabled(prod)
+              ? resolveProductVariant(
+                  prod,
+                  { variantId: line.variantId, variantLabel: line.variantLabel, sku: line.sku },
+                  { activeOnly: true }
+                )
+              : null;
           return prod
             ? {
                 product: prod,
+                variantId: matchedVariant?.id || line.variantId,
+                variantLabel: matchedVariant ? getVariantDisplayLabel(matchedVariant) : line.variantLabel,
+                sku: matchedVariant?.sku || line.sku || prod.sku,
                 quantity: line.quantity,
                 pricingType,
                 specialQuotationId:
@@ -325,6 +359,9 @@ export function OrdersModule({
             x
           ): x is {
             product: (typeof products)[number];
+            variantId: string | undefined;
+            variantLabel: string | undefined;
+            sku: string;
             quantity: number;
             pricingType: PricingType;
             specialQuotationId: string | undefined;
@@ -344,6 +381,9 @@ export function OrdersModule({
           customerPhone: newCustomerPhone,
           items: resolvedItems.map((it) => ({
             productId: it.product.id,
+            variantId: it.variantId,
+            variantLabel: it.variantLabel,
+            sku: it.sku,
             quantity: it.quantity,
             pricingType: it.pricingType,
             specialQuotationId: it.specialQuotationId,
@@ -494,7 +534,7 @@ export function OrdersModule({
                 type="button"
                 onClick={() => {
                   if (draftLines.length === 0 && products[0]) {
-                    setDraftLines([{ productId: products[0].id, quantity: 1, pricingType: 'retail' }]);
+                    setDraftLines([buildDefaultLineForProduct(products[0])]);
                   }
                   setCreateOpen(true);
                 }}
@@ -792,7 +832,8 @@ export function OrdersModule({
                         </span>
                       </div>
                       <div className="text-[11px] text-[#4a554a]">
-                        {it.variantLabel} &times; {it.quantity} @ {currency}{' '}
+                        {it.variantLabel}
+                        {it.sku ? ` (${it.sku})` : ''} &times; {it.quantity} @ {currency}{' '}
                         {it.unitPrice.toLocaleString()}
                         {it.pricingTierLabel ? ` • ${it.pricingTierLabel}` : ''}
                       </div>
@@ -1091,6 +1132,9 @@ export function OrdersModule({
                 </button>
               </div>
               {draftLines.map((line, idx) => {
+                const selectedProd = products.find((p) => p.id === line.productId);
+                const prodHasVars = Boolean(selectedProd && hasVariationsEnabled(selectedProd));
+                const activeVars = prodHasVars && selectedProd ? getEffectiveVariantsForStorefront(selectedProd) : [];
                 const cfg = pricingConfigMap.get(line.productId);
                 const validQuotesForProduct = specialQuotations.filter(
                   (q) => q.productId === line.productId && isSpecialQuotationCurrentlyValid(q).valid
@@ -1105,28 +1149,75 @@ export function OrdersModule({
                     <div className="flex flex-wrap items-center gap-2">
                       <select
                         value={line.productId}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const nextProd = products.find((p) => p.id === e.target.value);
                           setDraftLines((prev) =>
                             prev.map((l, i) =>
-                              i === idx
+                              i === idx && nextProd
+                                ? buildDefaultLineForProduct(nextProd)
+                                : i === idx
                                 ? {
                                     ...l,
                                     productId: e.target.value,
+                                    variantId: undefined,
+                                    variantLabel: undefined,
+                                    sku: undefined,
                                     pricingType: 'retail',
                                     specialQuotationId: undefined,
                                   }
                                 : l
                             )
-                          )
-                        }
+                          );
+                        }}
                         className="flex-1 min-w-[180px] h-9 px-2.5 rounded-lg bg-white border border-[#e6ebe6] text-xs"
                       >
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} (Retail {currency} {p.priceLkr.toLocaleString()})
-                          </option>
-                        ))}
+                        {products.map((p) => {
+                          const summary = getProductListingPriceSummary(p);
+                          return (
+                            <option key={p.id} value={p.id}>
+                              {p.name} (
+                              {summary.hasPriceRange
+                                ? `${currency} ${summary.minPriceLkr.toLocaleString()}–${summary.maxPriceLkr.toLocaleString()}`
+                                : `${currency} ${summary.minPriceLkr.toLocaleString()}`}
+                              )
+                            </option>
+                          );
+                        })}
                       </select>
+
+                      {prodHasVars && (
+                        <select
+                          value={line.variantId || ''}
+                          onChange={(e) => {
+                            const nextVar = activeVars.find((v) => v.id === e.target.value);
+                            setDraftLines((prev) =>
+                              prev.map((l, i) =>
+                                i === idx
+                                  ? {
+                                      ...l,
+                                      variantId: nextVar?.id,
+                                      variantLabel: nextVar ? getVariantDisplayLabel(nextVar) : undefined,
+                                      sku: nextVar?.sku || selectedProd?.sku,
+                                    }
+                                  : l
+                              )
+                            );
+                          }}
+                          className="min-w-[160px] h-9 px-2.5 rounded-lg bg-white border border-[#e6ebe6] text-xs font-semibold text-[#171c18]"
+                        >
+                          {activeVars.length === 0 ? (
+                            <option value="">No active options</option>
+                          ) : (
+                            activeVars.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.label} ({v.sku || selectedProd?.sku}) — {currency}{' '}
+                                {(v.priceLkr || selectedProd?.priceLkr || 0).toLocaleString()} [
+                                {v.stockQuantity} in stock]
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      )}
 
                       {canUseTieredPricing && (
                         <select

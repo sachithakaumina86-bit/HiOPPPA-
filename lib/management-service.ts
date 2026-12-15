@@ -57,6 +57,14 @@ import {
   SupplierRecord,
   WorkspaceRole,
 } from './types';
+import {
+  applyVariantStockDeltas,
+  getVariantDisplayLabel,
+  hasVariationsEnabled,
+  resolveProductVariant,
+  sanitizeVariantAttributes,
+  VariantStockDeltaInput,
+} from './variations';
 
 export interface ManagementActor {
   uid: string;
@@ -543,6 +551,8 @@ export async function syncInventoryFromProducts(
 export async function adjustInventoryStock(params: {
   inventoryItem?: InventoryItem;
   product?: Product;
+  variantId?: string;
+  variantLabel?: string;
   movementType: StockMovement['movementType'];
   quantityDelta: number;
   reason: string;
@@ -587,15 +597,53 @@ export async function adjustInventoryStock(params: {
       const invData = invSnap.exists() ? (invSnap.data() as InventoryItem) : null;
       const prodData = prodSnap.exists() ? (prodSnap.data() as Product) : null;
 
-      previousStock = invData?.currentStock ?? prodData?.stockQuantity ?? previousStock;
+      previousStock = prodData && hasVariationsEnabled(prodData)
+        ? prodData.stockQuantity
+        : invData?.currentStock ?? prodData?.stockQuantity ?? previousStock;
       const reorderLevel = Math.max(
         0,
         Math.round(params.reorderLevel ?? invData?.reorderLevel ?? 10)
       );
-      if (params.movementType === 'stock_out' && previousStock + delta < 0) {
-        throw new Error(`Stock cannot go negative (available: ${previousStock} units).`);
+
+      let nextFinalStock: number;
+      let updatedVariants: Product['variants'] | undefined;
+      let movementSku = invData?.sku || prodData?.sku || resolvedSku;
+      let variantNote = '';
+
+      if (prodData && hasVariationsEnabled(prodData)) {
+        const matchedVariant = resolveProductVariant(
+          prodData,
+          { variantId: params.variantId, variantLabel: params.variantLabel },
+          { activeOnly: false }
+        );
+        if (!matchedVariant) {
+          throw new Error(
+            `Select a specific variation of "${prodData.name}" before adjusting inventory stock.`
+          );
+        }
+        const varOutcome = applyVariantStockDeltas({
+          product: prodData,
+          deltas: [
+            {
+              variantId: matchedVariant.id,
+              variantLabel: matchedVariant.label,
+              sku: matchedVariant.sku,
+              quantityDelta: delta,
+            },
+          ],
+          allowNegativePreorder: params.movementType !== 'stock_out',
+        });
+        nextFinalStock = varOutcome.stockQuantity;
+        updatedVariants = varOutcome.variants;
+        movementSku = matchedVariant.sku || movementSku;
+        variantNote = ` [Variation: ${matchedVariant.label}]`;
+      } else {
+        if (params.movementType === 'stock_out' && previousStock + delta < 0) {
+          throw new Error(`Stock cannot go negative (available: ${previousStock} units).`);
+        }
+        nextFinalStock = Math.max(0, previousStock + delta);
       }
-      const nextFinalStock = Math.max(0, previousStock + delta);
+
       const { invStatus, prodStatus } = computeStockStatus(nextFinalStock, reorderLevel);
       txResult.finalStock = nextFinalStock;
       txResult.finalStatus = invStatus;
@@ -622,6 +670,7 @@ export async function adjustInventoryStock(params: {
             : typeof invData?.unitCostLkr === 'number'
             ? Math.max(0, Math.round(invData.unitCostLkr))
             : undefined,
+        variantCosts: invData?.variantCosts,
         sellingPriceLkr: Math.max(
           0,
           Math.round(prodData?.priceLkr ?? invData?.sellingPriceLkr ?? params.product?.priceLkr ?? 0)
@@ -643,23 +692,27 @@ export async function adjustInventoryStock(params: {
       tx.set(invRef, nextInv, { merge: false });
 
       if (prodSnap.exists()) {
-        tx.update(prodRef, {
+        const prodUpdate: Record<string, unknown> = {
           stockQuantity: nextFinalStock,
           availabilityStatus: prodStatus,
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (updatedVariants) {
+          prodUpdate.variants = updatedVariants;
+        }
+        tx.update(prodRef, prodUpdate);
       }
 
       tx.set(movRef, {
         id: movId,
         productId: prodId,
         productName: sanitizeSingleLine(resolvedName, 200),
-        sku: sanitizeSingleLine(resolvedSku, 64),
+        sku: sanitizeSingleLine(movementSku, 64),
         movementType: params.movementType,
         quantityDelta: delta,
         previousStock,
         newStock: nextFinalStock,
-        reason,
+        reason: sanitizeSingleLine(`${reason}${variantNote}`, 280),
         referenceId: sanitizeSingleLine(params.referenceId || '', 100),
         actorUid: actor.uid,
         actorEmail: actor.email,
@@ -724,6 +777,11 @@ export async function updateInventoryItemMeta(
         ? existingCost
         : undefined;
 
+    const existingVariantCosts =
+      snap.exists() && snap.data()?.variantCosts && typeof snap.data()?.variantCosts === 'object'
+        ? (snap.data()?.variantCosts as Record<string, number>)
+        : undefined;
+
     await setDoc(
       refDoc,
       stripUndefined({
@@ -734,6 +792,7 @@ export async function updateInventoryItemMeta(
         currentStock: Math.max(0, Math.round(item.currentStock)),
         reorderLevel: reorder,
         unitCostLkr: resolvedUnitCost,
+        variantCosts: existingVariantCosts,
         sellingPriceLkr: Math.max(0, Math.round(item.sellingPriceLkr || 0)),
         warehouseLocation: sanitizeSingleLine(item.warehouseLocation, 120) || 'Matara Main Warehouse',
         batchCode: sanitizeSingleLine(item.batchCode || '', 80),
@@ -764,6 +823,90 @@ export async function updateInventoryItemMeta(
   }
 }
 
+export async function getProductVariantCosts(
+  productId: string
+): Promise<Record<string, number>> {
+  const safeId = toExactDocId(productId);
+  if (!safeId) return {};
+  try {
+    const snap = await getDoc(doc(db, 'inventory', safeId));
+    if (!snap.exists()) return {};
+    const data = snap.data() as Partial<InventoryItem> | undefined;
+    if (!data?.variantCosts || typeof data.variantCosts !== 'object') return {};
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(data.variantCosts)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0) {
+        out[k] = Math.round(n);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveProductVariantCosts(
+  product: Pick<
+    Product,
+    'id' | 'sku' | 'name' | 'brand' | 'mainCategoryLabel' | 'mainCategory' | 'priceLkr' | 'stockQuantity' | 'lotCode'
+  >,
+  variantCosts: Record<string, number>,
+  actor: ManagementActor
+): Promise<void> {
+  if (actor.role !== 'owner') {
+    throw new Error('Only the Owner can update internal product cost prices.');
+  }
+  const safeId = toExactDocId(product.id) || toSafeId(product.sku, 'inv');
+  const refDoc = doc(db, 'inventory', safeId);
+
+  const sanitizedCosts: Record<string, number> = {};
+  for (const [varId, rawCost] of Object.entries(variantCosts || {})) {
+    const cleanId = String(varId || '').trim();
+    const num = Number(rawCost);
+    if (cleanId && Number.isFinite(num) && num >= 0) {
+      sanitizedCosts[cleanId] = Math.round(num);
+    }
+  }
+
+  try {
+    const snap = await getDoc(refDoc);
+    const existing = snap.exists() ? (snap.data() as Partial<InventoryItem>) : null;
+    const reorderLevel = Math.max(0, Math.round(existing?.reorderLevel ?? 10));
+    const currentStock = Math.max(0, Math.round(product.stockQuantity ?? existing?.currentStock ?? 0));
+    const { invStatus } = computeStockStatus(currentStock, reorderLevel);
+
+    await setDoc(
+      refDoc,
+      stripUndefined({
+        id: safeId,
+        productId: product.id || safeId,
+        sku: sanitizeSingleLine(product.sku || safeId.toUpperCase(), 64),
+        productName: sanitizeSingleLine(product.name || 'Product', 200),
+        brand: sanitizeSingleLine(product.brand || existing?.brand || '', 120),
+        category: sanitizeSingleLine(
+          product.mainCategoryLabel || product.mainCategory || existing?.category || '',
+          120
+        ),
+        currentStock,
+        reservedStock: existing?.reservedStock ?? 0,
+        reorderLevel,
+        unitCostLkr: typeof existing?.unitCostLkr === 'number' ? existing.unitCostLkr : 0,
+        variantCosts: sanitizedCosts,
+        sellingPriceLkr: Math.max(0, Math.round(product.priceLkr || existing?.sellingPriceLkr || 0)),
+        warehouseLocation: existing?.warehouseLocation || 'Matara Main Warehouse',
+        batchCode: sanitizeSingleLine(product.lotCode || existing?.batchCode || '', 80),
+        status: invStatus,
+        createdAt: existing?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `inventory/${safeId}`);
+  }
+}
+
 function isActiveStockOrderStatus(status: OrderStatus): boolean {
   return (
     status === 'confirmed' ||
@@ -787,6 +930,9 @@ export async function createManualOrder(params: {
   source: 'manual' | 'whatsapp';
   items: {
     product: Product;
+    variantId?: string;
+    variantLabel?: string;
+    sku?: string;
     quantity: number;
     pricingType?: PricingType;
     specialQuotationId?: string;
@@ -845,12 +991,36 @@ export async function createManualOrder(params: {
         ) || undefined
       : undefined;
 
+    const variationsOn = hasVariationsEnabled(entry.product);
+    const matchedVariant = variationsOn
+      ? resolveProductVariant(
+          entry.product,
+          {
+            variantId: entry.variantId,
+            variantLabel: entry.variantLabel,
+            sku: entry.sku,
+          },
+          { activeOnly: true }
+        )
+      : resolveProductVariant(
+          entry.product,
+          {
+            variantId: entry.variantId,
+            variantLabel: entry.variantLabel,
+            sku: entry.sku,
+          },
+          { activeOnly: false }
+        );
+
     const resolved = resolveAuthorizedProductUnitPrice({
       product: entry.product,
       productPricing: pricingCache.get(pid) || null,
       specialQuotations: quoteObj ? [quoteObj] : [],
       requestedPricingType: pType,
       quantity: qty,
+      variantId: matchedVariant?.id || entry.variantId,
+      variantLabel: matchedVariant?.label || entry.variantLabel,
+      sku: matchedVariant?.sku || entry.sku,
       specialQuotationId: entry.specialQuotationId,
       customerId: customerDocId,
       customerEmail: cleanEmail,
@@ -862,6 +1032,10 @@ export async function createManualOrder(params: {
       throw new Error(resolved.error);
     }
 
+    const lineVariantAttrs = matchedVariant
+      ? sanitizeVariantAttributes(matchedVariant.attributes)
+      : [];
+
     subtotal += resolved.lineTotalLkr;
     itemCount += qty;
     return stripUndefined({
@@ -869,8 +1043,19 @@ export async function createManualOrder(params: {
       orderId,
       customerId: customerDocId,
       productId: entry.product.id,
+      sku: sanitizeSingleLine(
+        resolved.sku || matchedVariant?.sku || entry.sku || entry.product.sku || '',
+        64
+      ),
       productName: sanitizeSingleLine(entry.product.name, 200),
-      variantLabel: sanitizeSingleLine(entry.product.packSummary || 'Standard', 120),
+      variantId: matchedVariant?.id || resolved.variantId,
+      variantLabel: sanitizeSingleLine(
+        matchedVariant
+          ? getVariantDisplayLabel(matchedVariant)
+          : resolved.variantLabel || entry.variantLabel || entry.product.packSummary || 'Standard',
+        120
+      ),
+      variantAttributes: lineVariantAttrs.length > 0 ? lineVariantAttrs : undefined,
       unitPrice: resolved.unitPriceLkr,
       quantity: qty,
       lineTotal: resolved.lineTotalLkr,
@@ -900,15 +1085,33 @@ export async function createManualOrder(params: {
   const nowIso = new Date().toISOString();
   const txId = `tx_${orderId}`;
 
-  // Aggregate unique SKUs for atomic stock deduction
-  const aggregatedQty = new Map<string, { product: Product; qty: number }>();
+  // Aggregate per-variation stock deltas per product for atomic stock deduction
+  const aggregatedProducts = new Map<
+    string,
+    { product: Product; totalQty: number; deltas: VariantStockDeltaInput[] }
+  >();
   if (shouldDeduct) {
-    for (const entry of params.items.slice(0, 50)) {
-      const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
-      const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
-      const existing = aggregatedQty.get(pid);
-      if (existing) existing.qty += qty;
-      else aggregatedQty.set(pid, { product: entry.product, qty });
+    for (const orderItem of orderItems) {
+      const srcEntry = params.items.find((it) => it.product.id === orderItem.productId);
+      const pid = toExactDocId(orderItem.productId) || toSafeId(orderItem.productId, 'prod');
+      const qty = Math.max(1, Math.min(10000, Math.round(orderItem.quantity || 1)));
+      const deltaEntry: VariantStockDeltaInput = {
+        variantId: orderItem.variantId,
+        variantLabel: orderItem.variantLabel,
+        sku: orderItem.sku,
+        quantityDelta: -qty,
+      };
+      const existing = aggregatedProducts.get(pid);
+      if (existing) {
+        existing.totalQty += qty;
+        existing.deltas.push(deltaEntry);
+      } else if (srcEntry) {
+        aggregatedProducts.set(pid, {
+          product: srcEntry.product,
+          totalQty: qty,
+          deltas: [deltaEntry],
+        });
+      }
     }
   }
 
@@ -927,6 +1130,7 @@ export async function createManualOrder(params: {
       const stockSnapshots: Array<{
         pid: string;
         qtyToDeduct: number;
+        deltas: VariantStockDeltaInput[];
         fallbackProd: Product;
         invRef: ReturnType<typeof doc>;
         prodRef: ReturnType<typeof doc>;
@@ -935,13 +1139,14 @@ export async function createManualOrder(params: {
       }> = [];
 
       if (shouldDeduct) {
-        for (const [pid, { product, qty }] of aggregatedQty.entries()) {
+        for (const [pid, { product, totalQty, deltas }] of aggregatedProducts.entries()) {
           const invRef = doc(db, 'inventory', pid);
           const prodRef = doc(db, 'products', pid);
           const [invSnap, prodSnap] = await Promise.all([tx.get(invRef), tx.get(prodRef)]);
           stockSnapshots.push({
             pid,
-            qtyToDeduct: qty,
+            qtyToDeduct: totalQty,
+            deltas,
             fallbackProd: product,
             invRef,
             prodRef,
@@ -956,16 +1161,23 @@ export async function createManualOrder(params: {
       for (const entry of stockSnapshots) {
         const invData = entry.invSnap.exists() ? (entry.invSnap.data() as InventoryItem) : null;
         const prodData = entry.prodSnap.exists() ? (entry.prodSnap.data() as Product) : null;
-        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? entry.fallbackProd.stockQuantity ?? 0;
-        const nextFinalStock = prevStock - entry.qtyToDeduct;
+        const baseProduct: Product = prodData || {
+          ...entry.fallbackProd,
+          stockQuantity: invData?.currentStock ?? entry.fallbackProd.stockQuantity ?? 0,
+        };
+        const prevStock = hasVariationsEnabled(baseProduct)
+          ? baseProduct.stockQuantity
+          : invData?.currentStock ?? baseProduct.stockQuantity ?? 0;
 
-        if (prodData?.availabilityStatus !== 'preorder' && nextFinalStock < 0) {
-          throw new Error(
-            `Insufficient stock for "${invData?.productName || prodData?.name || entry.fallbackProd.name}" (available: ${prevStock}, requested: ${entry.qtyToDeduct}).`
-          );
-        }
+        const varOutcome = applyVariantStockDeltas({
+          product: hasVariationsEnabled(baseProduct)
+            ? baseProduct
+            : { ...baseProduct, stockQuantity: prevStock },
+          deltas: entry.deltas,
+          allowNegativePreorder: prodData?.availabilityStatus === 'preorder',
+        });
 
-        const clampedStock = Math.max(0, nextFinalStock);
+        const clampedStock = varOutcome.stockQuantity;
         const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
         const { invStatus, prodStatus } = computeStockStatus(clampedStock, reorderLevel);
         const resolvedName = invData?.productName || prodData?.name || entry.fallbackProd.name;
@@ -1004,6 +1216,7 @@ export async function createManualOrder(params: {
                     : actor.role === 'owner'
                     ? 0
                     : undefined,
+                variantCosts: invData?.variantCosts,
                 sellingPriceLkr: Math.max(
                   0,
                   Math.round(prodData?.priceLkr ?? invData?.sellingPriceLkr ?? entry.fallbackProd.priceLkr ?? 0)
@@ -1024,18 +1237,28 @@ export async function createManualOrder(params: {
           }
 
           if (entry.prodSnap.exists()) {
-            tx.update(entry.prodRef, {
+            const prodUpdate: Record<string, unknown> = {
               stockQuantity: clampedStock,
               availabilityStatus: prodStatus,
               updatedAt: serverTimestamp(),
-            });
+            };
+            if (varOutcome.variants.length > 0 && varOutcome.touchedVariantIds.length > 0) {
+              prodUpdate.variants = varOutcome.variants;
+            }
+            tx.update(entry.prodRef, prodUpdate);
           }
+
+          const skuSummary =
+            entry.deltas
+              .map((d) => d.sku || d.variantLabel)
+              .filter(Boolean)
+              .join(', ') || resolvedSku;
 
           tx.set(doc(db, 'stockMovements', movId), {
             id: movId,
             productId: entry.pid,
             productName: sanitizeSingleLine(resolvedName, 200),
-            sku: sanitizeSingleLine(resolvedSku, 64),
+            sku: sanitizeSingleLine(skuSummary, 64),
             movementType: 'order_deduction',
             quantityDelta: -entry.qtyToDeduct,
             previousStock: prevStock,
@@ -1242,22 +1465,40 @@ export async function updateOrderStatusAndNotes(params: {
       const custRef = custId ? doc(db, 'customers', custId) : null;
       const custSnap = custRef ? await tx.get(custRef) : null;
 
-      // Aggregate unique productIds if a stock transition is required
-      const aggregatedItems = new Map<string, { name: string; qty: number }>();
+      // Aggregate per-variation stock deltas if a stock transition is required
+      const aggregatedItems = new Map<
+        string,
+        { name: string; totalQty: number; deltas: VariantStockDeltaInput[] }
+      >();
       if (stockDeltaDirection !== 0 && Array.isArray(liveOrder.items)) {
         for (const item of liveOrder.items.slice(0, 50)) {
           if (!item.productId) continue;
           const pid = toExactDocId(item.productId) || toSafeId(item.productId, 'prod');
           const qty = Math.max(1, Math.round(item.quantity || 1));
+          const deltaEntry: VariantStockDeltaInput = {
+            variantId: item.variantId,
+            variantLabel: item.variantLabel,
+            sku: item.sku,
+            quantityDelta: stockDeltaDirection * qty,
+          };
           const prev = aggregatedItems.get(pid);
-          if (prev) prev.qty += qty;
-          else aggregatedItems.set(pid, { name: item.productName || pid, qty });
+          if (prev) {
+            prev.totalQty += qty;
+            prev.deltas.push(deltaEntry);
+          } else {
+            aggregatedItems.set(pid, {
+              name: item.productName || pid,
+              totalQty: qty,
+              deltas: [deltaEntry],
+            });
+          }
         }
       }
 
       const itemSnaps: Array<{
         pid: string;
         qty: number;
+        deltas: VariantStockDeltaInput[];
         fallbackName: string;
         invRef: ReturnType<typeof doc>;
         prodRef: ReturnType<typeof doc>;
@@ -1272,7 +1513,8 @@ export async function updateOrderStatusAndNotes(params: {
           const [invSnap, prodSnap] = await Promise.all([tx.get(invRef), tx.get(prodRef)]);
           itemSnaps.push({
             pid,
-            qty: meta.qty,
+            qty: meta.totalQty,
+            deltas: meta.deltas,
             fallbackName: meta.name,
             invRef,
             prodRef,
@@ -1286,17 +1528,51 @@ export async function updateOrderStatusAndNotes(params: {
       for (const entry of itemSnaps) {
         const invData = entry.invSnap.exists() ? (entry.invSnap.data() as InventoryItem) : null;
         const prodData = entry.prodSnap.exists() ? (entry.prodSnap.data() as Product) : null;
-        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? 0;
+        const fallbackProd: Product = prodData || ({
+          id: entry.pid,
+          slug: entry.pid,
+          sku: entry.pid.toUpperCase(),
+          name: entry.fallbackName,
+          brand: '',
+          brandSlug: '',
+          mainCategory: 'k-beauty',
+          mainCategoryLabel: 'K-Beauty',
+          subcategory: '',
+          shortDescription: '',
+          description: '',
+          benefits: [],
+          usageSteps: [],
+          keyIngredients: [],
+          priceLkr: invData?.sellingPriceLkr ?? 0,
+          originTag: 'Korea',
+          stockQuantity: invData?.currentStock ?? 0,
+          availabilityStatus: 'in_stock',
+          rating: 5,
+          reviewCount: 0,
+          isSampleData: false,
+          lotCode: '',
+          packSummary: '',
+          variants: [],
+          sampleReviews: [],
+        } as Product);
+
+        const prevStock =
+          prodData && hasVariationsEnabled(prodData)
+            ? prodData.stockQuantity
+            : invData?.currentStock ?? prodData?.stockQuantity ?? 0;
+
+        const varOutcome = applyVariantStockDeltas({
+          product:
+            prodData && hasVariationsEnabled(prodData)
+              ? prodData
+              : { ...fallbackProd, stockQuantity: prevStock },
+          deltas: entry.deltas,
+          allowNegativePreorder:
+            stockDeltaDirection > 0 || prodData?.availabilityStatus === 'preorder',
+        });
+
         const delta = stockDeltaDirection * entry.qty;
-        const nextStockRaw = prevStock + delta;
-
-        if (stockDeltaDirection < 0 && prodData?.availabilityStatus !== 'preorder' && nextStockRaw < 0) {
-          throw new Error(
-            `Insufficient stock for "${invData?.productName || prodData?.name || entry.fallbackName}" (available: ${prevStock}, needed: ${entry.qty}).`
-          );
-        }
-
-        const clampedStock = Math.max(0, nextStockRaw);
+        const clampedStock = varOutcome.stockQuantity;
         const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
         const { invStatus, prodStatus } = computeStockStatus(clampedStock, reorderLevel);
         const resolvedName = invData?.productName || prodData?.name || entry.fallbackName;
@@ -1344,18 +1620,28 @@ export async function updateOrderStatusAndNotes(params: {
           }
 
           if (entry.prodSnap.exists()) {
-            tx.update(entry.prodRef, {
+            const prodUpdate: Record<string, unknown> = {
               stockQuantity: clampedStock,
               availabilityStatus: prodStatus,
               updatedAt: serverTimestamp(),
-            });
+            };
+            if (varOutcome.variants.length > 0 && varOutcome.touchedVariantIds.length > 0) {
+              prodUpdate.variants = varOutcome.variants;
+            }
+            tx.update(entry.prodRef, prodUpdate);
           }
+
+          const skuSummary =
+            entry.deltas
+              .map((d) => d.sku || d.variantLabel)
+              .filter(Boolean)
+              .join(', ') || resolvedSku;
 
           tx.set(doc(db, 'stockMovements', movId), {
             id: movId,
             productId: entry.pid,
             productName: sanitizeSingleLine(resolvedName, 200),
-            sku: sanitizeSingleLine(resolvedSku, 64),
+            sku: sanitizeSingleLine(skuSummary, 64),
             movementType: stockDeltaDirection < 0 ? 'order_deduction' : 'return_restock',
             quantityDelta: delta,
             previousStock: prevStock,
@@ -1520,21 +1806,39 @@ export async function deleteOrderRecord(
       const [txSnap, notifSnap] = await Promise.all([tx.get(txRef), tx.get(notifRef)]);
 
       const wasDeducted = liveOrder.stockDeducted === true;
-      const aggregatedItems = new Map<string, { name: string; qty: number }>();
+      const aggregatedItems = new Map<
+        string,
+        { name: string; qty: number; deltas: VariantStockDeltaInput[] }
+      >();
       if (wasDeducted && Array.isArray(liveOrder.items)) {
         for (const item of liveOrder.items.slice(0, 50)) {
           if (!item.productId) continue;
           const pid = toExactDocId(item.productId) || toSafeId(item.productId, 'prod');
           const qty = Math.max(1, Math.round(item.quantity || 1));
+          const deltaEntry: VariantStockDeltaInput = {
+            variantId: item.variantId,
+            variantLabel: item.variantLabel,
+            sku: item.sku,
+            quantityDelta: qty,
+          };
           const prev = aggregatedItems.get(pid);
-          if (prev) prev.qty += qty;
-          else aggregatedItems.set(pid, { name: item.productName || pid, qty });
+          if (prev) {
+            prev.qty += qty;
+            prev.deltas.push(deltaEntry);
+          } else {
+            aggregatedItems.set(pid, {
+              name: item.productName || pid,
+              qty,
+              deltas: [deltaEntry],
+            });
+          }
         }
       }
 
       const itemSnaps: Array<{
         pid: string;
         qty: number;
+        deltas: VariantStockDeltaInput[];
         fallbackName: string;
         invRef: ReturnType<typeof doc>;
         prodRef: ReturnType<typeof doc>;
@@ -1550,6 +1854,7 @@ export async function deleteOrderRecord(
           itemSnaps.push({
             pid,
             qty: meta.qty,
+            deltas: meta.deltas,
             fallbackName: meta.name,
             invRef,
             prodRef,
@@ -1563,8 +1868,49 @@ export async function deleteOrderRecord(
       for (const entry of itemSnaps) {
         const invData = entry.invSnap.exists() ? (entry.invSnap.data() as InventoryItem) : null;
         const prodData = entry.prodSnap.exists() ? (entry.prodSnap.data() as Product) : null;
-        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? 0;
-        const nextStock = Math.max(0, prevStock + entry.qty);
+        const fallbackProd: Product = prodData || ({
+          id: entry.pid,
+          slug: entry.pid,
+          sku: entry.pid.toUpperCase(),
+          name: entry.fallbackName,
+          brand: '',
+          brandSlug: '',
+          mainCategory: 'k-beauty',
+          mainCategoryLabel: 'K-Beauty',
+          subcategory: '',
+          shortDescription: '',
+          description: '',
+          benefits: [],
+          usageSteps: [],
+          keyIngredients: [],
+          priceLkr: invData?.sellingPriceLkr ?? 0,
+          originTag: 'Korea',
+          stockQuantity: invData?.currentStock ?? 0,
+          availabilityStatus: 'in_stock',
+          rating: 5,
+          reviewCount: 0,
+          isSampleData: false,
+          lotCode: '',
+          packSummary: '',
+          variants: [],
+          sampleReviews: [],
+        } as Product);
+
+        const prevStock =
+          prodData && hasVariationsEnabled(prodData)
+            ? prodData.stockQuantity
+            : invData?.currentStock ?? prodData?.stockQuantity ?? 0;
+
+        const varOutcome = applyVariantStockDeltas({
+          product:
+            prodData && hasVariationsEnabled(prodData)
+              ? prodData
+              : { ...fallbackProd, stockQuantity: prevStock },
+          deltas: entry.deltas,
+          allowNegativePreorder: true,
+        });
+
+        const nextStock = varOutcome.stockQuantity;
         const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
         const { invStatus, prodStatus } = computeStockStatus(nextStock, reorderLevel);
         const resolvedName = invData?.productName || prodData?.name || entry.fallbackName;
@@ -1581,17 +1927,28 @@ export async function deleteOrderRecord(
             });
           }
           if (entry.prodSnap.exists()) {
-            tx.update(entry.prodRef, {
+            const prodUpdate: Record<string, unknown> = {
               stockQuantity: nextStock,
               availabilityStatus: prodStatus,
               updatedAt: serverTimestamp(),
-            });
+            };
+            if (varOutcome.variants.length > 0 && varOutcome.touchedVariantIds.length > 0) {
+              prodUpdate.variants = varOutcome.variants;
+            }
+            tx.update(entry.prodRef, prodUpdate);
           }
+
+          const skuSummary =
+            entry.deltas
+              .map((d) => d.sku || d.variantLabel)
+              .filter(Boolean)
+              .join(', ') || resolvedSku;
+
           tx.set(doc(db, 'stockMovements', movId), {
             id: movId,
             productId: entry.pid,
             productName: sanitizeSingleLine(resolvedName, 200),
-            sku: sanitizeSingleLine(resolvedSku, 64),
+            sku: sanitizeSingleLine(skuSummary, 64),
             movementType: 'return_restock',
             quantityDelta: entry.qty,
             previousStock: prevStock,
@@ -2019,7 +2376,10 @@ export async function saveReturnRecord(
           customerName: sanitizeSingleLine(ret.customerName, 120),
           customerPhone: sanitizePhone(ret.customerPhone),
           productId: sanitizeSingleLine(ret.productId, 128),
+          sku: ret.sku ? sanitizeSingleLine(ret.sku, 64) : undefined,
           productName: sanitizeSingleLine(ret.productName, 200),
+          variantId: ret.variantId ? sanitizeSingleLine(ret.variantId, 80) : undefined,
+          variantLabel: ret.variantLabel ? sanitizeSingleLine(ret.variantLabel, 120) : undefined,
           quantity: Math.max(1, Math.min(500, Math.round(ret.quantity || 1))),
           refundAmountLkr: Math.max(0, Math.round(ret.refundAmountLkr || 0)),
           reason: sanitizeSingleLine(ret.reason, 300),
@@ -2038,8 +2398,36 @@ export async function saveReturnRecord(
         const invData = invSnap && invSnap.exists() ? (invSnap.data() as InventoryItem) : null;
         const prodData = prodSnap && prodSnap.exists() ? (prodSnap.data() as Product) : null;
         const qtyDelta = Math.max(1, Math.round(ret.quantity || 1));
-        const prevStock = invData?.currentStock ?? prodData?.stockQuantity ?? 0;
-        const nextStock = Math.max(0, prevStock + qtyDelta);
+        const prevStock =
+          prodData && hasVariationsEnabled(prodData)
+            ? prodData.stockQuantity
+            : invData?.currentStock ?? prodData?.stockQuantity ?? 0;
+
+        let nextStock = Math.max(0, prevStock + qtyDelta);
+        let updatedVariants: Product['variants'] | undefined;
+        let movementSku = ret.sku || invData?.sku || prodData?.sku || pid.toUpperCase();
+
+        if (prodData && hasVariationsEnabled(prodData)) {
+          const varOutcome = applyVariantStockDeltas({
+            product: prodData,
+            deltas: [
+              {
+                variantId: ret.variantId,
+                variantLabel: ret.variantLabel,
+                sku: ret.sku,
+                quantityDelta: qtyDelta,
+              },
+            ],
+            allowNegativePreorder: true,
+          });
+          nextStock = varOutcome.stockQuantity;
+          updatedVariants = varOutcome.variants;
+          if (!ret.sku && varOutcome.touchedVariantIds[0]) {
+            const matched = updatedVariants.find((v) => v.id === varOutcome.touchedVariantIds[0]);
+            if (matched?.sku) movementSku = matched.sku;
+          }
+        }
+
         const reorderLevel = Math.max(0, Math.round(invData?.reorderLevel ?? 10));
         const { invStatus, prodStatus } = computeStockStatus(nextStock, reorderLevel);
         const resolvedName = invData?.productName || prodData?.name || ret.productName || pid;
@@ -2076,23 +2464,27 @@ export async function saveReturnRecord(
         }
 
         if (prodSnap && prodSnap.exists()) {
-          tx.update(prodRef, {
+          const prodUpdate: Record<string, unknown> = {
             stockQuantity: nextStock,
             availabilityStatus: prodStatus,
             updatedAt: serverTimestamp(),
-          });
+          };
+          if (updatedVariants && updatedVariants.length > 0) {
+            prodUpdate.variants = updatedVariants;
+          }
+          tx.update(prodRef, prodUpdate);
         }
 
         tx.set(doc(db, 'stockMovements', movId), {
           id: movId,
           productId: pid,
           productName: sanitizeSingleLine(resolvedName, 200),
-          sku: sanitizeSingleLine(resolvedSku, 64),
+          sku: sanitizeSingleLine(movementSku, 64),
           movementType: 'return_restock',
           quantityDelta: qtyDelta,
           previousStock: prevStock,
           newStock: nextStock,
-          reason: `Return ${safeId} restocked from order ${ret.orderId}`,
+          reason: `Return ${safeId} restocked from order ${ret.orderId}${ret.variantLabel ? ` (${ret.variantLabel})` : ''}`,
           referenceId: safeId,
           actorUid: actor.uid,
           actorEmail: actor.email,

@@ -5,11 +5,46 @@ import {
   fromMinorUnits,
   getInvoiceAmountPaid,
   getInvoiceOutstandingBalance,
+  INVOICE_CUSTOMER_SOURCES,
   isInvoiceOverdue,
   isValidIsoDateString,
+  normalizeInvoiceCustomerSource,
   toMinorUnits,
 } from './invoice-validation';
-import { InvoiceRecord, PaymentRecord } from './types';
+import { InvoiceCustomerSource, InvoiceRecord, PaymentRecord } from './types';
+
+export type InvoiceTypeKey = 'standalone' | 'website_order' | 'walkin_sale';
+export type InvoiceCustomerSourceKey = InvoiceCustomerSource | 'not_recorded';
+export type InvoiceCustomerSourceFilter = 'all' | InvoiceCustomerSource | 'not_recorded';
+
+export function getInvoiceTypeKey(
+  inv: Pick<InvoiceRecord, 'linkedOrderId' | 'linkedWalkInSaleId'>
+): InvoiceTypeKey {
+  if (inv.linkedOrderId && String(inv.linkedOrderId).trim()) return 'website_order';
+  if (inv.linkedWalkInSaleId && String(inv.linkedWalkInSaleId).trim()) return 'walkin_sale';
+  return 'standalone';
+}
+
+export function getInvoiceTypeLabel(
+  input: InvoiceTypeKey | Pick<InvoiceRecord, 'linkedOrderId' | 'linkedWalkInSaleId'>
+): 'Standalone Invoice' | 'Website Order' | 'Walk-in Sale' {
+  const key = typeof input === 'string' ? input : getInvoiceTypeKey(input);
+  if (key === 'website_order') return 'Website Order';
+  if (key === 'walkin_sale') return 'Walk-in Sale';
+  return 'Standalone Invoice';
+}
+
+export function getInvoiceCustomerSourceKey(
+  inv: Pick<InvoiceRecord, 'customerSource'>
+): InvoiceCustomerSourceKey {
+  return normalizeInvoiceCustomerSource(inv.customerSource) ?? 'not_recorded';
+}
+
+export function getInvoiceCustomerSourceLabel(
+  inv: Pick<InvoiceRecord, 'customerSource'>
+): InvoiceCustomerSource | 'Not Recorded' {
+  return normalizeInvoiceCustomerSource(inv.customerSource) ?? 'Not Recorded';
+}
 
 export type InvoiceReportType =
   | 'invoice_summary'
@@ -56,6 +91,20 @@ export interface InvoiceReportFilterState {
   customerQuery: string;
   invoiceStatus: InvoiceReportStatusFilter;
   paymentStatus: InvoiceReportPaymentStatusFilter;
+  invoiceType?: 'all' | InvoiceTypeKey;
+  customerSource?: InvoiceCustomerSourceFilter;
+}
+
+export interface InvoiceDimensionBreakdownRow {
+  key: string;
+  label: string;
+  invoiceCount: number;
+  draftCount: number;
+  cancelledCount: number;
+  totalRecords: number;
+  totalBilledLkr: number;
+  totalCollectedLkr: number;
+  outstandingBalanceLkr: number;
 }
 
 export interface InvoiceFinancialSummary {
@@ -147,6 +196,8 @@ export interface BuiltInvoiceReports {
   bounds: { startIso: string | null; endIso: string | null };
   summary: InvoiceFinancialSummary;
   filteredInvoices: InvoiceRecord[];
+  invoiceTypeBreakdown: InvoiceDimensionBreakdownRow[];
+  customerSourceBreakdown: InvoiceDimensionBreakdownRow[];
   customerWiseRows: CustomerInvoiceSummaryRow[];
   outstandingRows: OutstandingInvoiceReportRow[];
   paymentCollectionRows: PaymentCollectionReportRow[];
@@ -292,6 +343,14 @@ export function matchesInvoiceReportFilters(
     if (bucket !== filter.paymentStatus) return false;
   }
 
+  if (filter.invoiceType && filter.invoiceType !== 'all') {
+    if (getInvoiceTypeKey(inv) !== filter.invoiceType) return false;
+  }
+
+  if (filter.customerSource && filter.customerSource !== 'all') {
+    if (getInvoiceCustomerSourceKey(inv) !== filter.customerSource) return false;
+  }
+
   return true;
 }
 
@@ -334,6 +393,96 @@ export function buildInvoiceReports(params: {
   const cancelledRows: CancelledInvoiceReportRow[] = [];
   const invoiceMap = new Map<string, InvoiceRecord>();
 
+  type DimensionMutableAcc = {
+    key: string;
+    label: string;
+    invoiceCount: number;
+    draftCount: number;
+    cancelledCount: number;
+    totalRecords: number;
+    billedMinor: number;
+    collectedMinor: number;
+    outstandingMinor: number;
+  };
+
+  const typeAccMap = new Map<InvoiceTypeKey, DimensionMutableAcc>([
+    [
+      'standalone',
+      {
+        key: 'standalone',
+        label: 'Standalone Invoice',
+        invoiceCount: 0,
+        draftCount: 0,
+        cancelledCount: 0,
+        totalRecords: 0,
+        billedMinor: 0,
+        collectedMinor: 0,
+        outstandingMinor: 0,
+      },
+    ],
+    [
+      'website_order',
+      {
+        key: 'website_order',
+        label: 'Website Order',
+        invoiceCount: 0,
+        draftCount: 0,
+        cancelledCount: 0,
+        totalRecords: 0,
+        billedMinor: 0,
+        collectedMinor: 0,
+        outstandingMinor: 0,
+      },
+    ],
+    [
+      'walkin_sale',
+      {
+        key: 'walkin_sale',
+        label: 'Walk-in Sale',
+        invoiceCount: 0,
+        draftCount: 0,
+        cancelledCount: 0,
+        totalRecords: 0,
+        billedMinor: 0,
+        collectedMinor: 0,
+        outstandingMinor: 0,
+      },
+    ],
+  ]);
+
+  const sourceAccMap = new Map<InvoiceCustomerSourceKey, DimensionMutableAcc>([
+    ...INVOICE_CUSTOMER_SOURCES.map(
+      (src): [InvoiceCustomerSourceKey, DimensionMutableAcc] => [
+        src,
+        {
+          key: src,
+          label: src,
+          invoiceCount: 0,
+          draftCount: 0,
+          cancelledCount: 0,
+          totalRecords: 0,
+          billedMinor: 0,
+          collectedMinor: 0,
+          outstandingMinor: 0,
+        },
+      ]
+    ),
+    [
+      'not_recorded',
+      {
+        key: 'not_recorded',
+        label: 'Not Recorded',
+        invoiceCount: 0,
+        draftCount: 0,
+        cancelledCount: 0,
+        totalRecords: 0,
+        billedMinor: 0,
+        collectedMinor: 0,
+        outstandingMinor: 0,
+      },
+    ],
+  ]);
+
   for (const inv of filteredInvoices) {
     invoiceMap.set(inv.id, inv);
     const grandMinor = Math.max(0, toMinorUnits(Number(inv.grandTotalLkr || 0)));
@@ -341,6 +490,11 @@ export function buildInvoiceReports(params: {
     const balanceMinor = Math.max(0, toMinorUnits(getInvoiceOutstandingBalance(inv)));
     const overdue = isInvoiceOverdue(inv, todayIso);
     const daysOverdue = overdue ? computeDaysOverdue(inv.dueDate, todayIso) : 0;
+
+    const typeBucket = typeAccMap.get(getInvoiceTypeKey(inv))!;
+    const sourceBucket = sourceAccMap.get(getInvoiceCustomerSourceKey(inv))!;
+    typeBucket.totalRecords += 1;
+    sourceBucket.totalRecords += 1;
 
     const custPhoneDigits = (inv.customerSnapshot?.phone || '').replace(/\D/g, '');
     const custKey =
@@ -371,6 +525,8 @@ export function buildInvoiceReports(params: {
       draftCount += 1;
       draftValueMinor += grandMinor;
       custAgg.draftCount += 1;
+      typeBucket.draftCount += 1;
+      sourceBucket.draftCount += 1;
       customerMap.set(custKey, custAgg);
       continue;
     }
@@ -381,6 +537,8 @@ export function buildInvoiceReports(params: {
       cancelledCount += 1;
       cancelledValueMinor += grandMinor;
       custAgg.cancelledCount += 1;
+      typeBucket.cancelledCount += 1;
+      sourceBucket.cancelledCount += 1;
       customerMap.set(custKey, custAgg);
 
       cancelledRows.push({
@@ -402,6 +560,16 @@ export function buildInvoiceReports(params: {
     totalValueMinor += grandMinor;
     totalCollectedMinor += paidMinor;
     totalOutstandingMinor += balanceMinor;
+
+    typeBucket.invoiceCount += 1;
+    typeBucket.billedMinor += grandMinor;
+    typeBucket.collectedMinor += paidMinor;
+    typeBucket.outstandingMinor += balanceMinor;
+
+    sourceBucket.invoiceCount += 1;
+    sourceBucket.billedMinor += grandMinor;
+    sourceBucket.collectedMinor += paidMinor;
+    sourceBucket.outstandingMinor += balanceMinor;
 
     const payBucket = deriveInvoicePaymentBucket(inv);
     if (payBucket === 'paid') {
@@ -462,7 +630,9 @@ export function buildInvoiceReports(params: {
     params.filter.customerId !== 'all' ||
     Boolean(params.filter.customerQuery.trim()) ||
     params.filter.invoiceStatus !== 'all' ||
-    params.filter.paymentStatus !== 'all';
+    params.filter.paymentStatus !== 'all' ||
+    (Boolean(params.filter.invoiceType) && params.filter.invoiceType !== 'all') ||
+    (Boolean(params.filter.customerSource) && params.filter.customerSource !== 'all');
 
   let verifiedPaymentCount = 0;
   let verifiedPaymentMinor = 0;
@@ -538,6 +708,21 @@ export function buildInvoiceReports(params: {
       return b.totalBilledLkr - a.totalBilledLkr;
     });
 
+  const toBreakdownRow = (acc: DimensionMutableAcc): InvoiceDimensionBreakdownRow => ({
+    key: acc.key,
+    label: acc.label,
+    invoiceCount: acc.invoiceCount,
+    draftCount: acc.draftCount,
+    cancelledCount: acc.cancelledCount,
+    totalRecords: acc.totalRecords,
+    totalBilledLkr: fromMinorUnits(acc.billedMinor),
+    totalCollectedLkr: fromMinorUnits(acc.collectedMinor),
+    outstandingBalanceLkr: fromMinorUnits(acc.outstandingMinor),
+  });
+
+  const invoiceTypeBreakdown = Array.from(typeAccMap.values()).map(toBreakdownRow);
+  const customerSourceBreakdown = Array.from(sourceAccMap.values()).map(toBreakdownRow);
+
   return {
     todayIso,
     bounds,
@@ -565,6 +750,8 @@ export function buildInvoiceReports(params: {
       reversedPaymentTotalLkr: fromMinorUnits(reversedPaymentMinor),
     },
     filteredInvoices,
+    invoiceTypeBreakdown,
+    customerSourceBreakdown,
     customerWiseRows,
     outstandingRows,
     paymentCollectionRows,
@@ -838,19 +1025,23 @@ export function formatInvoiceReportTableSpec(params: {
           'Due Date',
           'Customer',
           'Phone',
-          'Linked Source',
+          'Invoice Type',
+          'Linked Ref',
+          'Customer Source',
           `Grand Total (${currency})`,
           `Paid (${currency})`,
           `Balance (${currency})`,
         ],
-        numericColIndices: [7, 8, 9],
+        numericColIndices: [9, 10, 11],
         rows: reports.filteredInvoices.map((inv) => {
           const overdue = isInvoiceOverdue(inv, reports.todayIso);
-          const sourceLabel = inv.linkedOrderId
-            ? `Order ${inv.linkedOrderId}`
+          const invoiceTypeLabel = getInvoiceTypeLabel(inv);
+          const linkedRef = inv.linkedOrderId
+            ? inv.linkedOrderId
             : inv.linkedWalkInSaleId
-              ? `Walk-in ${inv.linkedWalkInSaleId}`
-              : 'Direct';
+              ? inv.linkedWalkInSaleId
+              : '-';
+          const customerSourceLabel = getInvoiceCustomerSourceLabel(inv);
           return [
             inv.invoiceNumber,
             formatInvoiceStatusLabel(inv.status, overdue),
@@ -858,7 +1049,9 @@ export function formatInvoiceReportTableSpec(params: {
             inv.dueDate,
             inv.customerSnapshot?.name || 'Customer',
             inv.customerSnapshot?.phone || '',
-            sourceLabel,
+            invoiceTypeLabel,
+            linkedRef,
+            customerSourceLabel,
             Number(Number(inv.grandTotalLkr || 0).toFixed(2)),
             inv.status === 'draft' ? 0 : Number(getInvoiceAmountPaid(inv).toFixed(2)),
             inv.status === 'draft' ? 0 : Number(getInvoiceOutstandingBalance(inv).toFixed(2)),
@@ -867,6 +1060,8 @@ export function formatInvoiceReportTableSpec(params: {
         totalsRow: [
           'ACTIVE TOTAL',
           `${s.activeInvoicesCount} Active`,
+          '',
+          '',
           '',
           '',
           '',

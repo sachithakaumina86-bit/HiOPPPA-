@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
 import { useCms } from '@/components/CmsContext';
+import { ProductVariationsEditor } from '@/components/management/ProductVariationsEditor';
 import { StoreImage } from '@/components/StoreImage';
 import { useAdminAuth } from '@/lib/admin-auth';
 import {
@@ -35,8 +36,21 @@ import {
   saveProduct,
   toSlug,
 } from '@/lib/cms-service';
-import { exportToSafeCsv, writeAuditLog } from '@/lib/management-service';
+import {
+  exportToSafeCsv,
+  getProductVariantCosts,
+  saveProductVariantCosts,
+  writeAuditLog,
+} from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
+import {
+  computeAggregateStockFromVariants,
+  computeBaseSellingPriceFromVariants,
+  getProductListingPriceSummary,
+  hasVariationsEnabled,
+  sanitizeProductVariants,
+  validateProductVariations,
+} from '@/lib/variations';
 import {
   AvailabilityStatus,
   BrandMeta,
@@ -46,6 +60,7 @@ import {
   CmsStatus,
   MediaItem,
   Product,
+  ProductVariant,
 } from '@/lib/types';
 
 export type CatalogViewMode = 'products' | 'categories' | 'brands' | 'collections' | 'offers';
@@ -118,6 +133,9 @@ export function CatalogOperationsModule({
   const [pImage, setPImage] = useState('');
   const [pShortDesc, setPShortDesc] = useState('');
   const [pDesc, setPDesc] = useState('');
+  const [pVariationsEnabled, setPVariationsEnabled] = useState(false);
+  const [pVariants, setPVariants] = useState<ProductVariant[]>([]);
+  const [pVariantCosts, setPVariantCosts] = useState<Record<string, number>>({});
 
   // Category Form Modal
   const [catModalOpen, setCatModalOpen] = useState(false);
@@ -177,6 +195,8 @@ export function CatalogOperationsModule({
   const canEdit = hasPermission(mode, 'edit');
   const canDelete = hasPermission(mode, 'delete');
   const canExport = hasPermission('products', 'export');
+  const canViewCost = role === 'owner' || hasPermission('finance', 'view');
+  const canEditCost = role === 'owner';
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -222,6 +242,14 @@ export function CatalogOperationsModule({
     setPImage(p?.image || '');
     setPShortDesc(p?.shortDescription || '');
     setPDesc(p?.description || '');
+    setPVariationsEnabled(Boolean(p?.variationsEnabled));
+    setPVariants(Array.isArray(p?.variants) ? p.variants : []);
+    setPVariantCosts({});
+    if (canViewCost && p?.id) {
+      void getProductVariantCosts(p.id).then((costs) => {
+        setPVariantCosts(costs);
+      });
+    }
     setError(null);
     setProdModalOpen(true);
   };
@@ -244,8 +272,24 @@ export function CatalogOperationsModule({
       );
       const resolvedBrandName = brandMeta?.name || pBrand.trim() || 'HI OPPA';
       const resolvedBrandSlug = brandMeta?.slug || toSlug(resolvedBrandName) || 'hi-oppa';
-      const nextStock = Math.max(0, Math.round(pStock));
-      const nextPrice = Math.max(1, Math.round(pPrice));
+      const resolvedSku = pSku.trim().toUpperCase() || editingProd?.sku || prodId.toUpperCase();
+      const cleanedVariants = sanitizeProductVariants(pVariants, resolvedSku);
+
+      if (pVariationsEnabled) {
+        const validation = validateProductVariations(cleanedVariants, resolvedSku);
+        if (!validation.valid) {
+          setError(validation.errors[0] || 'Please review variation configuration.');
+          setSaving(false);
+          return;
+        }
+      }
+
+      const nextStock = pVariationsEnabled
+        ? computeAggregateStockFromVariants(cleanedVariants)
+        : Math.max(0, Math.round(pStock));
+      const nextPrice = pVariationsEnabled
+        ? computeBaseSellingPriceFromVariants(cleanedVariants, pPrice)
+        : Math.max(1, Math.round(pPrice));
       const cleanShort =
         pShortDesc.trim() || `${cleanName} imported directly from Seoul for HI OPPA Sri Lanka.`;
       const cleanDesc = pDesc.trim() || cleanShort;
@@ -254,7 +298,7 @@ export function CatalogOperationsModule({
         ...(editingProd || {
           id: prodId,
           slug: resolvedSlug,
-          sku: pSku.trim().toUpperCase() || prodId.toUpperCase(),
+          sku: resolvedSku,
           name: cleanName,
           brand: resolvedBrandName,
           brandSlug: resolvedBrandSlug,
@@ -288,7 +332,7 @@ export function CatalogOperationsModule({
         }),
         id: prodId,
         slug: resolvedSlug,
-        sku: pSku.trim().toUpperCase() || editingProd?.sku || prodId.toUpperCase(),
+        sku: resolvedSku,
         name: cleanName,
         brand: resolvedBrandName,
         brandSlug: resolvedBrandSlug,
@@ -304,27 +348,29 @@ export function CatalogOperationsModule({
         status: pStatus,
         packSummary: pPackSummary.trim() || 'Standard Pack',
         lotCode: pLotCode.trim() || 'KR-BATCH-01',
+        variationsEnabled: pVariationsEnabled,
         ...(pImage.trim() ? { image: pImage.trim() } : {}),
-        variants:
-          editingProd?.variants && editingProd.variants.length > 0
-            ? editingProd.variants.map((v, idx) =>
-                idx === 0
-                  ? {
-                      ...v,
-                      priceLkr: nextPrice,
-                      stockQuantity: nextStock,
-                      label: pPackSummary.trim() || v.label,
-                    }
-                  : v
-              )
-            : [
-                {
-                  id: `${prodId}-std`,
-                  label: pPackSummary.trim() || 'Standard Pack',
-                  priceLkr: nextPrice,
-                  stockQuantity: nextStock,
-                },
-              ],
+        variants: pVariationsEnabled
+          ? cleanedVariants
+          : editingProd?.variants && editingProd.variants.length > 0
+          ? editingProd.variants.map((v, idx) =>
+              idx === 0
+                ? {
+                    ...v,
+                    priceLkr: nextPrice,
+                    stockQuantity: nextStock,
+                    label: pPackSummary.trim() || v.label,
+                  }
+                : v
+            )
+          : [
+              {
+                id: `${prodId}-std`,
+                label: pPackSummary.trim() || 'Standard Pack',
+                priceLkr: nextPrice,
+                stockQuantity: nextStock,
+              },
+            ],
       };
 
       await saveProduct(updated, {
@@ -334,13 +380,21 @@ export function CatalogOperationsModule({
         summary: `${editingProd ? 'Updated' : 'Created'} product "${cleanName}" (Rs. ${nextPrice.toLocaleString()}, stock ${nextStock}).`,
       });
 
+      if (canEditCost && (pVariationsEnabled || Object.keys(pVariantCosts).length > 0)) {
+        await saveProductVariantCosts(updated, pVariantCosts, {
+          uid: user.uid,
+          email: user.email || 'staff',
+          role: 'owner',
+        });
+      }
+
       await writeAuditLog({
         actor: { uid: user.uid, email: user.email || 'staff', role },
         module: 'products',
         action: editingProd ? 'update' : 'create',
         entityType: 'products',
         entityId: prodId,
-        summary: `${editingProd ? 'Updated' : 'Created'} catalog product ${updated.sku}: Rs. ${nextPrice.toLocaleString()}, ${nextStock} units, status=${pStatus}.`,
+        summary: `${editingProd ? 'Updated' : 'Created'} catalog product ${updated.sku}: Rs. ${nextPrice.toLocaleString()}, ${nextStock} units, status=${pStatus}${pVariationsEnabled ? ` (${cleanedVariants.length} variations)` : ''}.`,
         previousValues: editingProd
           ? `price=${editingProd.priceLkr}, stock=${editingProd.stockQuantity}, status=${editingProd.status || 'published'}`
           : undefined,
@@ -916,12 +970,28 @@ export function CatalogOperationsModule({
                         {p.brand} &bull; {p.mainCategoryLabel}
                       </td>
                       <td className="py-3 px-4 font-extrabold tabular-nums">
-                        {currency} {p.priceLkr.toLocaleString()}
-                        {p.originalPriceLkr && p.originalPriceLkr > p.priceLkr && (
-                          <div className="text-[10px] line-through text-[#717a6d]">
-                            {currency} {p.originalPriceLkr.toLocaleString()}
-                          </div>
-                        )}
+                        {(() => {
+                          const summary = getProductListingPriceSummary(p);
+                          return (
+                            <>
+                              <div>
+                                {summary.hasPriceRange
+                                  ? `${currency} ${summary.minPriceLkr.toLocaleString()} – ${currency} ${summary.maxPriceLkr.toLocaleString()}`
+                                  : `${currency} ${p.priceLkr.toLocaleString()}`}
+                              </div>
+                              {hasVariationsEnabled(p) && (
+                                <div className="text-[10px] font-bold text-[#388e3c]">
+                                  {summary.activeVariantsCount} variations
+                                </div>
+                              )}
+                              {!summary.hasPriceRange && p.originalPriceLkr && p.originalPriceLkr > p.priceLkr && (
+                                <div className="text-[10px] line-through text-[#717a6d]">
+                                  {currency} {p.originalPriceLkr.toLocaleString()}
+                                </div>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-bold tabular-nums">{p.stockQuantity}</div>
@@ -1199,7 +1269,7 @@ export function CatalogOperationsModule({
           <div className="fixed inset-0 bg-black/50" onClick={() => setProdModalOpen(false)} />
           <form
             onSubmit={handleSaveProduct}
-            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4"
+            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-4"
           >
             <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
               <div>
@@ -1296,14 +1366,21 @@ export function CatalogOperationsModule({
                 />
               </div>
               <div>
-                <label className="font-bold block mb-1">Selling Price (LKR) *</label>
+                <label className="font-bold block mb-1">
+                  {pVariationsEnabled ? 'Starting Price (Auto)' : 'Selling Price (LKR) *'}
+                </label>
                 <input
                   type="number"
                   min={1}
                   required
-                  value={pPrice}
+                  disabled={pVariationsEnabled}
+                  value={
+                    pVariationsEnabled
+                      ? computeBaseSellingPriceFromVariants(pVariants, pPrice)
+                      : pPrice
+                  }
                   onChange={(e) => setPPrice(Number(e.target.value) || 0)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] disabled:opacity-60"
                 />
               </div>
               <div>
@@ -1311,20 +1388,28 @@ export function CatalogOperationsModule({
                 <input
                   type="number"
                   min={0}
+                  disabled={pVariationsEnabled}
                   value={pOriginalPrice}
                   onChange={(e) => setPOriginalPrice(Number(e.target.value) || 0)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] disabled:opacity-60"
                 />
               </div>
               <div>
-                <label className="font-bold block mb-1">Stock Quantity *</label>
+                <label className="font-bold block mb-1">
+                  {pVariationsEnabled ? 'Total Active Stock (Auto)' : 'Stock Quantity *'}
+                </label>
                 <input
                   type="number"
                   min={0}
                   required
-                  value={pStock}
+                  disabled={pVariationsEnabled}
+                  value={
+                    pVariationsEnabled
+                      ? computeAggregateStockFromVariants(pVariants)
+                      : pStock
+                  }
                   onChange={(e) => setPStock(Number(e.target.value) || 0)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] disabled:opacity-60"
                 />
               </div>
               <div>
@@ -1400,6 +1485,20 @@ export function CatalogOperationsModule({
                 />
               </div>
             </div>
+
+            <ProductVariationsEditor
+              variationsEnabled={pVariationsEnabled}
+              onToggleVariations={setPVariationsEnabled}
+              variants={pVariants}
+              onChangeVariants={setPVariants}
+              parentSku={pSku}
+              defaultSellingPriceLkr={pPrice}
+              defaultStockQuantity={pStock}
+              canViewCost={canViewCost}
+              canEditCost={canEditCost}
+              variantCosts={pVariantCosts}
+              onChangeVariantCosts={setPVariantCosts}
+            />
 
             <div className="flex justify-end gap-2 pt-2">
               <button

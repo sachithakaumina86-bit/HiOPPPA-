@@ -7,10 +7,12 @@ import {
   getInvoiceAmountPaid,
   getInvoiceOutstandingBalance,
   isInvoiceOverdue,
+  normalizeInvoiceCustomerSource,
 } from './invoice-validation';
 import {
   BusinessSettings,
   ContactSettings,
+  InvoiceCustomerSource,
   InvoiceRecord,
   PaymentRecord,
   WebsiteSettings,
@@ -28,6 +30,7 @@ export interface InvoicePdfDocumentInput {
   referenceCode?: string;
   linkedOrderId?: string;
   linkedWalkInSaleId?: string;
+  customerSource?: InvoiceCustomerSource;
   customerSnapshot: InvoiceRecord['customerSnapshot'];
   items: InvoiceRecord['items'];
   itemCount: number;
@@ -321,6 +324,10 @@ export async function generateInvoicePdfBlob(
     metaRows.push(['Order Ref:', invoice.linkedOrderId]);
   } else if (invoice.linkedWalkInSaleId) {
     metaRows.push(['POS Ref:', invoice.linkedWalkInSaleId]);
+  }
+  const customerSource = normalizeInvoiceCustomerSource(invoice.customerSource);
+  if (customerSource) {
+    metaRows.push(['Customer Source:', customerSource]);
   }
 
   let rightY = badgeY + 8;

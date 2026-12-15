@@ -36,10 +36,19 @@ import {
   PricingType,
   Product,
   ProductPricingConfig,
+  ProductVariant,
   SpecialQuotationPrice,
   WalkInPaymentMethod,
   WalkInSaleRecord,
 } from '@/lib/types';
+import {
+  getEffectiveVariantsForStorefront,
+  getProductListingPriceSummary,
+  getVariantDisplayLabel,
+  getVariantSellingPriceLkr,
+  hasVariationsEnabled,
+  resolveProductVariant,
+} from '@/lib/variations';
 import {
   completeWalkInSale,
   computeWalkInPaymentState,
@@ -50,6 +59,9 @@ import {
 interface PosCartLine {
   lineId: string;
   product: Product;
+  variantId?: string;
+  variantLabel?: string;
+  sku?: string;
   quantity: number;
   pricingType: PricingType;
   specialQuotationId?: string;
@@ -118,6 +130,7 @@ export function WalkInPosModule({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [completedReceipt, setCompletedReceipt] = useState<WalkInSaleRecord | null>(null);
+  const [variantPickerProduct, setVariantPickerProduct] = useState<Product | null>(null);
 
   const stockByProductId = useMemo(() => {
     const map = new Map<string, number>();
@@ -171,7 +184,10 @@ export function WalkInPosModule({
         p.sku.toLowerCase().includes(q) ||
         (p.barcode || '').toLowerCase().includes(q) ||
         p.brand.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q)
+        p.id.toLowerCase().includes(q) ||
+        (p.variants || []).some(
+          (v) => v.label.toLowerCase().includes(q) || (v.sku || '').toLowerCase().includes(q)
+        )
       );
     });
   }, [brandFilter, categoryFilter, productQuery, products]);
@@ -182,26 +198,48 @@ export function WalkInPosModule({
       const quotes = specialQuotations.filter(
         (sq) => sq.productId === line.product.id && isSpecialQuotationCurrentlyValid(sq).valid
       );
+      const variantsEnabled = hasVariationsEnabled(line.product);
+      const matchedVariant = variantsEnabled
+        ? resolveProductVariant(
+            line.product,
+            { variantId: line.variantId, variantLabel: line.variantLabel, sku: line.sku },
+            { activeOnly: false }
+          )
+        : null;
+      const retailUnitPriceLkr = variantsEnabled
+        ? getVariantSellingPriceLkr(line.product, matchedVariant)
+        : line.product.priceLkr;
       const outcome = resolveAuthorizedProductUnitPrice({
         product: line.product,
         productPricing: cfg,
         specialQuotations: quotes,
         requestedPricingType: line.pricingType,
         quantity: line.quantity,
+        variantId: matchedVariant?.id || line.variantId,
+        variantLabel: matchedVariant?.label || line.variantLabel,
+        sku: matchedVariant?.sku || line.sku,
         specialQuotationId: line.specialQuotationId,
         customerId: customerMode === 'registered' ? selectedCustomer?.id : undefined,
         customerEmail: customerMode === 'registered' ? selectedCustomer?.email : undefined,
         customerPhone: customerMode === 'registered' ? selectedCustomer?.phone : undefined,
         allowNonRetailPrices: canUseNonRetailPricing,
       });
+      const availableStock = variantsEnabled
+        ? Math.max(0, matchedVariant?.stockQuantity ?? 0)
+        : stockByProductId.get(line.product.id) ?? 0;
+
       return {
         ...line,
-        availableStock: stockByProductId.get(line.product.id) ?? 0,
+        matchedVariant,
+        retailUnitPriceLkr,
+        resolvedVariantLabel: matchedVariant ? getVariantDisplayLabel(matchedVariant) : line.variantLabel,
+        resolvedSku: matchedVariant?.sku || line.sku || line.product.sku,
+        availableStock,
         pricingConfig: cfg,
         productQuotes: quotes,
         outcome,
-        unitPriceLkr: outcome.ok ? outcome.unitPriceLkr : line.product.priceLkr,
-        lineTotalLkr: outcome.ok ? outcome.lineTotalLkr : line.product.priceLkr * line.quantity,
+        unitPriceLkr: outcome.ok ? outcome.unitPriceLkr : retailUnitPriceLkr,
+        lineTotalLkr: outcome.ok ? outcome.lineTotalLkr : retailUnitPriceLkr * line.quantity,
       };
     });
   }, [canUseNonRetailPricing, cart, customerMode, pricingByProductId, selectedCustomer, specialQuotations, stockByProductId]);
@@ -215,6 +253,15 @@ export function WalkInPosModule({
     const map = new Map<string, number>();
     for (const line of cart) {
       map.set(line.product.id, (map.get(line.product.id) || 0) + line.quantity);
+    }
+    return map;
+  }, [cart]);
+
+  const totalQtyInCartByKey = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const line of cart) {
+      const key = `${line.product.id}::${line.variantId || ''}`;
+      map.set(key, (map.get(key) || 0) + line.quantity);
     }
     return map;
   }, [cart]);
@@ -234,22 +281,45 @@ export function WalkInPosModule({
     [clampedDiscount, effectiveAmountInput, paymentMethod, subtotalLkr]
   );
 
-  const handleAddToCart = (product: Product) => {
+  const handleAddToCart = (product: Product, chosenVariant?: ProductVariant) => {
     setError(null);
-    const available = stockByProductId.get(product.id) ?? 0;
-    const alreadyInCart = totalQtyInCartByProduct.get(product.id) || 0;
+    let selectedVariant = chosenVariant;
+    if (hasVariationsEnabled(product) && !selectedVariant) {
+      const activeVariants = getEffectiveVariantsForStorefront(product);
+      if (activeVariants.length === 0) {
+        setError(`No active variations are configured for "${product.name}".`);
+        return;
+      }
+      if (activeVariants.length === 1) {
+        selectedVariant = activeVariants[0];
+      } else {
+        setVariantPickerProduct(product);
+        return;
+      }
+    }
+
+    const available = selectedVariant
+      ? Math.max(0, selectedVariant.stockQuantity)
+      : stockByProductId.get(product.id) ?? 0;
+    const cartKey = `${product.id}::${selectedVariant?.id || ''}`;
+    const alreadyInCart = totalQtyInCartByKey.get(cartKey) || 0;
+    const displayTitle = selectedVariant ? `${product.name} (${selectedVariant.label})` : product.name;
+
     if (available <= 0) {
-      setError(`"${product.name}" is currently out of stock.`);
+      setError(`"${displayTitle}" is currently out of stock.`);
       return;
     }
     if (alreadyInCart + 1 > available) {
-      setError(`Only ${available} unit(s) of "${product.name}" available in warehouse.`);
+      setError(`Only ${available} unit(s) of "${displayTitle}" available in warehouse.`);
       return;
     }
 
     setCart((prev) => {
       const existingIdx = prev.findIndex(
-        (l) => l.product.id === product.id && l.pricingType === 'retail'
+        (l) =>
+          l.product.id === product.id &&
+          (l.variantId || '') === (selectedVariant?.id || '') &&
+          l.pricingType === 'retail'
       );
       if (existingIdx >= 0) {
         return prev.map((l, idx) =>
@@ -259,8 +329,11 @@ export function WalkInPosModule({
       return [
         ...prev,
         {
-          lineId: `${product.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          lineId: `${product.id}_${selectedVariant?.id || 'std'}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
           product,
+          variantId: selectedVariant?.id,
+          variantLabel: selectedVariant ? getVariantDisplayLabel(selectedVariant) : undefined,
+          sku: selectedVariant?.sku || product.sku,
           quantity: 1,
           pricingType: 'retail',
         },
@@ -269,18 +342,19 @@ export function WalkInPosModule({
   };
 
   const handleQtyChange = (lineId: string, nextQty: number) => {
-    const target = cart.find((l) => l.lineId === lineId);
+    const target = resolvedCart.find((l) => l.lineId === lineId);
     if (!target) return;
     if (nextQty <= 0) {
       setCart((prev) => prev.filter((l) => l.lineId !== lineId));
       return;
     }
-    const available = stockByProductId.get(target.product.id) ?? 0;
-    const otherQty = (totalQtyInCartByProduct.get(target.product.id) || 0) - target.quantity;
+    const cartKey = `${target.product.id}::${target.variantId || ''}`;
+    const available = target.availableStock;
+    const otherQty = (totalQtyInCartByKey.get(cartKey) || 0) - target.quantity;
     const maxForLine = Math.max(1, available - otherQty);
     const clamped = Math.min(maxForLine, Math.round(nextQty));
     if (nextQty > maxForLine) {
-      setError(`Stock limit reached: max ${available} unit(s) available for "${target.product.name}".`);
+      setError(`Stock limit reached: max ${available} unit(s) available for "${target.product.name}${target.resolvedVariantLabel ? ` (${target.resolvedVariantLabel})` : ''}".`);
     } else {
       setError(null);
     }
@@ -373,6 +447,9 @@ export function WalkInPosModule({
             customerPhone: customerMode === 'registered' ? selectedCustomer?.phone : undefined,
             items: cart.map((l) => ({
               productId: l.product.id,
+              variantId: l.variantId,
+              variantLabel: l.variantLabel,
+              sku: l.sku,
               quantity: l.quantity,
               pricingType: l.pricingType,
               specialQuotationId: l.specialQuotationId,
@@ -393,6 +470,9 @@ export function WalkInPosModule({
           guestPhone: customerMode === 'guest' ? guestPhone : undefined,
           items: resolvedCart.map((l) => ({
             product: l.product,
+            variantId: l.variantId,
+            variantLabel: l.resolvedVariantLabel || l.variantLabel,
+            sku: l.resolvedSku,
             quantity: l.quantity,
             pricingType: l.pricingType,
             specialQuotationId: l.specialQuotationId,
@@ -726,10 +806,17 @@ export function WalkInPosModule({
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[560px] overflow-y-auto pr-1">
                 {filteredProducts.map((product) => {
-                  const stockQty = stockByProductId.get(product.id) ?? 0;
+                  const variantsEnabled = hasVariationsEnabled(product);
+                  const activeVariants = variantsEnabled
+                    ? getEffectiveVariantsForStorefront(product)
+                    : [];
+                  const stockQty = variantsEnabled
+                    ? activeVariants.reduce((sum, v) => sum + Math.max(0, v.stockQuantity), 0)
+                    : stockByProductId.get(product.id) ?? 0;
                   const inCart = totalQtyInCartByProduct.get(product.id) || 0;
                   const remaining = Math.max(0, stockQty - inCart);
-                  const outOfStock = remaining <= 0;
+                  const outOfStock = remaining <= 0 || (variantsEnabled && activeVariants.length === 0);
+                  const priceSummary = getProductListingPriceSummary(product);
                   const prodPricingCfg = pricingByProductId.get(product.id);
                   const hasWholesale = Boolean(prodPricingCfg?.wholesaleEnabled);
                   const hasBulk = Boolean(
@@ -755,14 +842,23 @@ export function WalkInPosModule({
                             {product.sku}
                             {product.barcode ? ` · ${product.barcode}` : ''}
                           </div>
-                          <div className="text-[10px] text-[#4a554a] truncate">{product.brand}</div>
+                          <div className="text-[10px] text-[#4a554a] truncate">
+                            {product.brand}
+                            {variantsEnabled && activeVariants.length > 0 && (
+                              <span className="ml-1.5 font-bold text-[#1b5e20]">
+                                &bull; {activeVariants.length} options
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#e6ebe6]">
                         <div>
                           <div className="text-xs font-extrabold text-[#1b5e20] tabular-nums">
-                            {currency} {(product.priceLkr || 0).toLocaleString()}
+                            {priceSummary.hasPriceRange
+                              ? `${currency} ${priceSummary.minPriceLkr.toLocaleString()} – ${priceSummary.maxPriceLkr.toLocaleString()}`
+                              : `${currency} ${priceSummary.minPriceLkr.toLocaleString()}`}
                           </div>
                           <div className="flex items-center gap-1 mt-0.5">
                             <span
@@ -798,7 +894,7 @@ export function WalkInPosModule({
                           }`}
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Add</span>
+                          <span>{variantsEnabled && activeVariants.length > 1 ? 'Choose' : 'Add'}</span>
                         </button>
                       </div>
                     </div>
@@ -847,8 +943,13 @@ export function WalkInPosModule({
                           <div className="font-bold text-[#171c18] truncate">
                             {line.product.name}
                           </div>
+                          {line.resolvedVariantLabel && (
+                            <div className="text-[11px] font-semibold text-[#1b5e20] truncate">
+                              Option: {line.resolvedVariantLabel}
+                            </div>
+                          )}
                           <div className="text-[10px] font-mono text-[#717a6d]">
-                            {line.product.sku} &bull; Unit: {currency}{' '}
+                            {line.resolvedSku} &bull; Unit: {currency}{' '}
                             {line.unitPriceLkr.toLocaleString()}
                           </div>
                         </div>
@@ -885,7 +986,7 @@ export function WalkInPosModule({
                             className="h-7 px-2 rounded bg-white border border-[#e6ebe6] text-[10px] font-bold text-[#1b5e20]"
                           >
                             <option value="retail">
-                              Retail ({currency} {line.product.priceLkr.toLocaleString()})
+                              Retail ({currency} {line.retailUnitPriceLkr.toLocaleString()})
                             </option>
                             {canWholesale && cfg && (
                               <option value="wholesale">
@@ -1295,6 +1396,74 @@ export function WalkInPosModule({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Variation Selection Modal for Multi-Variant Products */}
+      {variantPickerProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/50"
+            onClick={() => setVariantPickerProduct(null)}
+          />
+          <div className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-2 border-b border-[#e6ebe6]">
+              <div>
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#388e3c]">
+                  Select Product Variation
+                </span>
+                <h3 className="text-base font-extrabold text-[#171c18]">
+                  {variantPickerProduct.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVariantPickerProduct(null)}
+                className="p-1 rounded-lg hover:bg-[#f5f7f5]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {getEffectiveVariantsForStorefront(variantPickerProduct).map((variant) => {
+                const cartKey = `${variantPickerProduct.id}::${variant.id}`;
+                const inCart = totalQtyInCartByKey.get(cartKey) || 0;
+                const remaining = Math.max(0, variant.stockQuantity - inCart);
+                const disabled = remaining <= 0;
+                const price = getVariantSellingPriceLkr(variantPickerProduct, variant);
+                return (
+                  <button
+                    key={variant.id}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      handleAddToCart(variantPickerProduct, variant);
+                      setVariantPickerProduct(null);
+                    }}
+                    className={`w-full p-3 rounded-xl border text-left transition-colors flex items-center justify-between gap-3 text-xs ${
+                      disabled
+                        ? 'border-[#e6ebe6] bg-[#f5f7f5] opacity-60 cursor-not-allowed'
+                        : 'border-[#e6ebe6] bg-[#f5f7f5]/60 hover:bg-[#e8f5e9] hover:border-[#81c784]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-[#171c18]">
+                        {getVariantDisplayLabel(variant)}
+                      </div>
+                      <div className="text-[10px] font-mono text-[#717a6d]">
+                        {variant.sku || variantPickerProduct.sku} &bull;{' '}
+                        {disabled ? 'Out of stock' : `${remaining} remaining`}
+                      </div>
+                    </div>
+                    <div className="font-extrabold text-[#1b5e20] tabular-nums shrink-0">
+                      {currency} {price.toLocaleString()}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
       )}
 
