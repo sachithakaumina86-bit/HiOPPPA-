@@ -490,7 +490,11 @@ export interface CartItem {
   updatedAt?: string;
 }
 
-export type PricingType = 'retail' | 'wholesale' | 'bulk' | 'special_quotation';
+export type PricingType = 'retail' | 'wholesale' | 'bulk' | 'special' | 'special_quotation';
+
+export type PricingRequestMode = 'auto' | PricingType;
+
+export type CustomerClassification = 'retail' | 'wholesale';
 
 export interface BulkPriceTier {
   id: string;
@@ -498,6 +502,22 @@ export interface BulkPriceTier {
   minQty: number;
   maxQty: number | null;
   unitPriceLkr: number;
+}
+
+export interface VariantPricingOverride {
+  wholesaleEnabled?: boolean;
+  wholesalePriceLkr?: number;
+  wholesaleMinQty?: number;
+  bulkEnabled?: boolean;
+  bulkTiers?: BulkPriceTier[];
+  specialPriceEnabled?: boolean;
+  specialPriceLkr?: number;
+  specialPriceStartDate?: string;
+  specialPriceEndDate?: string;
+  specialPriceLabel?: string;
+  quotationEnabled?: boolean;
+  quotationPriceLkr?: number;
+  quotationNotes?: string;
 }
 
 export interface ProductPricingConfig {
@@ -510,6 +530,15 @@ export interface ProductPricingConfig {
   wholesaleMinQty: number;
   bulkEnabled: boolean;
   bulkTiers: BulkPriceTier[];
+  specialPriceEnabled?: boolean;
+  specialPriceLkr?: number;
+  specialPriceStartDate?: string;
+  specialPriceEndDate?: string;
+  specialPriceLabel?: string;
+  quotationEnabled?: boolean;
+  quotationPriceLkr?: number;
+  quotationNotes?: string;
+  variantOverrides?: Record<string, VariantPricingOverride>;
   notes?: string;
   updatedByUid?: string;
   updatedByEmail?: string;
@@ -522,6 +551,8 @@ export interface SpecialQuotationPrice {
   productId: string;
   productSku: string;
   productName: string;
+  variantId?: string;
+  variantLabel?: string;
   customerId?: string;
   customerName: string;
   customerEmail?: string;
@@ -558,6 +589,8 @@ export interface OrderItem {
   pricingTierLabel?: string;
   specialQuotationId?: string;
   eligibilityRef?: string;
+  eligibilityReason?: string;
+  customNegotiatedPrice?: boolean;
   listUnitPriceLkr?: number;
   discountAppliedLkr?: number;
 }
@@ -750,6 +783,7 @@ export interface CustomerRecord {
   walkInSpentLkr?: number;
   outstandingBalanceLkr?: number;
   customerSource?: 'website' | 'walk_in' | 'omnichannel';
+  customerClassification?: CustomerClassification;
   loyaltyTier: 'standard' | 'silver' | 'vip';
   notes?: string;
   lastOrderAt?: string;
@@ -779,6 +813,8 @@ export interface WalkInSaleItem {
   pricingType?: PricingType;
   pricingTierLabel?: string;
   specialQuotationId?: string;
+  eligibilityReason?: string;
+  customNegotiatedPrice?: boolean;
   discountAppliedLkr?: number;
 }
 
@@ -1124,6 +1160,8 @@ export interface InvoiceItemRecord {
   pricingType?: PricingType;
   pricingTierLabel?: string;
   specialQuotationId?: string;
+  eligibilityReason?: string;
+  customNegotiatedPrice?: boolean;
 }
 
 export interface InvoiceCustomerSnapshot {

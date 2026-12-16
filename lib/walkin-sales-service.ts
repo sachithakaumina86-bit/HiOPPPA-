@@ -29,8 +29,10 @@ import {
 } from './security';
 import {
   AvailabilityStatus,
+  CustomerClassification,
   CustomerRecord,
   InventoryItem,
+  PricingRequestMode,
   PricingType,
   Product,
   ProductPricingConfig,
@@ -161,6 +163,7 @@ export async function saveWalkInCustomer(
     loyaltyTier?: CustomerRecord['loyaltyTier'];
     notes?: string;
     customerSource?: CustomerRecord['customerSource'];
+    customerClassification?: CustomerClassification;
   },
   existingCustomers: CustomerRecord[],
   actor: ManagementActor
@@ -201,6 +204,12 @@ export async function saveWalkInCustomer(
     const snap = await getDoc(refDoc);
     const existing = snap.exists() ? normalizeDoc<CustomerRecord>(snap.data(), snap.id) : null;
     const loyaltyTier = input.loyaltyTier || existing?.loyaltyTier || 'standard';
+    const customerClassification: CustomerClassification | undefined =
+      input.customerClassification === 'wholesale'
+        ? 'wholesale'
+        : input.customerClassification === 'retail'
+        ? 'retail'
+        : existing?.customerClassification;
     const customerSource =
       existing?.customerSource === 'website' && input.customerSource === 'walk_in'
         ? 'omnichannel'
@@ -221,6 +230,7 @@ export async function saveWalkInCustomer(
       walkInSpentLkr: existing?.walkInSpentLkr ?? 0,
       outstandingBalanceLkr: existing?.outstandingBalanceLkr ?? 0,
       customerSource,
+      customerClassification,
       loyaltyTier,
       notes: cleanNotes,
       lastOrderAt: existing?.lastOrderAt || new Date().toISOString(),
@@ -254,6 +264,7 @@ export async function saveWalkInCustomer(
       walkInSpentLkr: existing?.walkInSpentLkr ?? 0,
       outstandingBalanceLkr: existing?.outstandingBalanceLkr ?? 0,
       customerSource,
+      ...(customerClassification ? { customerClassification } : {}),
       loyaltyTier,
       notes: cleanNotes,
       lastOrderAt: existing?.lastOrderAt || new Date().toISOString(),
@@ -314,8 +325,9 @@ export interface WalkInCartLineInput {
   variantLabel?: string;
   sku?: string;
   quantity: number;
-  pricingType?: PricingType;
+  pricingType?: PricingRequestMode;
   specialQuotationId?: string;
+  customNegotiatedUnitPriceLkr?: number;
   validatedUnitPriceLkr?: number;
   validatedTierLabel?: string;
 }
@@ -356,9 +368,9 @@ export async function completeWalkInSale(
   const pricingCache = new Map<string, ProductPricingConfig | null>();
   const specialQuoteCache = new Map<string, SpecialQuotationPrice | null>();
   for (const line of params.items) {
-    const pType = line.pricingType || 'retail';
+    const pType: PricingRequestMode = line.pricingType || 'retail';
     const pid = toExactDocId(line.product.id) || toSafeId(line.product.id, 'prod');
-    if ((pType === 'wholesale' || pType === 'bulk') && !pricingCache.has(pid)) {
+    if (pType !== 'retail' && !pricingCache.has(pid)) {
       const snap = await getDoc(doc(db, 'productPricing', pid));
       pricingCache.set(pid, snap.exists() ? (snap.data() as ProductPricingConfig) : null);
     }
@@ -375,6 +387,10 @@ export async function completeWalkInSale(
     params.customerType === 'registered' && params.customer
       ? toExactDocId(params.customer.id) || toSafeId(params.customer.id, 'cust')
       : undefined;
+  const customerClassification: CustomerClassification =
+    params.customerType === 'registered' && params.customer?.customerClassification === 'wholesale'
+      ? 'wholesale'
+      : 'retail';
   const customerName =
     params.customerType === 'registered' && params.customer
       ? sanitizeSingleLine(params.customer.name, 120)
@@ -392,7 +408,7 @@ export async function completeWalkInSale(
   let itemCount = 0;
   const saleItems: WalkInSaleItem[] = params.items.map((entry, idx) => {
     const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
-    const pType: PricingType = entry.pricingType || 'retail';
+    const pType: PricingRequestMode = entry.pricingType || 'retail';
     const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
     const quoteObj = entry.specialQuotationId
       ? specialQuoteCache.get(
@@ -431,9 +447,11 @@ export async function completeWalkInSale(
       variantLabel: matchedVariant?.label || entry.variantLabel,
       sku: matchedVariant?.sku || entry.sku,
       specialQuotationId: entry.specialQuotationId,
+      customNegotiatedUnitPriceLkr: entry.customNegotiatedUnitPriceLkr,
       customerId,
       customerEmail,
       customerPhone,
+      customerClassification,
       allowNonRetailPrices: true,
     });
 
@@ -477,6 +495,10 @@ export async function completeWalkInSale(
       lineTotalLkr: resolved.lineTotalLkr,
       pricingType: resolved.pricingType,
       pricingTierLabel: sanitizeSingleLine(entry.validatedTierLabel || resolved.tierLabel, 120),
+      eligibilityReason: resolved.eligibilityReason
+        ? sanitizeSingleLine(resolved.eligibilityReason, 200)
+        : undefined,
+      customNegotiatedPrice: resolved.customNegotiatedPrice ? true : undefined,
       specialQuotationId: resolved.specialQuotationId,
       discountAppliedLkr: resolved.discountAppliedLkr,
     });
@@ -803,6 +825,7 @@ export async function completeWalkInSale(
             walkInSpentLkr: nextWalkInSpent,
             outstandingBalanceLkr: nextOutstanding,
             customerSource: nextSource,
+            customerClassification: prev.customerClassification,
             loyaltyTier:
               nextTotalSpent >= 75000 ? 'vip' : nextTotalSpent >= 25000 ? 'silver' : 'standard',
             notes: prev.notes || '',

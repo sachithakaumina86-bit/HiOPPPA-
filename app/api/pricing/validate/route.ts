@@ -4,7 +4,8 @@ import { resolveAuthorizedProductUnitPrice } from '@/lib/pricing-utils';
 import { sanitizePhone, sanitizeSingleLine } from '@/lib/security';
 import {
   BulkPriceTier,
-  PricingType,
+  CustomerClassification,
+  PricingRequestMode,
   Product,
   ProductPricingConfig,
   SpecialQuotationPrice,
@@ -23,14 +24,16 @@ interface PricingLineRequest {
   variantId?: string;
   variantLabel?: string;
   sku?: string;
-  pricingType?: PricingType;
+  pricingType?: PricingRequestMode;
   specialQuotationId?: string;
+  customNegotiatedUnitPriceLkr?: number;
 }
 
 interface PricingValidateRequest {
   customerId?: string;
   customerEmail?: string;
   customerPhone?: string;
+  customerClassification?: CustomerClassification;
   items: PricingLineRequest[];
 }
 
@@ -76,7 +79,9 @@ async function fetchAuthorizedDoc(
   collectionName: string,
   docId: string,
   idToken: string
-): Promise<{ status: 'ok'; data: Record<string, unknown> } | { status: 'not_found' } | { status: 'denied' }> {
+): Promise<
+  { status: 'ok'; data: Record<string, unknown> } | { status: 'not_found' } | { status: 'denied' }
+> {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(docId)) {
     return { status: 'not_found' };
   }
@@ -109,10 +114,16 @@ export async function POST(req: NextRequest) {
 
   const verification = await verifyFirebaseIdToken(idToken);
   if (verification.status === 'invalid') {
-    return NextResponse.json({ error: 'Invalid or expired authentication session.' }, { status: 401 });
+    return NextResponse.json(
+      { error: 'Invalid or expired authentication session.' },
+      { status: 401 }
+    );
   }
   if (verification.status === 'error') {
-    return NextResponse.json({ error: 'Authentication service temporarily unavailable.' }, { status: 503 });
+    return NextResponse.json(
+      { error: 'Authentication service temporarily unavailable.' },
+      { status: 503 }
+    );
   }
 
   const claims = verification.user;
@@ -133,7 +144,9 @@ export async function POST(req: NextRequest) {
       (dirAccess.permissions.orders?.view &&
         (dirAccess.permissions.orders?.create || dirAccess.permissions.orders?.edit)) ||
         (dirAccess.permissions.walkInSales?.view &&
-          (dirAccess.permissions.walkInSales?.create || dirAccess.permissions.walkInSales?.edit))
+          (dirAccess.permissions.walkInSales?.create || dirAccess.permissions.walkInSales?.edit)) ||
+        (dirAccess.permissions.invoices?.view &&
+          (dirAccess.permissions.invoices?.create || dirAccess.permissions.invoices?.edit))
     );
     if (!canCreateOrders && !canUseNonRetailPricing) {
       return NextResponse.json(
@@ -156,6 +169,22 @@ export async function POST(req: NextRequest) {
     const customerEmail = sanitizeSingleLine(body.customerEmail || '', 160).toLowerCase();
     const customerPhone = sanitizePhone(body.customerPhone || '');
 
+    // Verify customer classification from CRM document when customerId is provided
+    let verifiedClassification: CustomerClassification =
+      body.customerClassification === 'wholesale' ? 'wholesale' : 'retail';
+    if (customerId) {
+      const custRes = await fetchAuthorizedDoc('customers', customerId, idToken);
+      if (custRes.status === 'ok') {
+        verifiedClassification =
+          custRes.data.customerClassification === 'wholesale' ? 'wholesale' : 'retail';
+      } else {
+        verifiedClassification = 'retail';
+      }
+    } else {
+      // Unregistered / walk-in guest cannot self-claim wholesale classification in auto mode
+      verifiedClassification = 'retail';
+    }
+
     const validatedLines = [];
     let subtotalLkr = 0;
     let totalDiscountLkr = 0;
@@ -167,13 +196,20 @@ export async function POST(req: NextRequest) {
       const variantId = sanitizeSingleLine(line?.variantId || '', 80);
       const variantLabel = sanitizeSingleLine(line?.variantLabel || '', 120);
       const sku = sanitizeSingleLine(line?.sku || '', 64);
-      const requestedPricingType: PricingType =
+      const requestedPricingType: PricingRequestMode =
+        line?.pricingType === 'auto' ||
         line?.pricingType === 'wholesale' ||
         line?.pricingType === 'bulk' ||
+        line?.pricingType === 'special' ||
         line?.pricingType === 'special_quotation'
           ? line.pricingType
           : 'retail';
       const specialQuotationId = sanitizeSingleLine(line?.specialQuotationId || '', 128);
+      const customNegotiatedUnitPriceLkr =
+        typeof line?.customNegotiatedUnitPriceLkr === 'number' &&
+        Number.isFinite(line.customNegotiatedUnitPriceLkr)
+          ? Math.round(line.customNegotiatedUnitPriceLkr)
+          : undefined;
 
       if (requestedPricingType !== 'retail' && !canUseNonRetailPricing) {
         return NextResponse.json(
@@ -200,11 +236,11 @@ export async function POST(req: NextRequest) {
       }
 
       let productPricing: ProductPricingConfig | null = null;
-      if (requestedPricingType === 'wholesale' || requestedPricingType === 'bulk') {
+      if (requestedPricingType !== 'retail') {
         const pricingRes = await fetchAuthorizedDoc('productPricing', product.id, idToken);
         if (pricingRes.status === 'denied') {
           return NextResponse.json(
-            { error: 'Access denied to product wholesale/bulk pricing configuration.' },
+            { error: 'Access denied to product private pricing configuration.' },
             { status: 403 }
           );
         }
@@ -220,13 +256,7 @@ export async function POST(req: NextRequest) {
       }
 
       const specialQuotes: SpecialQuotationPrice[] = [];
-      if (requestedPricingType === 'special_quotation') {
-        if (!specialQuotationId) {
-          return NextResponse.json(
-            { error: `Select an authorized special quotation for "${product.name}".` },
-            { status: 400 }
-          );
-        }
+      if (requestedPricingType === 'special_quotation' && specialQuotationId) {
         const quoteRes = await fetchAuthorizedDoc('specialQuotations', specialQuotationId, idToken);
         if (quoteRes.status === 'denied') {
           return NextResponse.json(
@@ -249,9 +279,11 @@ export async function POST(req: NextRequest) {
         variantLabel,
         sku,
         specialQuotationId,
+        customNegotiatedUnitPriceLkr,
         customerId,
         customerEmail,
         customerPhone,
+        customerClassification: verifiedClassification,
         allowNonRetailPrices: canUseNonRetailPricing,
       });
 
@@ -272,6 +304,9 @@ export async function POST(req: NextRequest) {
         pricingTierLabel: outcome.tierLabel,
         specialQuotationId: outcome.specialQuotationId,
         eligibilityRef: outcome.eligibilityRef,
+        eligibilityReason: outcome.eligibilityReason,
+        configScope: outcome.configScope,
+        customNegotiatedPrice: outcome.customNegotiatedPrice,
         listUnitPriceLkr: outcome.listUnitPriceLkr,
         unitPrice: outcome.unitPriceLkr,
         lineTotal: outcome.lineTotalLkr,
@@ -281,6 +316,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       validated: true,
+      customerClassification: verifiedClassification,
       subtotalLkr,
       totalDiscountLkr,
       items: validatedLines,

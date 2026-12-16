@@ -42,6 +42,7 @@ import { exportToSafeCsv, ManagementActor } from '@/lib/management-service';
 import { toSafeUserMessage } from '@/lib/security';
 import {
   BusinessSettings,
+  CustomerClassification,
   CustomerRecord,
   InvoiceRecord,
   OrderRecord,
@@ -104,6 +105,7 @@ export function CustomersModule({
   const [district, setDistrict] = useState('Matara');
   const [city, setCity] = useState('Matara');
   const [tier, setTier] = useState<CustomerRecord['loyaltyTier']>('standard');
+  const [classification, setClassification] = useState<CustomerClassification>('retail');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -420,6 +422,7 @@ export function CustomersModule({
     setDistrict(cust?.district || 'Matara');
     setCity(cust?.city || 'Matara');
     setTier(cust?.loyaltyTier || 'standard');
+    setClassification(cust?.customerClassification || 'retail');
     setNotes(cust?.notes || '');
     setError(null);
     setModalOpen(true);
@@ -448,6 +451,7 @@ export function CustomersModule({
           district: district.trim() || 'Matara',
           city: city.trim() || 'Matara',
           loyaltyTier: tier,
+          customerClassification: classification,
           notes,
           customerSource: editingId ? undefined : 'walk_in',
         },
@@ -529,12 +533,23 @@ export function CustomersModule({
                         'Email',
                         'City',
                         'District',
+                        'Classification',
                         'Orders',
                         'Spent (LKR)',
                         'Outstanding (LKR)',
                         'Tier',
                       ]
-                    : ['Name', 'Mobile', 'Email', 'City', 'District', 'Orders', 'Spent (LKR)', 'Tier'],
+                    : [
+                        'Name',
+                        'Mobile',
+                        'Email',
+                        'City',
+                        'District',
+                        'Classification',
+                        'Orders',
+                        'Spent (LKR)',
+                        'Tier',
+                      ],
                   mergedCustomers.map((c) =>
                     canViewWalkIn
                       ? [
@@ -543,6 +558,7 @@ export function CustomersModule({
                           c.email || '',
                           c.city || '',
                           c.district || '',
+                          (c.customerClassification || 'retail').toUpperCase(),
                           c.computedOrdersCount,
                           c.computedTotalSpent,
                           c.computedOutstanding,
@@ -554,6 +570,7 @@ export function CustomersModule({
                           c.email || '',
                           c.city || '',
                           c.district || '',
+                          (c.customerClassification || 'retail').toUpperCase(),
                           c.computedOrdersCount,
                           c.computedTotalSpent,
                           c.loyaltyTier,
@@ -616,8 +633,13 @@ export function CustomersModule({
                         }}
                         className="text-left group"
                       >
-                        <div className="font-bold text-[#171c18] group-hover:text-[#1b5e20] group-hover:underline">
-                          {c.name}
+                        <div className="font-bold text-[#171c18] group-hover:text-[#1b5e20] group-hover:underline flex items-center gap-1.5 flex-wrap">
+                          <span>{c.name}</span>
+                          {c.customerClassification === 'wholesale' && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#1b5e20] text-white text-[9px] font-extrabold uppercase tracking-wider">
+                              Wholesale
+                            </span>
+                          )}
                         </div>
                         {c.email && (
                           <div className="text-[11px] text-[#717a6d]">{c.email}</div>
@@ -771,7 +793,18 @@ export function CustomersModule({
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
+                <label className="font-bold block mb-1">Customer Classification</label>
+                <select
+                  value={classification}
+                  onChange={(e) => setClassification(e.target.value as CustomerClassification)}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                >
+                  <option value="retail">Retail Customer</option>
+                  <option value="wholesale">Wholesale Account</option>
+                </select>
+              </div>
+              <div>
                 <label className="font-bold block mb-1">Loyalty Tier</label>
                 <select
                   value={tier}
@@ -832,6 +865,15 @@ export function CustomersModule({
                   </h3>
                   <span className="px-2 py-0.5 rounded bg-[#e8f5e9] text-[#1b5e20] text-[10px] font-extrabold uppercase">
                     {historyCustomer.loyaltyTier}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                      historyCustomer.customerClassification === 'wholesale'
+                        ? 'bg-[#1b5e20] text-white'
+                        : 'bg-white border border-[#e6ebe6] text-[#4a554a]'
+                    }`}
+                  >
+                    {historyCustomer.customerClassification === 'wholesale' ? 'Wholesale Account' : 'Retail Customer'}
                   </span>
                   {historyCustomer.customerSource && (
                     <span className="px-2 py-0.5 rounded bg-white border border-[#e6ebe6] text-[#4a554a] text-[10px] font-bold uppercase">

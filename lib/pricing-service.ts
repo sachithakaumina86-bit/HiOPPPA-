@@ -16,11 +16,20 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import { ManagementActor, writeAuditLog } from './management-service';
 import {
   validateBulkTiers,
+  validateQuotationReferenceConfig,
+  validateSpecialPriceConfig,
   validateSpecialQuotationInput,
+  validateVariantPricingOverrides,
   validateWholesaleConfig,
 } from './pricing-utils';
 import { sanitizePhone, sanitizePlainText, sanitizeSingleLine, toSafeUserMessage } from './security';
-import { BulkPriceTier, Product, ProductPricingConfig, SpecialQuotationPrice } from './types';
+import {
+  BulkPriceTier,
+  Product,
+  ProductPricingConfig,
+  SpecialQuotationPrice,
+  VariantPricingOverride,
+} from './types';
 
 export function subscribeProductPricingConfigs(
   callback: (items: ProductPricingConfig[]) => void,
@@ -35,6 +44,10 @@ export function subscribeProductPricingConfigs(
         return {
           ...normalized,
           bulkTiers: Array.isArray(normalized.bulkTiers) ? normalized.bulkTiers : [],
+          variantOverrides:
+            normalized.variantOverrides && typeof normalized.variantOverrides === 'object'
+              ? normalized.variantOverrides
+              : undefined,
         };
       });
       callback(items);
@@ -66,10 +79,20 @@ function summarizePricingConfig(cfg?: Partial<ProductPricingConfig> | null): str
   const wPart = cfg.wholesaleEnabled
     ? `wholesale=Rs.${cfg.wholesalePriceLkr}/min:${cfg.wholesaleMinQty}`
     : 'wholesale=off';
-  const bPart = cfg.bulkEnabled
-    ? `bulk=${(cfg.bulkTiers || []).length}tiers`
-    : 'bulk=off';
-  return `${wPart}; ${bPart}`;
+  const bPart = cfg.bulkEnabled ? `bulk=${(cfg.bulkTiers || []).length}tiers` : 'bulk=off';
+  const sPart = cfg.specialPriceEnabled
+    ? `special=Rs.${cfg.specialPriceLkr || 0}${
+        cfg.specialPriceStartDate || cfg.specialPriceEndDate
+          ? `(${cfg.specialPriceStartDate || '*'}..${cfg.specialPriceEndDate || '*'})`
+          : ''
+      }`
+    : 'special=off';
+  const qPart = cfg.quotationEnabled
+    ? `quoteRef=Rs.${cfg.quotationPriceLkr || 0}`
+    : 'quoteRef=off';
+  const vCount = cfg.variantOverrides ? Object.keys(cfg.variantOverrides).length : 0;
+  const vPart = vCount > 0 ? `; varOverrides=${vCount}` : '';
+  return `${wPart}; ${bPart}; ${sPart}; ${qPart}${vPart}`;
 }
 
 export async function saveProductPricingConfig(
@@ -80,6 +103,15 @@ export async function saveProductPricingConfig(
     wholesaleMinQty: number;
     bulkEnabled: boolean;
     bulkTiers: BulkPriceTier[];
+    specialPriceEnabled?: boolean;
+    specialPriceLkr?: number;
+    specialPriceStartDate?: string;
+    specialPriceEndDate?: string;
+    specialPriceLabel?: string;
+    quotationEnabled?: boolean;
+    quotationPriceLkr?: number;
+    quotationNotes?: string;
+    variantOverrides?: Record<string, VariantPricingOverride>;
     notes?: string;
   },
   actor: ManagementActor
@@ -100,11 +132,37 @@ export async function saveProductPricingConfig(
     throw new Error(bulkValidation.errors[0]);
   }
 
+  const specialValidation = validateSpecialPriceConfig({
+    specialPriceEnabled: params.specialPriceEnabled,
+    specialPriceLkr: params.specialPriceLkr,
+    specialPriceStartDate: params.specialPriceStartDate,
+    specialPriceEndDate: params.specialPriceEndDate,
+    specialPriceLabel: params.specialPriceLabel,
+  });
+  if (!specialValidation.valid) {
+    throw new Error(specialValidation.errors[0]);
+  }
+
+  const quotationValidation = validateQuotationReferenceConfig({
+    quotationEnabled: params.quotationEnabled,
+    quotationPriceLkr: params.quotationPriceLkr,
+    quotationNotes: params.quotationNotes,
+  });
+  if (!quotationValidation.valid) {
+    throw new Error(quotationValidation.errors[0]);
+  }
+
+  const variantValidation = validateVariantPricingOverrides(params.variantOverrides);
+  if (!variantValidation.valid) {
+    throw new Error(variantValidation.errors[0]);
+  }
+
   const refDoc = doc(db, 'productPricing', safeId);
 
   try {
     const prevSnap = await getDoc(refDoc);
     const prevData = prevSnap.exists() ? (prevSnap.data() as ProductPricingConfig) : null;
+    const hasVariantOverrides = Object.keys(variantValidation.normalizedOverrides).length > 0;
 
     const payload = stripUndefined({
       id: safeId,
@@ -116,6 +174,19 @@ export async function saveProductPricingConfig(
       wholesaleMinQty: wholesaleValidation.normalizedMinQty,
       bulkEnabled: Boolean(params.bulkEnabled),
       bulkTiers: bulkValidation.normalizedTiers,
+      specialPriceEnabled: specialValidation.normalized.specialPriceEnabled,
+      specialPriceLkr: specialValidation.normalized.specialPriceLkr,
+      specialPriceStartDate: specialValidation.normalized.specialPriceStartDate,
+      specialPriceEndDate: specialValidation.normalized.specialPriceEndDate,
+      specialPriceLabel: specialValidation.normalized.specialPriceLabel
+        ? sanitizeSingleLine(specialValidation.normalized.specialPriceLabel, 80)
+        : undefined,
+      quotationEnabled: quotationValidation.normalized.quotationEnabled,
+      quotationPriceLkr: quotationValidation.normalized.quotationPriceLkr,
+      quotationNotes: quotationValidation.normalized.quotationNotes
+        ? sanitizePlainText(quotationValidation.normalized.quotationNotes, 400)
+        : undefined,
+      variantOverrides: hasVariantOverrides ? variantValidation.normalizedOverrides : undefined,
       notes: sanitizePlainText(params.notes || '', 500),
       updatedByUid: actor.uid,
       updatedByEmail: sanitizeSingleLine(actor.email, 160),
@@ -131,6 +202,13 @@ export async function saveProductPricingConfig(
       wholesaleMinQty: wholesaleValidation.normalizedMinQty,
       bulkEnabled: Boolean(params.bulkEnabled),
       bulkTiers: bulkValidation.normalizedTiers,
+      specialPriceEnabled: specialValidation.normalized.specialPriceEnabled,
+      specialPriceLkr: specialValidation.normalized.specialPriceLkr,
+      specialPriceStartDate: specialValidation.normalized.specialPriceStartDate,
+      specialPriceEndDate: specialValidation.normalized.specialPriceEndDate,
+      quotationEnabled: quotationValidation.normalized.quotationEnabled,
+      quotationPriceLkr: quotationValidation.normalized.quotationPriceLkr,
+      variantOverrides: hasVariantOverrides ? variantValidation.normalizedOverrides : undefined,
     });
 
     await writeAuditLog({
@@ -139,7 +217,7 @@ export async function saveProductPricingConfig(
       action: prevSnap.exists() ? 'update' : 'create',
       entityType: 'productPricing',
       entityId: safeId,
-      summary: `${prevSnap.exists() ? 'Updated' : 'Configured'} private pricing for "${params.product.name}" (Retail Rs. ${Math.round(params.product.priceLkr).toLocaleString()} untouched; ${nextSummary}).`,
+      summary: `${prevSnap.exists() ? 'Updated' : 'Configured'} 5-tier pricing for "${params.product.name}" (Retail Rs. ${Math.round(params.product.priceLkr).toLocaleString()} untouched; ${nextSummary}).`,
       previousValues: prevData ? summarizePricingConfig(prevData) : 'retail-only',
       updatedValues: nextSummary,
     });
@@ -152,6 +230,8 @@ export async function saveSpecialQuotationPrice(
   params: {
     id?: string;
     product: Product;
+    variantId?: string;
+    variantLabel?: string;
     customerId?: string;
     customerName: string;
     customerEmail?: string;
@@ -168,6 +248,8 @@ export async function saveSpecialQuotationPrice(
 ): Promise<void> {
   const validation = validateSpecialQuotationInput({
     productId: params.product.id,
+    variantId: params.variantId,
+    variantLabel: params.variantLabel,
     customerName: params.customerName,
     arrangementLabel: params.arrangementLabel,
     customerId: params.customerId,
@@ -199,6 +281,8 @@ export async function saveSpecialQuotationPrice(
       productId: toSafeId(params.product.id, 'prod'),
       productSku: sanitizeSingleLine(params.product.sku || params.product.id.toUpperCase(), 64),
       productName: sanitizeSingleLine(params.product.name, 200),
+      variantId: norm.variantId ? sanitizeSingleLine(norm.variantId, 80) : undefined,
+      variantLabel: norm.variantLabel ? sanitizeSingleLine(norm.variantLabel, 120) : undefined,
       customerId: norm.customerId ? sanitizeSingleLine(norm.customerId, 128) : undefined,
       customerName: sanitizeSingleLine(norm.customerName, 120),
       customerEmail: norm.customerEmail ? sanitizeSingleLine(norm.customerEmail, 160) : undefined,
@@ -220,14 +304,15 @@ export async function saveSpecialQuotationPrice(
 
     await setDoc(refDoc, payload, { merge: false });
 
-    const nextStr = `price=Rs.${norm.unitPriceLkr}, min=${norm.minQty}, active=${norm.active}, target=${norm.customerName}`;
+    const varTag = norm.variantLabel ? ` [${norm.variantLabel}]` : '';
+    const nextStr = `price=Rs.${norm.unitPriceLkr}, min=${norm.minQty}, active=${norm.active}, target=${norm.customerName}${varTag}`;
     await writeAuditLog({
       actor,
       module: 'pricing',
       action: prevSnap.exists() ? 'update' : 'create',
       entityType: 'specialQuotations',
       entityId: safeId,
-      summary: `${prevSnap.exists() ? 'Updated' : 'Created'} special quotation for "${params.product.name}" (${norm.arrangementLabel}: Rs. ${norm.unitPriceLkr.toLocaleString()}, min ${norm.minQty}).`,
+      summary: `${prevSnap.exists() ? 'Updated' : 'Created'} special quotation for "${params.product.name}"${varTag} (${norm.arrangementLabel}: Rs. ${norm.unitPriceLkr.toLocaleString()}, min ${norm.minQty}).`,
       previousValues: prevData
         ? `price=Rs.${prevData.unitPriceLkr}, min=${prevData.minQty}, active=${prevData.active}`
         : undefined,

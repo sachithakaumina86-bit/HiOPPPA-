@@ -34,6 +34,8 @@ import {
 } from '@/lib/management-service';
 import {
   formatPricingTypeLabel,
+  getEffectiveProductPricingForVariant,
+  isSpecialPriceCurrentlyValid,
   isSpecialQuotationCurrentlyValid,
   resolveAuthorizedProductUnitPrice,
 } from '@/lib/pricing-utils';
@@ -47,12 +49,14 @@ import {
 } from '@/lib/variations';
 import {
   AuditLogRecord,
+  CustomerClassification,
+  CustomerRecord,
   InvoiceRecord,
   OrderRecord,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
-  PricingType,
+  PricingRequestMode,
   ProductPricingConfig,
   SpecialQuotationPrice,
 } from '@/lib/types';
@@ -85,12 +89,14 @@ const DATE_PRESETS: { key: DateFilterPreset; label: string }[] = [
 
 export function OrdersModule({
   orders,
+  customers = [],
   auditLogs = [],
   productPricingConfigs = [],
   specialQuotations = [],
   invoices = [],
 }: {
   orders: OrderRecord[];
+  customers?: CustomerRecord[];
   auditLogs?: AuditLogRecord[];
   productPricingConfigs?: ProductPricingConfig[];
   specialQuotations?: SpecialQuotationPrice[];
@@ -127,6 +133,9 @@ export function OrdersModule({
   const [newCustomerName, setNewCustomerName] = useState('');
   const [newCustomerPhone, setNewCustomerPhone] = useState('');
   const [newCustomerEmail, setNewCustomerEmail] = useState('');
+  const [newCustomerClassification, setNewCustomerClassification] =
+    useState<CustomerClassification>('retail');
+  const [classificationTouched, setClassificationTouched] = useState(false);
   const [newDistrict, setNewDistrict] = useState('Colombo');
   const [newCity, setNewCity] = useState('Colombo');
   const [newAddress, setNewAddress] = useState('');
@@ -141,8 +150,9 @@ export function OrdersModule({
       variantLabel?: string;
       sku?: string;
       quantity: number;
-      pricingType: PricingType;
+      pricingType: PricingRequestMode;
       specialQuotationId?: string;
+      customNegotiatedUnitPriceLkr?: number;
     }[]
   >([]);
   const [creating, setCreating] = useState(false);
@@ -268,6 +278,24 @@ export function OrdersModule({
     await commitOrderUpdate();
   };
 
+  const matchedCustomerProfile = useMemo(() => {
+    const cleanPhoneDigits = newCustomerPhone.replace(/\D/g, '').slice(-9);
+    const cleanEmail = newCustomerEmail.trim().toLowerCase();
+    if (!cleanPhoneDigits && !cleanEmail) return null;
+    return (
+      customers.find((c) => {
+        const cDigits = (c.phone || '').replace(/\D/g, '').slice(-9);
+        const phoneMatch = cleanPhoneDigits.length >= 7 && cDigits && cDigits === cleanPhoneDigits;
+        const emailMatch = cleanEmail && c.email && c.email.toLowerCase() === cleanEmail;
+        return phoneMatch || emailMatch;
+      }) || null
+    );
+  }, [customers, newCustomerEmail, newCustomerPhone]);
+
+  const effectiveManualClassification: CustomerClassification = classificationTouched
+    ? newCustomerClassification
+    : matchedCustomerProfile?.customerClassification || newCustomerClassification;
+
   const buildDefaultLineForProduct = (prod: (typeof products)[number]) => {
     const activeVars = hasVariationsEnabled(prod) ? getEffectiveVariantsForStorefront(prod) : [];
     const defaultVar = activeVars.find((v) => v.stockQuantity > 0) || activeVars[0];
@@ -277,7 +305,7 @@ export function OrdersModule({
       variantLabel: defaultVar ? getVariantDisplayLabel(defaultVar) : undefined,
       sku: defaultVar?.sku || prod.sku,
       quantity: 1,
-      pricingType: 'retail' as PricingType,
+      pricingType: 'retail' as PricingRequestMode,
     };
   };
 
@@ -291,7 +319,7 @@ export function OrdersModule({
     return draftLines.map((line) => {
       const prod = products.find((p) => p.id === line.productId);
       if (!prod) return { ok: false as const, error: 'Product not found.' };
-      const pType: PricingType = canUseTieredPricing ? line.pricingType || 'retail' : 'retail';
+      const pType: PricingRequestMode = canUseTieredPricing ? line.pricingType || 'retail' : 'retail';
       return resolveAuthorizedProductUnitPrice({
         product: prod,
         productPricing: pricingConfigMap.get(prod.id) || null,
@@ -302,14 +330,19 @@ export function OrdersModule({
         variantLabel: line.variantLabel,
         sku: line.sku,
         specialQuotationId: line.specialQuotationId,
+        customNegotiatedUnitPriceLkr: line.customNegotiatedUnitPriceLkr,
+        customerId: matchedCustomerProfile?.id,
         customerEmail: newCustomerEmail,
         customerPhone: newCustomerPhone,
+        customerClassification: effectiveManualClassification,
         allowNonRetailPrices: canUseTieredPricing,
       });
     });
   }, [
     canUseTieredPricing,
     draftLines,
+    effectiveManualClassification,
+    matchedCustomerProfile?.id,
     newCustomerEmail,
     newCustomerPhone,
     pricingConfigMap,
@@ -332,7 +365,9 @@ export function OrdersModule({
       const resolvedItems = draftLines
         .map((line) => {
           const prod = products.find((p) => p.id === line.productId);
-          const pricingType: PricingType = canUseTieredPricing ? line.pricingType || 'retail' : 'retail';
+          const pricingType: PricingRequestMode = canUseTieredPricing
+            ? line.pricingType || 'retail'
+            : 'retail';
           const matchedVariant =
             prod && hasVariationsEnabled(prod)
               ? resolveProductVariant(
@@ -351,6 +386,10 @@ export function OrdersModule({
                 pricingType,
                 specialQuotationId:
                   pricingType === 'special_quotation' ? line.specialQuotationId : undefined,
+                customNegotiatedUnitPriceLkr:
+                  pricingType === 'special_quotation' && !line.specialQuotationId
+                    ? line.customNegotiatedUnitPriceLkr
+                    : undefined,
               }
             : null;
         })
@@ -363,8 +402,9 @@ export function OrdersModule({
             variantLabel: string | undefined;
             sku: string;
             quantity: number;
-            pricingType: PricingType;
+            pricingType: PricingRequestMode;
             specialQuotationId: string | undefined;
+            customNegotiatedUnitPriceLkr: number | undefined;
           } => Boolean(x)
         );
 
@@ -377,8 +417,10 @@ export function OrdersModule({
           Authorization: `Bearer ${idToken}`,
         },
         body: JSON.stringify({
+          customerId: matchedCustomerProfile?.id,
           customerEmail: newCustomerEmail,
           customerPhone: newCustomerPhone,
+          customerClassification: effectiveManualClassification,
           items: resolvedItems.map((it) => ({
             productId: it.product.id,
             variantId: it.variantId,
@@ -387,6 +429,7 @@ export function OrdersModule({
             quantity: it.quantity,
             pricingType: it.pricingType,
             specialQuotationId: it.specialQuotationId,
+            customNegotiatedUnitPriceLkr: it.customNegotiatedUnitPriceLkr,
           })),
         }),
       });
@@ -400,6 +443,7 @@ export function OrdersModule({
           customerName: newCustomerName,
           customerPhone: newCustomerPhone,
           customerEmail: newCustomerEmail,
+          customerClassification: effectiveManualClassification,
           district: newDistrict,
           city: newCity,
           addressLine: newAddress,
@@ -418,6 +462,8 @@ export function OrdersModule({
       setNewCustomerName('');
       setNewCustomerPhone('');
       setNewCustomerEmail('');
+      setNewCustomerClassification('retail');
+      setClassificationTouched(false);
       setNewAddress('');
       setNewNotes('');
       setNewDiscount(0);
@@ -1068,6 +1114,27 @@ export function OrdersModule({
                 </select>
               </div>
               <div>
+                <label className="font-bold block mb-1">
+                  Customer Pricing Profile
+                  {matchedCustomerProfile && !classificationTouched && (
+                    <span className="ml-1.5 text-[10px] text-[#1b5e20] font-semibold">
+                      (Matched CRM)
+                    </span>
+                  )}
+                </label>
+                <select
+                  value={effectiveManualClassification}
+                  onChange={(e) => {
+                    setClassificationTouched(true);
+                    setNewCustomerClassification(e.target.value as CustomerClassification);
+                  }}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                >
+                  <option value="retail">Retail Customer</option>
+                  <option value="wholesale">Wholesale Account</option>
+                </select>
+              </div>
+              <div>
                 <label className="font-bold block mb-1">District</label>
                 <input
                   required
@@ -1135,10 +1202,25 @@ export function OrdersModule({
                 const selectedProd = products.find((p) => p.id === line.productId);
                 const prodHasVars = Boolean(selectedProd && hasVariationsEnabled(selectedProd));
                 const activeVars = prodHasVars && selectedProd ? getEffectiveVariantsForStorefront(selectedProd) : [];
-                const cfg = pricingConfigMap.get(line.productId);
+                const baseCfg = pricingConfigMap.get(line.productId);
+                const cfg = getEffectiveProductPricingForVariant(baseCfg, line.variantId).config;
                 const validQuotesForProduct = specialQuotations.filter(
-                  (q) => q.productId === line.productId && isSpecialQuotationCurrentlyValid(q).valid
+                  (q) =>
+                    q.productId === line.productId &&
+                    isSpecialQuotationCurrentlyValid(q).valid &&
+                    (!q.variantId || !line.variantId || q.variantId === line.variantId)
                 );
+                const specialPriceValid = Boolean(
+                  cfg?.specialPriceEnabled && isSpecialPriceCurrentlyValid(cfg).valid
+                );
+                const hasQuotationRef = Boolean(
+                  cfg?.quotationEnabled && (cfg.quotationPriceLkr || 0) > 0
+                );
+                const isCustomNegotiated =
+                  line.pricingType === 'special_quotation' &&
+                  !line.specialQuotationId &&
+                  line.customNegotiatedUnitPriceLkr !== undefined;
+                const selectPricingValue = isCustomNegotiated ? 'custom_quote' : line.pricingType;
                 const lineStatus = draftPreview[idx];
 
                 return (
@@ -1164,6 +1246,7 @@ export function OrdersModule({
                                     sku: undefined,
                                     pricingType: 'retail',
                                     specialQuotationId: undefined,
+                                    customNegotiatedUnitPriceLkr: undefined,
                                   }
                                 : l
                             )
@@ -1221,9 +1304,29 @@ export function OrdersModule({
 
                       {canUseTieredPricing && (
                         <select
-                          value={line.pricingType}
+                          value={selectPricingValue}
                           onChange={(e) => {
-                            const nextType = e.target.value as PricingType;
+                            const rawVal = e.target.value;
+                            if (rawVal === 'custom_quote') {
+                              const defaultPrice =
+                                lineStatus && lineStatus.ok
+                                  ? lineStatus.unitPriceLkr
+                                  : selectedProd?.priceLkr || 1000;
+                              setDraftLines((prev) =>
+                                prev.map((l, i) =>
+                                  i === idx
+                                    ? {
+                                        ...l,
+                                        pricingType: 'special_quotation',
+                                        specialQuotationId: undefined,
+                                        customNegotiatedUnitPriceLkr: defaultPrice,
+                                      }
+                                    : l
+                                )
+                              );
+                              return;
+                            }
+                            const nextType = rawVal as PricingRequestMode;
                             setDraftLines((prev) =>
                               prev.map((l, i) =>
                                 i === idx
@@ -1231,9 +1334,10 @@ export function OrdersModule({
                                       ...l,
                                       pricingType: nextType,
                                       specialQuotationId:
-                                        nextType === 'special_quotation'
+                                        nextType === 'special_quotation' && !hasQuotationRef
                                           ? validQuotesForProduct[0]?.id
                                           : undefined,
+                                      customNegotiatedUnitPriceLkr: undefined,
                                     }
                                   : l
                               )
@@ -1241,7 +1345,14 @@ export function OrdersModule({
                           }}
                           className="h-9 px-2.5 rounded-lg bg-white border border-[#e6ebe6] text-xs font-bold text-[#1b5e20]"
                         >
+                          <option value="auto">Auto Best Rate</option>
                           <option value="retail">Retail Price</option>
+                          <option value="special" disabled={!specialPriceValid}>
+                            Special Price{' '}
+                            {specialPriceValid && cfg
+                              ? `(${currency} ${Math.round(cfg.specialPriceLkr || 0).toLocaleString()})`
+                              : '(Off)'}
+                          </option>
                           <option value="wholesale" disabled={!cfg?.wholesaleEnabled}>
                             Wholesale {cfg?.wholesaleEnabled ? `(Min ${cfg.wholesaleMinQty})` : '(Off)'}
                           </option>
@@ -1249,14 +1360,15 @@ export function OrdersModule({
                             value="bulk"
                             disabled={!cfg?.bulkEnabled || (cfg?.bulkTiers || []).length === 0}
                           >
-                            Bulk Tier {cfg?.bulkEnabled ? `(${cfg.bulkTiers.length} tiers)` : '(Off)'}
+                            Bulk Tier {cfg?.bulkEnabled && cfg.bulkTiers ? `(${cfg.bulkTiers.length} tiers)` : '(Off)'}
                           </option>
                           <option
                             value="special_quotation"
-                            disabled={validQuotesForProduct.length === 0}
+                            disabled={!hasQuotationRef && validQuotesForProduct.length === 0}
                           >
-                            Special Quote ({validQuotesForProduct.length})
+                            Special Quote ({validQuotesForProduct.length + (hasQuotationRef ? 1 : 0)})
                           </option>
+                          <option value="custom_quote">Custom Negotiated Rate</option>
                         </select>
                       )}
 
@@ -1285,24 +1397,59 @@ export function OrdersModule({
                       </button>
                     </div>
 
-                    {canUseTieredPricing && line.pricingType === 'special_quotation' && (
+                    {canUseTieredPricing && line.pricingType === 'special_quotation' && !isCustomNegotiated && (
                       <select
                         value={line.specialQuotationId || ''}
                         onChange={(e) =>
                           setDraftLines((prev) =>
                             prev.map((l, i) =>
-                              i === idx ? { ...l, specialQuotationId: e.target.value } : l
+                              i === idx ? { ...l, specialQuotationId: e.target.value || undefined } : l
                             )
                           )
                         }
                         className="w-full h-8 px-2.5 rounded-lg bg-white border border-[#e6ebe6] text-[11px] font-semibold"
                       >
+                        {hasQuotationRef && cfg && (
+                          <option value="">
+                            Catalog Quotation Reference — {currency}{' '}
+                            {Math.round(cfg.quotationPriceLkr || 0).toLocaleString()}
+                          </option>
+                        )}
                         {validQuotesForProduct.map((q) => (
                           <option key={q.id} value={q.id}>
                             {q.arrangementLabel} — {currency} {q.unitPriceLkr.toLocaleString()} (Min {q.minQty})
                           </option>
                         ))}
                       </select>
+                    )}
+
+                    {canUseTieredPricing && isCustomNegotiated && (
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-bold text-[#4a554a]">
+                          Custom Negotiated Unit Price ({currency}):
+                        </span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={line.customNegotiatedUnitPriceLkr ?? ''}
+                          onChange={(e) =>
+                            setDraftLines((prev) =>
+                              prev.map((l, i) =>
+                                i === idx
+                                  ? {
+                                      ...l,
+                                      customNegotiatedUnitPriceLkr: Math.max(
+                                        1,
+                                        Math.round(Number(e.target.value) || 0)
+                                      ),
+                                    }
+                                  : l
+                              )
+                            )
+                          }
+                          className="w-32 h-8 px-2.5 rounded-lg bg-white border border-[#81c784] text-xs font-bold tabular-nums text-[#1b5e20]"
+                        />
+                      </div>
                     )}
 
                     {lineStatus && (
@@ -1312,6 +1459,7 @@ export function OrdersModule({
                             <span className="text-[#1b5e20] font-semibold">
                               {lineStatus.tierLabel} &bull; {currency}{' '}
                               {lineStatus.unitPriceLkr.toLocaleString()} / unit
+                              {lineStatus.eligibilityReason ? ` · ${lineStatus.eligibilityReason}` : ''}
                             </span>
                             <span className="font-extrabold text-[#171c18] tabular-nums">
                               Line: {currency} {lineStatus.lineTotalLkr.toLocaleString()}

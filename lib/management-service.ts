@@ -921,6 +921,7 @@ export async function createManualOrder(params: {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
+  customerClassification?: 'retail' | 'wholesale';
   district: string;
   city: string;
   addressLine: string;
@@ -934,8 +935,9 @@ export async function createManualOrder(params: {
     variantLabel?: string;
     sku?: string;
     quantity: number;
-    pricingType?: PricingType;
+    pricingType?: import('./types').PricingRequestMode;
     specialQuotationId?: string;
+    customNegotiatedUnitPriceLkr?: number;
   }[];
   discountLkr?: number;
   shippingFeeLkr?: number;
@@ -963,7 +965,7 @@ export async function createManualOrder(params: {
   const specialQuoteCache = new Map<string, SpecialQuotationPrice | null>();
   for (const entry of params.items.slice(0, 50)) {
     const pType = entry.pricingType || 'retail';
-    if (pType === 'wholesale' || pType === 'bulk') {
+    if (pType !== 'retail') {
       const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
       if (!pricingCache.has(pid)) {
         const snap = await getDoc(doc(db, 'productPricing', pid));
@@ -983,7 +985,7 @@ export async function createManualOrder(params: {
   let itemCount = 0;
   const orderItems: OrderItem[] = params.items.slice(0, 50).map((entry, idx) => {
     const qty = Math.max(1, Math.min(10000, Math.round(entry.quantity || 1)));
-    const pType: PricingType = entry.pricingType || 'retail';
+    const pType = entry.pricingType || 'retail';
     const pid = toExactDocId(entry.product.id) || toSafeId(entry.product.id, 'prod');
     const quoteObj = entry.specialQuotationId
       ? specialQuoteCache.get(
@@ -1022,9 +1024,11 @@ export async function createManualOrder(params: {
       variantLabel: matchedVariant?.label || entry.variantLabel,
       sku: matchedVariant?.sku || entry.sku,
       specialQuotationId: entry.specialQuotationId,
+      customNegotiatedUnitPriceLkr: entry.customNegotiatedUnitPriceLkr,
       customerId: customerDocId,
       customerEmail: cleanEmail,
       customerPhone: cleanPhone,
+      customerClassification: params.customerClassification || 'retail',
       allowNonRetailPrices: true,
     });
 
@@ -1065,6 +1069,10 @@ export async function createManualOrder(params: {
       eligibilityRef: resolved.eligibilityRef
         ? sanitizeSingleLine(resolved.eligibilityRef, 120)
         : undefined,
+      eligibilityReason: resolved.eligibilityReason
+        ? sanitizeSingleLine(resolved.eligibilityReason, 200)
+        : undefined,
+      customNegotiatedPrice: resolved.customNegotiatedPrice ? true : undefined,
       listUnitPriceLkr: resolved.listUnitPriceLkr,
       discountAppliedLkr: resolved.discountAppliedLkr,
     });
@@ -1334,6 +1342,7 @@ export async function createManualOrder(params: {
           addressLine: cleanAddress,
           totalOrders: nextTotalOrders,
           totalSpentLkr: nextTotalSpent,
+          customerClassification: params.customerClassification ?? prevCust?.customerClassification,
           loyaltyTier: nextTotalSpent >= 75000 ? 'vip' : nextTotalSpent >= 25000 ? 'silver' : 'standard',
           lastOrderAt: nowIso,
           createdAt: prevCust?.createdAt || serverTimestamp(),
@@ -2319,6 +2328,7 @@ export async function saveCustomerRecord(
       walkInSpentLkr: prev?.walkInSpentLkr ?? cust.walkInSpentLkr,
       outstandingBalanceLkr: prev?.outstandingBalanceLkr ?? cust.outstandingBalanceLkr,
       customerSource: prev?.customerSource ?? cust.customerSource,
+      customerClassification: cust.customerClassification ?? prev?.customerClassification,
       loyaltyTier: cust.loyaltyTier || prev?.loyaltyTier || 'standard',
       notes: sanitizePlainText(cust.notes ?? prev?.notes ?? '', 400),
       lastOrderAt: prev?.lastOrderAt || cust.lastOrderAt || new Date().toISOString(),

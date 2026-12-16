@@ -26,14 +26,19 @@ import { WalkInReceiptModal } from '@/components/management/WalkInReceiptModal';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { ManagementActor } from '@/lib/management-service';
 import {
+  computeProductFivePriceSummary,
+  formatPricingTypeLabel,
+  getEffectiveProductPricingForVariant,
+  isSpecialPriceCurrentlyValid,
   isSpecialQuotationCurrentlyValid,
   resolveAuthorizedProductUnitPrice,
 } from '@/lib/pricing-utils';
 import { toSafeUserMessage } from '@/lib/security';
 import {
+  CustomerClassification,
   CustomerRecord,
   InventoryItem,
-  PricingType,
+  PricingRequestMode,
   Product,
   ProductPricingConfig,
   ProductVariant,
@@ -63,8 +68,9 @@ interface PosCartLine {
   variantLabel?: string;
   sku?: string;
   quantity: number;
-  pricingType: PricingType;
+  pricingType: PricingRequestMode;
   specialQuotationId?: string;
+  customNegotiatedUnitPriceLkr?: number;
 }
 
 export function WalkInPosModule({
@@ -105,6 +111,8 @@ export function WalkInPosModule({
   const [newCustPhone, setNewCustPhone] = useState('');
   const [newCustEmail, setNewCustEmail] = useState('');
   const [newCustAddress, setNewCustAddress] = useState('');
+  const [newCustClassification, setNewCustClassification] =
+    useState<CustomerClassification>('retail');
   const [newCustNotes, setNewCustNotes] = useState('');
   const [savingCust, setSavingCust] = useState(false);
 
@@ -193,11 +201,13 @@ export function WalkInPosModule({
   }, [brandFilter, categoryFilter, productQuery, products]);
 
   const resolvedCart = useMemo(() => {
+    const activeClassification: CustomerClassification =
+      customerMode === 'registered' && selectedCustomer?.customerClassification === 'wholesale'
+        ? 'wholesale'
+        : 'retail';
+
     return cart.map((line) => {
       const cfg = pricingByProductId.get(line.product.id) || null;
-      const quotes = specialQuotations.filter(
-        (sq) => sq.productId === line.product.id && isSpecialQuotationCurrentlyValid(sq).valid
-      );
       const variantsEnabled = hasVariationsEnabled(line.product);
       const matchedVariant = variantsEnabled
         ? resolveProductVariant(
@@ -206,6 +216,14 @@ export function WalkInPosModule({
             { activeOnly: false }
           )
         : null;
+      const resolvedVarId = matchedVariant?.id || line.variantId;
+      const effectiveView = getEffectiveProductPricingForVariant(cfg, resolvedVarId);
+      const quotes = specialQuotations.filter(
+        (sq) =>
+          sq.productId === line.product.id &&
+          isSpecialQuotationCurrentlyValid(sq).valid &&
+          (!sq.variantId || !resolvedVarId || sq.variantId === resolvedVarId)
+      );
       const retailUnitPriceLkr = variantsEnabled
         ? getVariantSellingPriceLkr(line.product, matchedVariant)
         : line.product.priceLkr;
@@ -215,13 +233,15 @@ export function WalkInPosModule({
         specialQuotations: quotes,
         requestedPricingType: line.pricingType,
         quantity: line.quantity,
-        variantId: matchedVariant?.id || line.variantId,
+        variantId: resolvedVarId,
         variantLabel: matchedVariant?.label || line.variantLabel,
         sku: matchedVariant?.sku || line.sku,
         specialQuotationId: line.specialQuotationId,
+        customNegotiatedUnitPriceLkr: line.customNegotiatedUnitPriceLkr,
         customerId: customerMode === 'registered' ? selectedCustomer?.id : undefined,
         customerEmail: customerMode === 'registered' ? selectedCustomer?.email : undefined,
         customerPhone: customerMode === 'registered' ? selectedCustomer?.phone : undefined,
+        customerClassification: activeClassification,
         allowNonRetailPrices: canUseNonRetailPricing,
       });
       const availableStock = variantsEnabled
@@ -236,6 +256,7 @@ export function WalkInPosModule({
         resolvedSku: matchedVariant?.sku || line.sku || line.product.sku,
         availableStock,
         pricingConfig: cfg,
+        effectivePricingConfig: effectiveView.config,
         productQuotes: quotes,
         outcome,
         unitPriceLkr: outcome.ok ? outcome.unitPriceLkr : retailUnitPriceLkr,
@@ -365,12 +386,20 @@ export function WalkInPosModule({
 
   const handlePricingTypeChange = (
     lineId: string,
-    pricingType: PricingType,
-    specialQuotationId?: string
+    pricingType: PricingRequestMode,
+    specialQuotationId?: string,
+    customNegotiatedUnitPriceLkr?: number
   ) => {
     setCart((prev) =>
       prev.map((l) =>
-        l.lineId === lineId ? { ...l, pricingType, specialQuotationId } : l
+        l.lineId === lineId
+          ? {
+              ...l,
+              pricingType,
+              specialQuotationId,
+              customNegotiatedUnitPriceLkr,
+            }
+          : l
       )
     );
   };
@@ -387,6 +416,7 @@ export function WalkInPosModule({
           phone: newCustPhone,
           email: newCustEmail,
           addressLine: newCustAddress,
+          customerClassification: newCustClassification,
           notes: newCustNotes,
           customerSource: 'walk_in',
         },
@@ -401,6 +431,7 @@ export function WalkInPosModule({
       setNewCustPhone('');
       setNewCustEmail('');
       setNewCustAddress('');
+      setNewCustClassification('retail');
       setNewCustNotes('');
     } catch (err) {
       setError(toSafeUserMessage(err, 'Unable to register customer.'));
@@ -453,6 +484,7 @@ export function WalkInPosModule({
               quantity: l.quantity,
               pricingType: l.pricingType,
               specialQuotationId: l.specialQuotationId,
+              customNegotiatedUnitPriceLkr: l.customNegotiatedUnitPriceLkr,
             })),
           }),
         });
@@ -476,6 +508,7 @@ export function WalkInPosModule({
             quantity: l.quantity,
             pricingType: l.pricingType,
             specialQuotationId: l.specialQuotationId,
+            customNegotiatedUnitPriceLkr: l.customNegotiatedUnitPriceLkr,
             validatedUnitPriceLkr: l.unitPriceLkr,
             validatedTierLabel: l.outcome.ok ? l.outcome.tierLabel : undefined,
           })),
@@ -663,10 +696,19 @@ export function WalkInPosModule({
                 {selectedCustomer ? (
                   <div className="p-3.5 rounded-xl bg-[#e8f5e9]/70 border border-[#81c784] flex flex-wrap items-center justify-between gap-3">
                     <div className="text-xs space-y-0.5">
-                      <div className="font-extrabold text-[#1b5e20] flex items-center gap-2">
+                      <div className="font-extrabold text-[#1b5e20] flex items-center gap-2 flex-wrap">
                         <span>{selectedCustomer.name}</span>
                         <span className="px-2 py-0.5 rounded bg-white text-[10px] uppercase">
                           {selectedCustomer.loyaltyTier}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                            selectedCustomer.customerClassification === 'wholesale'
+                              ? 'bg-[#1b5e20] text-white'
+                              : 'bg-white border border-[#e6ebe6] text-[#4a554a]'
+                          }`}
+                        >
+                          {selectedCustomer.customerClassification === 'wholesale' ? 'Wholesale Account' : 'Retail'}
                         </span>
                       </div>
                       <div className="text-[#4a554a] font-mono">
@@ -731,7 +773,14 @@ export function WalkInPosModule({
                             onClick={() => setSelectedCustomer(c)}
                             className="p-2.5 rounded-xl bg-[#f5f7f5] hover:bg-[#e8f5e9] border border-[#e6ebe6] hover:border-[#81c784] text-left transition-colors text-xs"
                           >
-                            <div className="font-bold text-[#171c18] truncate">{c.name}</div>
+                            <div className="font-bold text-[#171c18] truncate flex items-center gap-1.5">
+                              <span className="truncate">{c.name}</span>
+                              {c.customerClassification === 'wholesale' && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#1b5e20] text-white text-[9px] font-extrabold uppercase shrink-0">
+                                  Wholesale
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] font-mono text-[#1b5e20]">{c.phone}</div>
                             <div className="text-[10px] text-[#717a6d] truncate">
                               {c.totalOrders} orders &bull; {currency}{' '}
@@ -818,10 +867,16 @@ export function WalkInPosModule({
                   const outOfStock = remaining <= 0 || (variantsEnabled && activeVariants.length === 0);
                   const priceSummary = getProductListingPriceSummary(product);
                   const prodPricingCfg = pricingByProductId.get(product.id);
-                  const hasWholesale = Boolean(prodPricingCfg?.wholesaleEnabled);
-                  const hasBulk = Boolean(
-                    prodPricingCfg?.bulkEnabled && (prodPricingCfg.bulkTiers?.length || 0) > 0
+                  const fiveSummary = computeProductFivePriceSummary(
+                    product,
+                    prodPricingCfg,
+                    specialQuotations
                   );
+                  const hasSpecialOrTier =
+                    fiveSummary.specialActive ||
+                    fiveSummary.wholesaleActive ||
+                    fiveSummary.bulkActive ||
+                    fiveSummary.quotationRefActive;
 
                   return (
                     <div
@@ -872,10 +927,10 @@ export function WalkInPosModule({
                             >
                               {stockQty <= 0 ? 'Out of Stock' : `${remaining} avail (${stockQty})`}
                             </span>
-                            {(hasWholesale || hasBulk) && (
+                            {hasSpecialOrTier && (
                               <span
-                                title="Wholesale or bulk tiers available in cart"
-                                className="text-[#1b5e20]"
+                                title="Special, wholesale, bulk, or quotation tiers available in cart"
+                                className="text-[#1b5e20] inline-flex items-center gap-0.5"
                               >
                                 <BadgePercent className="w-3 h-3" />
                               </span>
@@ -928,10 +983,25 @@ export function WalkInPosModule({
             ) : (
               <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                 {resolvedCart.map((line) => {
-                  const cfg = line.pricingConfig;
+                  const cfg = line.effectivePricingConfig;
                   const canWholesale = Boolean(cfg?.wholesaleEnabled);
                   const canBulk = Boolean(cfg?.bulkEnabled && (cfg.bulkTiers?.length || 0) > 0);
-                  const canSpecial = line.productQuotes.length > 0;
+                  const canSpecialPrice = Boolean(
+                    cfg?.specialPriceEnabled && isSpecialPriceCurrentlyValid(cfg).valid
+                  );
+                  const canQuoteRef = Boolean(
+                    cfg?.quotationEnabled && (cfg.quotationPriceLkr || 0) > 0
+                  );
+                  const isCustomNegotiated =
+                    line.pricingType === 'special_quotation' &&
+                    !line.specialQuotationId &&
+                    line.customNegotiatedUnitPriceLkr !== undefined;
+                  const selectValue =
+                    line.pricingType === 'special_quotation' && line.specialQuotationId
+                      ? `sq:${line.specialQuotationId}`
+                      : isCustomNegotiated
+                      ? 'custom_quote'
+                      : line.pricingType;
 
                   return (
                     <div
@@ -963,47 +1033,94 @@ export function WalkInPosModule({
                         </button>
                       </div>
 
-                      {canUseNonRetailPricing && (canWholesale || canBulk || canSpecial) && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <select
-                            value={
-                              line.pricingType === 'special_quotation' && line.specialQuotationId
-                                ? `sq:${line.specialQuotationId}`
-                                : line.pricingType
-                            }
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              if (val.startsWith('sq:')) {
-                                handlePricingTypeChange(
-                                  line.lineId,
-                                  'special_quotation',
-                                  val.slice(3)
-                                );
-                              } else {
-                                handlePricingTypeChange(line.lineId, val as PricingType);
-                              }
-                            }}
-                            className="h-7 px-2 rounded bg-white border border-[#e6ebe6] text-[10px] font-bold text-[#1b5e20]"
-                          >
-                            <option value="retail">
-                              Retail ({currency} {line.retailUnitPriceLkr.toLocaleString()})
-                            </option>
-                            {canWholesale && cfg && (
-                              <option value="wholesale">
-                                Wholesale ({currency} {cfg.wholesalePriceLkr.toLocaleString()}, min{' '}
-                                {cfg.wholesaleMinQty})
+                      {canUseNonRetailPricing && (
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <select
+                              value={selectValue}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                if (val.startsWith('sq:')) {
+                                  handlePricingTypeChange(
+                                    line.lineId,
+                                    'special_quotation',
+                                    val.slice(3),
+                                    undefined
+                                  );
+                                } else if (val === 'custom_quote') {
+                                  handlePricingTypeChange(
+                                    line.lineId,
+                                    'special_quotation',
+                                    undefined,
+                                    line.unitPriceLkr || line.retailUnitPriceLkr
+                                  );
+                                } else {
+                                  handlePricingTypeChange(
+                                    line.lineId,
+                                    val as PricingRequestMode,
+                                    undefined,
+                                    undefined
+                                  );
+                                }
+                              }}
+                              className="h-7 px-2 rounded bg-white border border-[#e6ebe6] text-[10px] font-bold text-[#1b5e20]"
+                            >
+                              <option value="auto">Auto Best Rate</option>
+                              <option value="retail">
+                                Retail ({currency} {line.retailUnitPriceLkr.toLocaleString()})
                               </option>
+                              {canSpecialPrice && cfg && (
+                                <option value="special">
+                                  Special: {cfg.specialPriceLabel || 'Promo'} ({currency}{' '}
+                                  {Math.round(cfg.specialPriceLkr || 0).toLocaleString()})
+                                </option>
+                              )}
+                              {canWholesale && cfg && (
+                                <option value="wholesale">
+                                  Wholesale ({currency} {cfg.wholesalePriceLkr.toLocaleString()}, min{' '}
+                                  {cfg.wholesaleMinQty})
+                                </option>
+                              )}
+                              {canBulk && <option value="bulk">Bulk Tier Pricing</option>}
+                              {canQuoteRef && cfg && (
+                                <option value="special_quotation">
+                                  Quotation Ref ({currency}{' '}
+                                  {Math.round(cfg.quotationPriceLkr || 0).toLocaleString()})
+                                </option>
+                              )}
+                              {line.productQuotes.map((sq) => (
+                                <option key={sq.id} value={`sq:${sq.id}`}>
+                                  Quote: {sq.arrangementLabel} ({currency}{' '}
+                                  {sq.unitPriceLkr.toLocaleString()})
+                                </option>
+                              ))}
+                              <option value="custom_quote">Custom Negotiated Rate...</option>
+                            </select>
+
+                            {isCustomNegotiated && (
+                              <input
+                                type="number"
+                                min={1}
+                                value={line.customNegotiatedUnitPriceLkr ?? ''}
+                                onChange={(e) =>
+                                  handlePricingTypeChange(
+                                    line.lineId,
+                                    'special_quotation',
+                                    undefined,
+                                    Math.max(1, Math.round(Number(e.target.value) || 0))
+                                  )
+                                }
+                                placeholder="Unit LKR"
+                                className="w-24 h-7 px-2 rounded bg-white border border-[#81c784] text-[10px] font-bold tabular-nums text-[#1b5e20]"
+                              />
                             )}
-                            {canBulk && (
-                              <option value="bulk">Bulk Tier Pricing</option>
-                            )}
-                            {line.productQuotes.map((sq) => (
-                              <option key={sq.id} value={`sq:${sq.id}`}>
-                                Quote: {sq.arrangementLabel} ({currency}{' '}
-                                {sq.unitPriceLkr.toLocaleString()})
-                              </option>
-                            ))}
-                          </select>
+                          </div>
+                          {line.outcome.ok && line.outcome.eligibilityReason && (
+                            <div className="text-[10px] font-semibold text-[#388e3c]">
+                              {formatPricingTypeLabel(line.outcome.pricingType)} &bull;{' '}
+                              {line.outcome.eligibilityReason}
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -1364,6 +1481,20 @@ export function WalkInPosModule({
                   placeholder="Street / Town / Area"
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 />
+              </div>
+
+              <div>
+                <label className="font-bold block mb-1">Customer Classification</label>
+                <select
+                  value={newCustClassification}
+                  onChange={(e) =>
+                    setNewCustClassification(e.target.value as CustomerClassification)
+                  }
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                >
+                  <option value="retail">Retail Customer</option>
+                  <option value="wholesale">Wholesale Account</option>
+                </select>
               </div>
 
               <div>

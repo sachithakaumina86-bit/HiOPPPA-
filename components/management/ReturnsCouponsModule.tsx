@@ -62,6 +62,7 @@ export function ReturnsCouponsModule({
   const [retVariantId, setRetVariantId] = useState('');
   const [retQty, setRetQty] = useState(1);
   const [retRefund, setRetRefund] = useState(0);
+  const [refundManuallyEdited, setRefundManuallyEdited] = useState(false);
   const [retReason, setRetReason] = useState('Damaged packaging / customer exchange');
   const [retRestock, setRetRestock] = useState(true);
   const [savingRet, setSavingRet] = useState(false);
@@ -103,22 +104,84 @@ export function ReturnsCouponsModule({
   const canEditCp = hasPermission('coupons', 'edit');
   const canDeleteCp = hasPermission('coupons', 'delete');
 
+  const resolveReturnUnitPriceInfo = (
+    orderId: string,
+    productId: string,
+    variantId?: string
+  ): { unitPrice: number; source: 'historical' | 'catalog'; tierLabel?: string } => {
+    const cleanOrderId = orderId.trim();
+    const matchedOrder = orders.find((o) => o.orderId === cleanOrderId);
+    if (matchedOrder && Array.isArray(matchedOrder.items)) {
+      const exactLine =
+        matchedOrder.items.find(
+          (it) =>
+            it.productId === productId &&
+            (!variantId || !it.variantId || it.variantId === variantId)
+        ) || matchedOrder.items.find((it) => it.productId === productId);
+      if (exactLine && Number.isFinite(Number(exactLine.unitPrice)) && Number(exactLine.unitPrice) >= 0) {
+        return {
+          unitPrice: Math.round(Number(exactLine.unitPrice)),
+          source: 'historical',
+          tierLabel: exactLine.pricingTierLabel,
+        };
+      }
+    }
+    const prod = products.find((p) => p.id === productId);
+    if (!prod) return { unitPrice: 0, source: 'catalog' };
+    const matchedVar = hasVariationsEnabled(prod)
+      ? prod.variants.find((v) => v.id === variantId) ||
+        prod.variants.find((v) => v.active !== false) ||
+        prod.variants[0]
+      : undefined;
+    return {
+      unitPrice: matchedVar ? getVariantSellingPriceLkr(prod, matchedVar) : prod.priceLkr,
+      source: 'catalog',
+    };
+  };
+
+  const applyReturnOrderContext = (ord: OrderRecord) => {
+    const firstItem = ord.items?.[0];
+    const nextProdId = firstItem?.productId || products[0]?.id || '';
+    const nextProd = products.find((p) => p.id === nextProdId);
+    const nextVar =
+      firstItem?.variantId
+        ? nextProd?.variants?.find((v) => v.id === firstItem.variantId)
+        : nextProd && hasVariationsEnabled(nextProd)
+        ? nextProd.variants.find((v) => v.active !== false) || nextProd.variants[0]
+        : undefined;
+    const nextVarId = firstItem?.variantId || nextVar?.id || '';
+    const priceInfo = resolveReturnUnitPriceInfo(ord.orderId, nextProdId, nextVarId);
+    setRetOrderId(ord.orderId);
+    setRetCustName(ord.customerName || '');
+    setRetCustPhone(ord.customerPhone || '');
+    setRetProdId(nextProdId);
+    setRetVariantId(nextVarId);
+    setRetQty(1);
+    setRefundManuallyEdited(false);
+    setRetRefund(priceInfo.unitPrice);
+  };
+
   const openNewReturn = () => {
     const ord = orders[0];
-    const prod = products[0];
-    const firstVar =
-      prod && hasVariationsEnabled(prod)
-        ? prod.variants.find((v) => v.active !== false) || prod.variants[0]
-        : undefined;
-    setRetOrderId(ord?.orderId || 'HO-REF');
-    setRetCustName(ord?.customerName || '');
-    setRetCustPhone(ord?.customerPhone || '');
-    setRetProdId(prod?.id || '');
-    setRetVariantId(firstVar?.id || '');
-    setRetQty(1);
-    setRetRefund(
-      prod ? (firstVar ? getVariantSellingPriceLkr(prod, firstVar) : prod.priceLkr) : 0
-    );
+    if (ord) {
+      applyReturnOrderContext(ord);
+    } else {
+      const prod = products[0];
+      const firstVar =
+        prod && hasVariationsEnabled(prod)
+          ? prod.variants.find((v) => v.active !== false) || prod.variants[0]
+          : undefined;
+      setRetOrderId('HO-REF');
+      setRetCustName('');
+      setRetCustPhone('');
+      setRetProdId(prod?.id || '');
+      setRetVariantId(firstVar?.id || '');
+      setRetQty(1);
+      setRefundManuallyEdited(false);
+      setRetRefund(
+        prod ? (firstVar ? getVariantSellingPriceLkr(prod, firstVar) : prod.priceLkr) : 0
+      );
+    }
     setRetRestock(true);
     setRetModalOpen(true);
   };
@@ -524,13 +587,44 @@ export function ReturnsCouponsModule({
               </button>
             </div>
             <div className="space-y-3 text-xs">
+              {orders.length > 0 && (
+                <div>
+                  <label className="font-bold block mb-1">Load From Recorded Order (Optional)</label>
+                  <select
+                    value={orders.some((o) => o.orderId === retOrderId) ? retOrderId : ''}
+                    onChange={(e) => {
+                      const chosen = orders.find((o) => o.orderId === e.target.value);
+                      if (chosen) applyReturnOrderContext(chosen);
+                    }}
+                    className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  >
+                    <option value="">— Manual Order Reference —</option>
+                    {orders.slice(0, 40).map((o) => (
+                      <option key={o.orderId} value={o.orderId}>
+                        {o.orderId} · {o.customerName} ({currency} {o.total.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label className="font-bold block mb-1">Order ID *</label>
                 <input
                   required
                   value={retOrderId}
-                  onChange={(e) => setRetOrderId(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+                  onChange={(e) => {
+                    const nextOrderId = e.target.value;
+                    setRetOrderId(nextOrderId);
+                    if (!refundManuallyEdited) {
+                      const priceInfo = resolveReturnUnitPriceInfo(
+                        nextOrderId,
+                        retProdId,
+                        retVariantId
+                      );
+                      setRetRefund(priceInfo.unitPrice * retQty);
+                    }
+                  }}
+                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] font-mono"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -565,13 +659,11 @@ export function ReturnsCouponsModule({
                       nextProd && hasVariationsEnabled(nextProd)
                         ? nextProd.variants.find((v) => v.active !== false) || nextProd.variants[0]
                         : undefined;
-                    setRetVariantId(nextVar?.id || '');
-                    if (nextProd) {
-                      setRetRefund(
-                        (nextVar ? getVariantSellingPriceLkr(nextProd, nextVar) : nextProd.priceLkr) *
-                          retQty
-                      );
-                    }
+                    const nextVarId = nextVar?.id || '';
+                    setRetVariantId(nextVarId);
+                    setRefundManuallyEdited(false);
+                    const priceInfo = resolveReturnUnitPriceInfo(retOrderId, nextId, nextVarId);
+                    setRetRefund(priceInfo.unitPrice * retQty);
                   }}
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 >
@@ -593,10 +685,13 @@ export function ReturnsCouponsModule({
                       onChange={(e) => {
                         const nextVarId = e.target.value;
                         setRetVariantId(nextVarId);
-                        const nextVar = selectedRetProd.variants.find((v) => v.id === nextVarId);
-                        if (nextVar) {
-                          setRetRefund(getVariantSellingPriceLkr(selectedRetProd, nextVar) * retQty);
-                        }
+                        setRefundManuallyEdited(false);
+                        const priceInfo = resolveReturnUnitPriceInfo(
+                          retOrderId,
+                          selectedRetProd.id,
+                          nextVarId
+                        );
+                        setRetRefund(priceInfo.unitPrice * retQty);
                       }}
                       className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                     >
@@ -617,7 +712,18 @@ export function ReturnsCouponsModule({
                     type="number"
                     min={1}
                     value={retQty}
-                    onChange={(e) => setRetQty(Math.max(1, Number(e.target.value) || 1))}
+                    onChange={(e) => {
+                      const nextQty = Math.max(1, Number(e.target.value) || 1);
+                      setRetQty(nextQty);
+                      if (!refundManuallyEdited) {
+                        const priceInfo = resolveReturnUnitPriceInfo(
+                          retOrderId,
+                          retProdId,
+                          retVariantId
+                        );
+                        setRetRefund(priceInfo.unitPrice * nextQty);
+                      }
+                    }}
                     className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                   />
                 </div>
@@ -627,11 +733,28 @@ export function ReturnsCouponsModule({
                     type="number"
                     min={0}
                     value={retRefund}
-                    onChange={(e) => setRetRefund(Math.max(0, Number(e.target.value) || 0))}
+                    onChange={(e) => {
+                      setRefundManuallyEdited(true);
+                      setRetRefund(Math.max(0, Number(e.target.value) || 0));
+                    }}
                     className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                   />
                 </div>
               </div>
+              {(() => {
+                const info = resolveReturnUnitPriceInfo(retOrderId, retProdId, retVariantId);
+                return (
+                  <p className="text-[11px] text-[#4a554a]">
+                    Suggested unit rate:{' '}
+                    <strong className="text-[#1b5e20]">
+                      {currency} {info.unitPrice.toLocaleString()}
+                    </strong>{' '}
+                    ({info.source === 'historical'
+                      ? `from recorded order line${info.tierLabel ? ` · ${info.tierLabel}` : ''}`
+                      : 'catalog retail fallback'})
+                  </p>
+                );
+              })()}
               <div>
                 <label className="font-bold block mb-1">Return Reason *</label>
                 <input

@@ -137,7 +137,10 @@ service cloud.firestore {
           && d.keys().hasOnly([
             'id', 'productId', 'productSku', 'productName',
             'wholesaleEnabled', 'wholesalePriceLkr', 'wholesaleMinQty',
-            'bulkEnabled', 'bulkTiers', 'notes',
+            'bulkEnabled', 'bulkTiers',
+            'specialPriceEnabled', 'specialPriceLkr', 'specialPriceStartDate', 'specialPriceEndDate', 'specialPriceLabel',
+            'quotationEnabled', 'quotationPriceLkr', 'quotationNotes',
+            'variantOverrides', 'notes',
             'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
           ])
           && d.id == productId
@@ -151,6 +154,17 @@ service cloud.firestore {
           && d.bulkEnabled is bool
           && d.bulkTiers is list && d.bulkTiers.size() <= 20
           && (!d.bulkEnabled || d.bulkTiers.size() >= 1)
+          && (!('specialPriceEnabled' in d) || d.specialPriceEnabled is bool)
+          && (!('specialPriceLkr' in d) || (d.specialPriceLkr is number && d.specialPriceLkr >= 0 && d.specialPriceLkr <= 100000000))
+          && (!('specialPriceEnabled' in d) || !d.specialPriceEnabled || (('specialPriceLkr' in d) && d.specialPriceLkr > 0))
+          && (!('specialPriceStartDate' in d) || (d.specialPriceStartDate is string && d.specialPriceStartDate.size() <= 20))
+          && (!('specialPriceEndDate' in d) || (d.specialPriceEndDate is string && d.specialPriceEndDate.size() <= 20))
+          && (!('specialPriceLabel' in d) || (d.specialPriceLabel is string && d.specialPriceLabel.size() <= 80))
+          && (!('quotationEnabled' in d) || d.quotationEnabled is bool)
+          && (!('quotationPriceLkr' in d) || (d.quotationPriceLkr is number && d.quotationPriceLkr >= 0 && d.quotationPriceLkr <= 100000000))
+          && (!('quotationEnabled' in d) || !d.quotationEnabled || (('quotationPriceLkr' in d) && d.quotationPriceLkr > 0))
+          && (!('quotationNotes' in d) || (d.quotationNotes is string && d.quotationNotes.size() <= 400))
+          && (!('variantOverrides' in d) || (d.variantOverrides is map && d.variantOverrides.size() <= 40))
           && (!('notes' in d) || (d.notes is string && d.notes.size() <= 500))
           && (!('updatedByUid' in d) || (d.updatedByUid is string && d.updatedByUid.size() >= 1 && d.updatedByUid.size() <= 128))
           && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160))
@@ -181,7 +195,7 @@ service cloud.firestore {
             'active', 'createdAt', 'updatedAt'
           ])
           && d.keys().hasOnly([
-            'id', 'productId', 'productSku', 'productName',
+            'id', 'productId', 'productSku', 'productName', 'variantId', 'variantLabel',
             'customerId', 'customerName', 'customerEmail', 'customerPhone',
             'arrangementLabel', 'unitPriceLkr', 'minQty',
             'validFrom', 'validUntil', 'active', 'notes',
@@ -192,6 +206,8 @@ service cloud.firestore {
           && d.productId is string && d.productId.matches('^[a-zA-Z0-9_-]{1,128}$')
           && d.productSku is string && d.productSku.size() >= 1 && d.productSku.size() <= 64
           && d.productName is string && d.productName.size() >= 1 && d.productName.size() <= 200
+          && (!('variantId' in d) || (d.variantId is string && d.variantId.size() <= 80))
+          && (!('variantLabel' in d) || (d.variantLabel is string && d.variantLabel.size() <= 120))
           && (!('customerId' in d) || (d.customerId is string && d.customerId.size() <= 128))
           && d.customerName is string && d.customerName.size() >= 2 && d.customerName.size() <= 120
           && (!('customerEmail' in d) || (d.customerEmail is string && d.customerEmail.size() <= 160))
@@ -925,6 +941,7 @@ service cloud.firestore {
           && (!('walkInSpentLkr' in d) || (d.walkInSpentLkr is number && d.walkInSpentLkr >= 0 && d.walkInSpentLkr <= 100000000))
           && (!('outstandingBalanceLkr' in d) || (d.outstandingBalanceLkr is number && d.outstandingBalanceLkr >= 0 && d.outstandingBalanceLkr <= 100000000))
           && (!('customerSource' in d) || (d.customerSource == 'website' || d.customerSource == 'walk_in' || d.customerSource == 'omnichannel'))
+          && (!('customerClassification' in d) || (d.customerClassification == 'retail' || d.customerClassification == 'wholesale'))
           && (d.loyaltyTier == 'standard' || d.loyaltyTier == 'silver' || d.loyaltyTier == 'vip')
           && d.createdAt is timestamp && d.updatedAt is timestamp;
       }

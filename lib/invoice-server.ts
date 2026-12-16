@@ -17,8 +17,10 @@ import { resolveAuthorizedProductUnitPrice } from './pricing-utils';
 import { sanitizeSingleLine } from './security';
 import {
   BulkPriceTier,
+  CustomerClassification,
   OrderItem,
   OrderRecord,
+  PricingRequestMode,
   PricingType,
   Product,
   ProductPricingConfig,
@@ -166,6 +168,8 @@ interface VerifiedHistoricalItemMatch {
   variantAttributes?: ProductVariantAttribute[];
   pricingType?: PricingType;
   pricingTierLabel?: string;
+  eligibilityReason?: string;
+  customNegotiatedPrice?: boolean;
   specialQuotationId?: string;
 }
 
@@ -203,6 +207,8 @@ function matchHistoricalOrderItem(
     variantAttributes: exactMatch.variantAttributes || rawItem.variantAttributes,
     pricingType: exactMatch.pricingType || 'retail',
     pricingTierLabel: exactMatch.pricingTierLabel || 'Order Historical Price',
+    eligibilityReason: exactMatch.eligibilityReason,
+    customNegotiatedPrice: exactMatch.customNegotiatedPrice,
     specialQuotationId: exactMatch.specialQuotationId,
   };
 }
@@ -241,6 +247,8 @@ function matchHistoricalWalkInItem(
     variantAttributes: exactMatch.variantAttributes || rawItem.variantAttributes,
     pricingType: exactMatch.pricingType || 'retail',
     pricingTierLabel: exactMatch.pricingTierLabel || 'Walk-in Historical Price',
+    eligibilityReason: exactMatch.eligibilityReason,
+    customNegotiatedPrice: exactMatch.customNegotiatedPrice,
     specialQuotationId: exactMatch.specialQuotationId,
   };
 }
@@ -306,6 +314,7 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
     payload.customerId || payload.customerSnapshot?.customerId || '',
     128
   );
+  let verifiedCustomerClassification: CustomerClassification = 'retail';
   if (payload.customerSnapshot?.customerType === 'registered' && customerId) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(customerId)) {
       return { ok: false, status: 400, error: 'Selected customer ID format is invalid.' };
@@ -318,6 +327,9 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
           status: 404,
           error: `Registered customer "${customerId}" could not be found in Firestore.`,
         };
+      }
+      if (custDoc.data?.customerClassification === 'wholesale') {
+        verifiedCustomerClassification = 'wholesale';
       }
     } catch (err) {
       if (err instanceof FirestoreRestError && (err.status === 401 || err.status === 403)) {
@@ -537,6 +549,8 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
         unitPriceLkr: historicalMatch.unitPriceLkr,
         pricingType: historicalMatch.pricingType || 'retail',
         pricingTierLabel: historicalMatch.pricingTierLabel,
+        eligibilityReason: historicalMatch.eligibilityReason,
+        customNegotiatedPrice: historicalMatch.customNegotiatedPrice,
         specialQuotationId: historicalMatch.specialQuotationId,
       });
       continue;
@@ -550,9 +564,11 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
       };
     }
 
-    const requestedPricingType: PricingType =
+    const requestedPricingType: PricingRequestMode =
+      rawItem?.pricingType === 'auto' ||
       rawItem?.pricingType === 'wholesale' ||
       rawItem?.pricingType === 'bulk' ||
+      rawItem?.pricingType === 'special' ||
       rawItem?.pricingType === 'special_quotation'
         ? rawItem.pricingType
         : 'retail';
@@ -629,40 +645,33 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
       variationsOn && matchedVariant
         ? `Retail (${matchedVariant.label})`
         : 'Retail Standard';
+    let resolvedEligibilityReason: string | undefined;
+    let resolvedCustomNegotiatedPrice = false;
     let resolvedSpecialQuoteId: string | undefined;
 
     if (requestedPricingType !== 'retail') {
       let productPricing: ProductPricingConfig | null = null;
-      if (requestedPricingType === 'wholesale' || requestedPricingType === 'bulk') {
-        try {
-          const pricingDoc = await getFirestoreRestDoc(actor.idToken, `productPricing/${product.id}`);
-          if (pricingDoc.exists && pricingDoc.data) {
-            productPricing = {
-              ...(pricingDoc.data as unknown as ProductPricingConfig),
-              bulkTiers: Array.isArray(pricingDoc.data.bulkTiers)
-                ? (pricingDoc.data.bulkTiers as BulkPriceTier[])
-                : [],
-            };
-          }
-        } catch {
-          return {
-            ok: false,
-            status: 403,
-            error: 'Access denied to wholesale/bulk pricing configuration.',
+      try {
+        const pricingDoc = await getFirestoreRestDoc(actor.idToken, `productPricing/${product.id}`);
+        if (pricingDoc.exists && pricingDoc.data) {
+          productPricing = {
+            ...(pricingDoc.data as unknown as ProductPricingConfig),
+            bulkTiers: Array.isArray(pricingDoc.data.bulkTiers)
+              ? (pricingDoc.data.bulkTiers as BulkPriceTier[])
+              : [],
           };
         }
+      } catch {
+        return {
+          ok: false,
+          status: 403,
+          error: 'Access denied to product pricing configuration.',
+        };
       }
 
       const specialQuotes: SpecialQuotationPrice[] = [];
       const quoteId = sanitizeSingleLine(rawItem?.specialQuotationId || '', 128);
-      if (requestedPricingType === 'special_quotation') {
-        if (!quoteId) {
-          return {
-            ok: false,
-            status: 400,
-            error: `Select an authorized special quotation for "${product.name}".`,
-          };
-        }
+      if (requestedPricingType === 'special_quotation' && quoteId) {
         try {
           const quoteDoc = await getFirestoreRestDoc(actor.idToken, `specialQuotations/${quoteId}`);
           if (quoteDoc.exists && quoteDoc.data) {
@@ -680,6 +689,15 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
         }
       }
 
+      const customNegotiatedUnitPriceLkr =
+        requestedPricingType === 'special_quotation' && !quoteId
+          ? typeof rawItem.customNegotiatedUnitPriceLkr === 'number'
+            ? rawItem.customNegotiatedUnitPriceLkr
+            : rawItem.customNegotiatedPrice
+            ? rawItem.unitPriceLkr
+            : undefined
+          : undefined;
+
       const outcome = resolveAuthorizedProductUnitPrice({
         product,
         productPricing,
@@ -690,9 +708,11 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
         variantLabel: matchedVariant?.label || variantLabelInput,
         sku: matchedVariant?.sku || skuInput,
         specialQuotationId: quoteId,
+        customNegotiatedUnitPriceLkr,
         customerId,
         customerEmail: payload.customerSnapshot?.email,
         customerPhone: payload.customerSnapshot?.phone,
+        customerClassification: verifiedCustomerClassification,
         allowNonRetailPrices: actor.canUseNonRetailPricing,
       });
 
@@ -703,6 +723,8 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
       resolvedUnitPrice = outcome.unitPriceLkr;
       resolvedPricingType = outcome.pricingType;
       resolvedTierLabel = outcome.tierLabel;
+      resolvedEligibilityReason = outcome.eligibilityReason;
+      resolvedCustomNegotiatedPrice = Boolean(outcome.customNegotiatedPrice);
       resolvedSpecialQuoteId = outcome.specialQuotationId;
     }
 
@@ -733,6 +755,8 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
       unitPriceLkr: resolvedUnitPrice,
       pricingType: resolvedPricingType,
       pricingTierLabel: resolvedTierLabel,
+      eligibilityReason: resolvedEligibilityReason,
+      customNegotiatedPrice: resolvedCustomNegotiatedPrice ? true : undefined,
       specialQuotationId: resolvedSpecialQuoteId,
     });
   }

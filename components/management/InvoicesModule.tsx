@@ -86,7 +86,12 @@ import {
   validateAndComputeInvoice,
 } from '@/lib/invoice-validation';
 import { ManagementActor, subscribeBusinessSettings } from '@/lib/management-service';
-import { resolveAuthorizedProductUnitPrice } from '@/lib/pricing-utils';
+import {
+  getEffectiveProductPricingForVariant,
+  isSpecialPriceCurrentlyValid,
+  isSpecialQuotationCurrentlyValid,
+  resolveAuthorizedProductUnitPrice,
+} from '@/lib/pricing-utils';
 import {
   getEffectiveVariantsForStorefront,
   getProductListingPriceSummary,
@@ -98,6 +103,7 @@ import {
 } from '@/lib/variations';
 import {
   BusinessSettings,
+  CustomerClassification,
   CustomerRecord,
   InvoiceCustomerSource,
   InvoiceItemRecord,
@@ -105,7 +111,7 @@ import {
   InvoiceRecord,
   OrderRecord,
   PaymentRecord,
-  PricingType,
+  PricingRequestMode,
   ProductPricingConfig,
   ProductVariantAttribute,
   SpecialQuotationPrice,
@@ -125,9 +131,12 @@ interface DraftLineItem {
   unitPriceLkr: number;
   quantity: number;
   lineDiscountLkr: number;
-  pricingType?: PricingType;
+  pricingType?: PricingRequestMode;
   pricingTierLabel?: string;
   specialQuotationId?: string;
+  customNegotiatedUnitPriceLkr?: number;
+  eligibilityReason?: string;
+  customNegotiatedPrice?: boolean;
 }
 
 function getTodayIso(): string {
@@ -419,6 +428,9 @@ export function InvoicesModule({
         pricingType: item.pricingType,
         pricingTierLabel: item.pricingTierLabel,
         specialQuotationId: item.specialQuotationId,
+        customNegotiatedUnitPriceLkr: item.customNegotiatedUnitPriceLkr,
+        eligibilityReason: item.eligibilityReason,
+        customNegotiatedPrice: item.customNegotiatedPrice,
       })),
       invoiceDiscountType,
       invoiceDiscountValue,
@@ -518,6 +530,17 @@ export function InvoicesModule({
       grandTotalLkr: fromMinorUnits(taxableMinor + taxMinor + addMinor),
     };
   }, [additionalChargeLkr, invoiceDiscountType, invoiceDiscountValue, items, liveValidation, taxRatePercent]);
+
+  const selectedRegisteredCustomer = useMemo(
+    () =>
+      customerMode === 'registered' && selectedCustomerId
+        ? customers.find((c) => c.id === selectedCustomerId) || null
+        : null,
+    [customerMode, customers, selectedCustomerId]
+  );
+
+  const selectedCustomerClassification: CustomerClassification =
+    selectedRegisteredCustomer?.customerClassification === 'wholesale' ? 'wholesale' : 'retail';
 
   const handleSelectCustomer = (customerId: string) => {
     setSelectedCustomerId(customerId);
@@ -643,7 +666,7 @@ export function InvoicesModule({
       return;
     }
 
-    const tier: PricingType = row.pricingType || 'retail';
+    const tier: PricingRequestMode = row.pricingType || 'retail';
     const resolved = resolveAuthorizedProductUnitPrice({
       product,
       productPricing: pricingMap.get(product.id) || null,
@@ -654,9 +677,11 @@ export function InvoicesModule({
       variantLabel: matchedVariant.label,
       sku: matchedVariant.sku,
       specialQuotationId: row.specialQuotationId,
+      customNegotiatedUnitPriceLkr: row.customNegotiatedUnitPriceLkr,
       customerId: customerMode === 'registered' ? selectedCustomerId : undefined,
       customerEmail: custEmail || undefined,
       customerPhone: custPhone || undefined,
+      customerClassification: selectedCustomerClassification,
       allowNonRetailPrices: canUseNonRetailPricing,
     });
 
@@ -673,13 +698,16 @@ export function InvoicesModule({
       variantLabel: getVariantDisplayLabel(matchedVariant),
       unitPriceLkr: nextPrice,
       pricingTierLabel: resolved.ok ? resolved.tierLabel : 'Retail Standard',
+      eligibilityReason: resolved.ok ? resolved.eligibilityReason : undefined,
+      customNegotiatedPrice: resolved.ok ? Boolean(resolved.customNegotiatedPrice) : false,
     });
   };
 
   const handleChangePricingTier = (
     lineId: string,
-    nextTier: PricingType,
-    specialQuoteId?: string
+    nextTier: PricingRequestMode,
+    specialQuoteId?: string,
+    customUnitPriceLkr?: number
   ) => {
     const row = items.find((i) => i.id === lineId);
     if (!row || row.itemType !== 'erp_product' || !row.productId) return;
@@ -696,9 +724,11 @@ export function InvoicesModule({
       variantLabel: row.variantLabel,
       sku: row.sku,
       specialQuotationId: specialQuoteId,
+      customNegotiatedUnitPriceLkr: customUnitPriceLkr,
       customerId: customerMode === 'registered' ? selectedCustomerId : undefined,
       customerEmail: custEmail || undefined,
       customerPhone: custPhone || undefined,
+      customerClassification: selectedCustomerClassification,
       allowNonRetailPrices: canUseNonRetailPricing,
     });
 
@@ -709,11 +739,60 @@ export function InvoicesModule({
 
     setFeedback(null);
     updateLineItem(lineId, {
-      pricingType: resolved.pricingType,
+      pricingType: nextTier === 'auto' ? 'auto' : resolved.pricingType,
       unitPriceLkr: resolved.unitPriceLkr,
-      pricingTierLabel: resolved.tierLabel,
+      pricingTierLabel:
+        nextTier === 'auto' ? `Auto (${resolved.tierLabel})` : resolved.tierLabel,
       specialQuotationId: resolved.specialQuotationId,
+      customNegotiatedUnitPriceLkr: resolved.customNegotiatedPrice ? resolved.unitPriceLkr : undefined,
+      eligibilityReason: resolved.eligibilityReason,
+      customNegotiatedPrice: Boolean(resolved.customNegotiatedPrice),
     });
+  };
+
+  const handleQuantityChangeWithTierSync = (lineId: string, rawQty: number) => {
+    const row = items.find((i) => i.id === lineId);
+    if (!row) return;
+    const nextQty = Math.max(0.001, rawQty);
+    if (
+      row.itemType === 'erp_product' &&
+      row.productId &&
+      canUseNonRetailPricing &&
+      row.pricingType &&
+      row.pricingType !== 'retail' &&
+      !row.customNegotiatedPrice
+    ) {
+      const product = products.find((p) => p.id === row.productId);
+      if (product) {
+        const resolved = resolveAuthorizedProductUnitPrice({
+          product,
+          productPricing: pricingMap.get(product.id) || null,
+          specialQuotations,
+          requestedPricingType: row.pricingType,
+          quantity: Math.max(1, Math.round(nextQty)),
+          variantId: row.variantId,
+          variantLabel: row.variantLabel,
+          sku: row.sku,
+          specialQuotationId: row.specialQuotationId,
+          customerId: customerMode === 'registered' ? selectedCustomerId : undefined,
+          customerEmail: custEmail || undefined,
+          customerPhone: custPhone || undefined,
+          customerClassification: selectedCustomerClassification,
+          allowNonRetailPrices: canUseNonRetailPricing,
+        });
+        if (resolved.ok) {
+          updateLineItem(lineId, {
+            quantity: nextQty,
+            unitPriceLkr: resolved.unitPriceLkr,
+            pricingTierLabel:
+              row.pricingType === 'auto' ? `Auto (${resolved.tierLabel})` : resolved.tierLabel,
+            eligibilityReason: resolved.eligibilityReason,
+          });
+          return;
+        }
+      }
+    }
+    updateLineItem(lineId, { quantity: nextQty });
   };
 
   const applyOrderIntoBuilder = useCallback(
@@ -764,6 +843,8 @@ export function InvoicesModule({
         pricingType: it.pricingType || 'retail',
         pricingTierLabel: it.pricingTierLabel || 'Retail Standard',
         specialQuotationId: it.specialQuotationId,
+        eligibilityReason: it.eligibilityReason,
+        customNegotiatedPrice: it.customNegotiatedPrice,
       }));
       setItems(mappedItems);
       setInvoiceDiscountType('fixed');
@@ -834,6 +915,8 @@ export function InvoicesModule({
         pricingType: it.pricingType || 'retail',
         pricingTierLabel: it.pricingTierLabel || 'Retail Standard',
         specialQuotationId: it.specialQuotationId,
+        eligibilityReason: it.eligibilityReason,
+        customNegotiatedPrice: it.customNegotiatedPrice,
       }));
       setItems(mappedItems);
       setInvoiceDiscountType('fixed');
@@ -1032,6 +1115,9 @@ export function InvoicesModule({
         pricingType: it.pricingType,
         pricingTierLabel: it.pricingTierLabel,
         specialQuotationId: it.specialQuotationId,
+        customNegotiatedUnitPriceLkr: it.customNegotiatedPrice ? Number(it.unitPriceLkr || 0) : undefined,
+        eligibilityReason: it.eligibilityReason,
+        customNegotiatedPrice: it.customNegotiatedPrice,
       }))
     );
 
@@ -1927,7 +2013,22 @@ export function InvoicesModule({
                   </div>
                 </label>
                 <label className="space-y-1 block">
-                  <span className="font-bold text-[#4a554a]">Select Registered Customer</span>
+                  <span className="font-bold text-[#4a554a] flex items-center justify-between gap-2">
+                    <span>Select Registered Customer</span>
+                    {selectedRegisteredCustomer && (
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase ${
+                          selectedCustomerClassification === 'wholesale'
+                            ? 'bg-[#1b5e20] text-white'
+                            : 'bg-white border border-[#e6ebe6] text-[#4a554a]'
+                        }`}
+                      >
+                        {selectedCustomerClassification === 'wholesale'
+                          ? 'Wholesale Account'
+                          : 'Retail Customer'}
+                      </span>
+                    )}
+                  </span>
                   <select
                     value={selectedCustomerId}
                     onChange={(e) => handleSelectCustomer(e.target.value)}
@@ -1937,6 +2038,7 @@ export function InvoicesModule({
                     {filteredCustomers.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name} ({c.phone}) — {c.city}
+                        {c.customerClassification === 'wholesale' ? ' [WHOLESALE]' : ''}
                       </option>
                     ))}
                   </select>
@@ -2166,9 +2268,24 @@ export function InvoicesModule({
                   );
                   const lineTotal = fromMinorUnits(Math.max(0, grossMinor - discMinor));
 
-                  const prodPricing = row.productId ? pricingMap.get(row.productId) : undefined;
+                  const baseProdPricing = row.productId ? pricingMap.get(row.productId) : undefined;
+                  const prodPricing = getEffectiveProductPricingForVariant(
+                    baseProdPricing,
+                    row.variantId
+                  ).config;
+                  const specialValid = Boolean(
+                    prodPricing?.specialPriceEnabled && isSpecialPriceCurrentlyValid(prodPricing).valid
+                  );
+                  const hasQuoteRef = Boolean(
+                    prodPricing?.quotationEnabled && (prodPricing.quotationPriceLkr || 0) > 0
+                  );
                   const matchingQuotes = row.productId
-                    ? specialQuotations.filter((q) => q.productId === row.productId && q.active)
+                    ? specialQuotations.filter(
+                        (q) =>
+                          q.productId === row.productId &&
+                          isSpecialQuotationCurrentlyValid(q).valid &&
+                          (!q.variantId || !row.variantId || q.variantId === row.variantId)
+                      )
                     : [];
 
                   return (
@@ -2279,11 +2396,22 @@ export function InvoicesModule({
                             min={0}
                             step="0.01"
                             value={row.unitPriceLkr}
-                            onChange={(e) =>
-                              updateLineItem(row.id, {
-                                unitPriceLkr: Number(e.target.value || 0),
-                              })
-                            }
+                            onChange={(e) => {
+                              const nextPrice = Number(e.target.value || 0);
+                              if (row.itemType === 'erp_product' && canUseNonRetailPricing) {
+                                updateLineItem(row.id, {
+                                  unitPriceLkr: nextPrice,
+                                  pricingType: 'special_quotation',
+                                  specialQuotationId: undefined,
+                                  customNegotiatedUnitPriceLkr: nextPrice,
+                                  customNegotiatedPrice: true,
+                                  pricingTierLabel: 'Custom Special Quote',
+                                  eligibilityReason: 'Single-line custom negotiated quotation rate',
+                                });
+                              } else {
+                                updateLineItem(row.id, { unitPriceLkr: nextPrice });
+                              }
+                            }}
                             className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-white outline-none tabular-nums"
                           />
                         </label>
@@ -2296,9 +2424,7 @@ export function InvoicesModule({
                             step="1"
                             value={row.quantity}
                             onChange={(e) =>
-                              updateLineItem(row.id, {
-                                quantity: Number(e.target.value || 0),
-                              })
+                              handleQuantityChangeWithTierSync(row.id, Number(e.target.value || 0))
                             }
                             className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-white outline-none tabular-nums"
                           />
@@ -2340,6 +2466,8 @@ export function InvoicesModule({
                               value={
                                 row.pricingType === 'special_quotation' && row.specialQuotationId
                                   ? `quote:${row.specialQuotationId}`
+                                  : row.pricingType === 'special_quotation' && row.customNegotiatedPrice
+                                  ? 'custom_quote'
                                   : row.pricingType || 'retail'
                               }
                               onChange={(e) => {
@@ -2350,13 +2478,26 @@ export function InvoicesModule({
                                     'special_quotation',
                                     val.slice('quote:'.length)
                                   );
+                                } else if (val === 'custom_quote') {
+                                  handleChangePricingTier(
+                                    row.id,
+                                    'special_quotation',
+                                    undefined,
+                                    Math.max(1, Math.round(row.unitPriceLkr || 1))
+                                  );
                                 } else {
-                                  handleChangePricingTier(row.id, val as PricingType);
+                                  handleChangePricingTier(row.id, val as PricingRequestMode);
                                 }
                               }}
                               className="w-full h-9 px-3 rounded-lg border border-[#e6ebe6] bg-white outline-none"
                             >
+                              <option value="auto">Auto Best Rate</option>
                               <option value="retail">Retail Standard</option>
+                              {specialValid && prodPricing && (
+                                <option value="special">
+                                  Special Price ({prodPricing.specialPriceLabel || 'Promo'})
+                                </option>
+                              )}
                               {prodPricing?.wholesaleEnabled && (
                                 <option value="wholesale">
                                   Wholesale (Min {prodPricing.wholesaleMinQty})
@@ -2365,12 +2506,23 @@ export function InvoicesModule({
                               {prodPricing?.bulkEnabled && (
                                 <option value="bulk">Bulk Quantity Tier</option>
                               )}
+                              {hasQuoteRef && prodPricing && (
+                                <option value="special_quotation">
+                                  Quotation Ref ({formatMoney(currency, prodPricing.quotationPriceLkr || 0)})
+                                </option>
+                              )}
                               {matchingQuotes.map((q) => (
                                 <option key={q.id} value={`quote:${q.id}`}>
                                   Quote: {q.arrangementLabel || q.customerName} ({formatMoney(currency, q.unitPriceLkr)})
                                 </option>
                               ))}
+                              <option value="custom_quote">Custom Negotiated Rate</option>
                             </select>
+                            {row.eligibilityReason && (
+                              <span className="block text-[10px] font-semibold text-[#388e3c] mt-0.5">
+                                {row.eligibilityReason}
+                              </span>
+                            )}
                           </label>
                         )}
                       </div>

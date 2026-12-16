@@ -6,6 +6,7 @@ import {
   InvoiceItemType,
   InvoiceRecord,
   InvoiceStatus,
+  PricingRequestMode,
   PricingType,
   ProductVariantAttribute,
 } from './types';
@@ -122,9 +123,12 @@ export interface InvoiceValidationInput {
     unitPriceLkr: number;
     quantity: number;
     lineDiscountLkr?: number;
-    pricingType?: PricingType;
+    pricingType?: PricingRequestMode;
     pricingTierLabel?: string;
     specialQuotationId?: string;
+    customNegotiatedUnitPriceLkr?: number;
+    eligibilityReason?: string;
+    customNegotiatedPrice?: boolean;
   }>;
   invoiceDiscountType: 'fixed' | 'percentage';
   invoiceDiscountValue: number;
@@ -320,13 +324,19 @@ export function validateAndComputeInvoice(input: InvoiceValidationInput): Invoic
       quantity: safeQty,
       lineDiscountLkr: fromMinorUnits(clampedDiscMinor),
       lineTotalLkr: fromMinorUnits(lineTotalMinor),
-      ...(rawItem.pricingType ? { pricingType: rawItem.pricingType } : {}),
+      ...(rawItem.pricingType && rawItem.pricingType !== 'auto'
+        ? { pricingType: rawItem.pricingType as PricingType }
+        : {}),
       ...(rawItem.pricingTierLabel
         ? { pricingTierLabel: sanitizeSingleLine(rawItem.pricingTierLabel, 120) }
         : {}),
       ...(rawItem.specialQuotationId
         ? { specialQuotationId: sanitizeSingleLine(rawItem.specialQuotationId, 120) }
         : {}),
+      ...(rawItem.eligibilityReason
+        ? { eligibilityReason: sanitizeSingleLine(rawItem.eligibilityReason, 200) }
+        : {}),
+      ...(rawItem.customNegotiatedPrice ? { customNegotiatedPrice: true } : {}),
     });
   });
 

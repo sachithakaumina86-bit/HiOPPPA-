@@ -493,6 +493,7 @@ export function ManagementWorkspacePage({
         return (
           <OrdersModule
             orders={orders}
+            customers={customers}
             auditLogs={auditLogs}
             productPricingConfigs={productPricingConfigs}
             specialQuotations={specialQuotations}
