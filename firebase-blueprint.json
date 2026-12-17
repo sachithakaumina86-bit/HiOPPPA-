@@ -1404,6 +1404,74 @@
         "updatedByEmail",
         "updatedAt"
       ]
+    },
+    "CompanyLetter": {
+      "title": "CompanyLetter",
+      "description": "Saved corporate letter document containing rich letter content and the point-in-time letterhead design snapshot",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "letterDate": { "type": "string", "maxLength": 30 },
+        "referenceNumber": { "type": "string", "maxLength": 80 },
+        "category": {
+          "type": "string",
+          "enum": ["customer", "supplier", "partner", "general", "request", "payment", "confirmation", "meeting", "custom"]
+        },
+        "recipientSourceType": { "type": "string", "enum": ["manual", "customer", "supplier"] },
+        "recipientSourceId": { "type": "string", "maxLength": 128 },
+        "recipientName": { "type": "string", "maxLength": 140 },
+        "recipientCompany": { "type": "string", "maxLength": 160 },
+        "recipientAddress": { "type": "string", "maxLength": 500 },
+        "recipientEmail": { "type": "string", "maxLength": 160 },
+        "recipientPhone": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 240 },
+        "salutation": { "type": "string", "maxLength": 140 },
+        "bodyHtml": { "type": "string", "maxLength": 60000 },
+        "closingStatement": { "type": "string", "maxLength": 140 },
+        "signatoryName": { "type": "string", "maxLength": 140 },
+        "signatoryDesignation": { "type": "string", "maxLength": 140 },
+        "signatureImageUrl": { "type": "string", "maxLength": 250000 },
+        "showDateAndRef": { "type": "boolean" },
+        "showRecipientBlock": { "type": "boolean" },
+        "showSignatureBlock": { "type": "boolean" },
+        "paragraphSpacingMm": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "final"] },
+        "letterheadDesign": { "type": "object" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdByRole": { "type": "string", "enum": ["owner", "director"] },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "letterDate",
+        "referenceNumber",
+        "category",
+        "recipientSourceType",
+        "recipientName",
+        "recipientCompany",
+        "recipientAddress",
+        "recipientEmail",
+        "subject",
+        "salutation",
+        "bodyHtml",
+        "closingStatement",
+        "signatoryName",
+        "signatoryDesignation",
+        "showDateAndRef",
+        "showRecipientBlock",
+        "showSignatureBlock",
+        "status",
+        "letterheadDesign",
+        "createdByUid",
+        "createdByEmail",
+        "createdByRole",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "auth": {
@@ -1597,6 +1665,10 @@
     "/promotionalCampaigns/{campaignId}": {
       "schema": "PromotionalCampaign",
       "description": "Owner-only promotional campaign and UTC countdown records; active countdown-enabled records are publicly readable without PII"
+    },
+    "/companyLetters/{letterId}": {
+      "schema": "CompanyLetter",
+      "description": "Saved corporate letters authored via Letterhead Generator by Owner and authorized Directors"
     }
   }
 }

@@ -24,6 +24,7 @@ const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
   'offers',
   'returns',
   'coupons',
+  'letterhead',
   'reports',
   'notifications',
   'coordination',

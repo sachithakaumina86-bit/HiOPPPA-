@@ -16,6 +16,7 @@ import {
   Clock,
   ExternalLink,
   FileCheck2,
+  FileSignature,
   FileText,
   FolderTree,
   Globe,
@@ -71,6 +72,7 @@ export type WorkspaceSectionSlug =
   | 'returns'
   | 'coupons'
   | 'coordination'
+  | 'letterhead'
   | 'reports'
   | 'notifications'
   | 'activity'
@@ -116,6 +118,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { slug: 'returns', moduleKey: 'returns', label: 'Returns & Refunds', icon: RotateCcw },
       { slug: 'coupons', moduleKey: 'coupons', label: 'Coupons', icon: TicketPercent },
       { slug: 'coordination', moduleKey: 'dashboard', label: 'Website Coordination', icon: FileCheck2 },
+      { slug: 'letterhead', moduleKey: 'dashboard', label: 'Letterhead Generator', icon: FileSignature },
     ],
   },
   {

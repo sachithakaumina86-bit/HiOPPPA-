@@ -9,6 +9,7 @@ import { DirectorActivityView } from '@/components/management/DirectorActivityVi
 import { ExpenseManagementModule } from '@/components/management/ExpenseManagementModule';
 import { InventoryModule } from '@/components/management/InventoryModule';
 import { InvoicesModule } from '@/components/management/InvoicesModule';
+import { LetterheadGeneratorModule } from '@/components/management/letterhead/LetterheadGeneratorModule';
 import { NewsletterSubscribersModule } from '@/components/management/NewsletterSubscribersModule';
 import { OrdersModule } from '@/components/management/OrdersModule';
 import { OverviewDashboardView } from '@/components/management/OverviewDashboardView';
@@ -173,6 +174,11 @@ const SECTION_META: Record<
     moduleKey: 'dashboard',
     title: 'Website Content & Promotion Coordination',
     subtitle: 'Coordinate storefront catalog changes, promo campaigns, and Owner Website CMS approvals.',
+  },
+  letterhead: {
+    moduleKey: 'dashboard',
+    title: 'Letterhead Generator & Corporate Document Designer',
+    subtitle: 'Design custom A4 company letterheads, compose multilingual letters, export vector PDFs, and manage saved letters.',
   },
   reports: {
     moduleKey: 'reports',
@@ -598,6 +604,14 @@ export function ManagementWorkspacePage({
         );
       case 'coordination':
         return <ContentCoordinationModule requests={contentRequests} />;
+      case 'letterhead':
+        return (
+          <LetterheadGeneratorModule
+            customers={customers}
+            suppliers={suppliers}
+            businessSettings={businessSettings}
+          />
+        );
       case 'reports':
         return (
           <ReportsModule
