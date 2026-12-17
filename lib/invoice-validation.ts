@@ -14,6 +14,33 @@ import {
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_LINE_ITEMS = 50;
 
+const GUEST_CUSTOMER_SENTINEL_IDS = new Set([
+  'guest_session',
+  'guest',
+  'guest_customer',
+  'anonymous',
+  'walkin_guest',
+]);
+
+export function isGuestCustomerIdentifier(rawId: unknown): boolean {
+  if (typeof rawId !== 'string') return false;
+  const normalized = sanitizeSingleLine(rawId, 128).toLowerCase();
+  if (!normalized) return false;
+  return (
+    GUEST_CUSTOMER_SENTINEL_IDS.has(normalized) ||
+    normalized.startsWith('guest_session_')
+  );
+}
+
+export function normalizeRegisteredCustomerId(rawId: unknown): string | undefined {
+  if (typeof rawId !== 'string') return undefined;
+  const cleaned = sanitizeSingleLine(rawId, 128);
+  if (!cleaned || isGuestCustomerIdentifier(cleaned)) {
+    return undefined;
+  }
+  return cleaned;
+}
+
 export const INVOICE_CUSTOMER_SOURCES = [
   'Facebook',
   'Instagram',
@@ -198,10 +225,13 @@ export function validateAndComputeInvoice(input: InvoiceValidationInput): Invoic
   }
 
   const rawCustomer = input.customerSnapshot || { name: '', phone: '' };
-  const customerId =
-    sanitizeSingleLine(input.customerId || rawCustomer.customerId || '', 128) || undefined;
+  const customerId = normalizeRegisteredCustomerId(
+    input.customerId || rawCustomer.customerId
+  );
   const customerType: 'registered' | 'manual' =
-    rawCustomer.customerType === 'registered' && customerId ? 'registered' : 'manual';
+    rawCustomer.customerType === 'registered' && Boolean(customerId)
+      ? 'registered'
+      : 'manual';
   const custName = sanitizeSingleLine(rawCustomer.name, 140);
   const custPhone = sanitizePhone(rawCustomer.phone);
   const custEmail = sanitizeSingleLine(rawCustomer.email || '', 254).toLowerCase();

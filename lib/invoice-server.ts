@@ -9,6 +9,7 @@ import {
   ComputedInvoiceData,
   InvoiceValidationInput,
   normalizeInvoicePrefix,
+  normalizeRegisteredCustomerId,
   toMinorUnits,
   validateAndComputeInvoice,
 } from './invoice-validation';
@@ -310,12 +311,16 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
     }
   }
 
-  const customerId = sanitizeSingleLine(
+  const rawCustomerId = sanitizeSingleLine(
     payload.customerId || payload.customerSnapshot?.customerId || '',
     128
   );
+  const customerId = normalizeRegisteredCustomerId(rawCustomerId) || '';
+  const requestedRegisteredType =
+    payload.customerSnapshot?.customerType === 'registered' && Boolean(customerId);
+
   let verifiedCustomerClassification: CustomerClassification = 'retail';
-  if (payload.customerSnapshot?.customerType === 'registered' && customerId) {
+  if (requestedRegisteredType && customerId) {
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(customerId)) {
       return { ok: false, status: 400, error: 'Selected customer ID format is invalid.' };
     }
@@ -709,7 +714,7 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
         sku: matchedVariant?.sku || skuInput,
         specialQuotationId: quoteId,
         customNegotiatedUnitPriceLkr,
-        customerId,
+        customerId: customerId || undefined,
         customerEmail: payload.customerSnapshot?.email,
         customerPhone: payload.customerSnapshot?.phone,
         customerClassification: verifiedCustomerClassification,
@@ -763,6 +768,12 @@ export async function verifyInvoiceReferencesAndNormalize(params: {
 
   const validation = validateAndComputeInvoice({
     ...payload,
+    customerId: customerId || undefined,
+    customerSnapshot: {
+      ...payload.customerSnapshot,
+      customerId: customerId || undefined,
+      customerType: requestedRegisteredType ? 'registered' : 'manual',
+    },
     currency: payload.currency || defaultCurrency,
     items: normalizedInputItems,
   });

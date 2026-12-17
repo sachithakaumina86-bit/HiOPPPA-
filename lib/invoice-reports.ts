@@ -9,6 +9,7 @@ import {
   isInvoiceOverdue,
   isValidIsoDateString,
   normalizeInvoiceCustomerSource,
+  normalizeRegisteredCustomerId,
   toMinorUnits,
 } from './invoice-validation';
 import { InvoiceCustomerSource, InvoiceRecord, PaymentRecord } from './types';
@@ -302,7 +303,8 @@ export function matchesInvoiceReportFilters(
   if (!isIsoWithinBounds(dateField, bounds)) return false;
 
   if (filter.customerId && filter.customerId !== 'all') {
-    const custKey = inv.customerId || inv.customerSnapshot?.customerId || '';
+    const custKey =
+      normalizeRegisteredCustomerId(inv.customerId || inv.customerSnapshot?.customerId) || '';
     const phoneKey = (inv.customerSnapshot?.phone || '').replace(/\D/g, '');
     if (filter.customerId.startsWith('phone:')) {
       const targetPhone = filter.customerId.slice('phone:'.length);
@@ -496,17 +498,19 @@ export function buildInvoiceReports(params: {
     typeBucket.totalRecords += 1;
     sourceBucket.totalRecords += 1;
 
+    const normalizedCustId = normalizeRegisteredCustomerId(
+      inv.customerId || inv.customerSnapshot?.customerId
+    );
     const custPhoneDigits = (inv.customerSnapshot?.phone || '').replace(/\D/g, '');
     const custKey =
-      inv.customerId ||
-      inv.customerSnapshot?.customerId ||
+      normalizedCustId ||
       (custPhoneDigits
         ? `phone:${custPhoneDigits}`
         : `name:${(inv.customerSnapshot?.name || 'Customer').toLowerCase()}`);
 
     const custAgg = customerMap.get(custKey) || {
       customerKey: custKey,
-      customerId: inv.customerId || inv.customerSnapshot?.customerId,
+      customerId: normalizedCustId,
       customerName: inv.customerSnapshot?.name || 'Customer',
       companyName: inv.customerSnapshot?.companyName || '',
       phone: inv.customerSnapshot?.phone || '',

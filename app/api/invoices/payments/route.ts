@@ -21,6 +21,7 @@ import {
   getInvoiceAmountPaid,
   getInvoiceOutstandingBalance,
   InvoicePaymentMethod,
+  normalizeRegisteredCustomerId,
   validateInvoicePaymentInput,
 } from '@/lib/invoice-validation';
 import { sanitizePlainText, sanitizeSingleLine, toSafeUserMessage } from '@/lib/security';
@@ -239,12 +240,15 @@ export async function POST(req: NextRequest) {
         const receiptNumber = generateReceiptNumber();
         const prevCount = Math.max(0, Number(existingInvoice.paymentCount || 0));
 
+        const validCustomerId = normalizeRegisteredCustomerId(
+          existingInvoice.customerId || existingInvoice.customerSnapshot?.customerId
+        );
         const paymentPayload: Record<string, unknown> = {
           id: paymentDocId,
           invoiceId,
           invoiceNumber: existingInvoice.invoiceNumber,
           receiptNumber,
-          ...(existingInvoice.customerId ? { customerId: existingInvoice.customerId } : {}),
+          ...(validCustomerId ? { customerId: validCustomerId } : {}),
           customerName: existingInvoice.customerSnapshot?.name || 'Customer',
           direction: 'inbound',
           method: validated.data.method,

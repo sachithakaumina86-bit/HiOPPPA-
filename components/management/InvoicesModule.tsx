@@ -82,6 +82,7 @@ import {
   InvoiceValidationInput,
   isInvoiceOverdue,
   normalizeInvoiceCustomerSource,
+  normalizeRegisteredCustomerId,
   toMinorUnits,
   validateAndComputeInvoice,
 } from '@/lib/invoice-validation';
@@ -398,11 +399,19 @@ export function InvoicesModule({
       linkedWalkInSaleId:
         linkSourceType === 'walkin' && linkedWalkInSaleId ? linkedWalkInSaleId : undefined,
       customerSource: customerSource || undefined,
-      customerId: customerMode === 'registered' && selectedCustomerId ? selectedCustomerId : undefined,
+      customerId:
+        customerMode === 'registered'
+          ? normalizeRegisteredCustomerId(selectedCustomerId)
+          : undefined,
       customerSnapshot: {
         customerId:
-          customerMode === 'registered' && selectedCustomerId ? selectedCustomerId : undefined,
-        customerType: customerMode,
+          customerMode === 'registered'
+            ? normalizeRegisteredCustomerId(selectedCustomerId)
+            : undefined,
+        customerType:
+          customerMode === 'registered' && normalizeRegisteredCustomerId(selectedCustomerId)
+            ? 'registered'
+            : 'manual',
         name: custName,
         companyName: custCompany.trim() || undefined,
         phone: custPhone,
@@ -818,8 +827,9 @@ export function InvoicesModule({
       setLinkSourceType('order');
       setLinkedOrderId(ord.id || ord.orderId);
       setLinkedWalkInSaleId('');
-      setCustomerMode(ord.customerId ? 'registered' : 'manual');
-      setSelectedCustomerId(ord.customerId || '');
+      const regCustomerId = normalizeRegisteredCustomerId(ord.customerId);
+      setCustomerMode(regCustomerId ? 'registered' : 'manual');
+      setSelectedCustomerId(regCustomerId || '');
       setCustName(ord.customerName || '');
       setCustPhone(ord.customerPhone || '');
       setCustEmail(ord.customerEmail || '');
@@ -893,8 +903,12 @@ export function InvoicesModule({
       setLinkSourceType('walkin');
       setLinkedWalkInSaleId(sale.id || sale.saleId);
       setLinkedOrderId('');
-      setCustomerMode(sale.customerType === 'registered' && sale.customerId ? 'registered' : 'manual');
-      setSelectedCustomerId(sale.customerId || '');
+      const regCustomerId =
+        sale.customerType === 'registered'
+          ? normalizeRegisteredCustomerId(sale.customerId)
+          : undefined;
+      setCustomerMode(regCustomerId ? 'registered' : 'manual');
+      setSelectedCustomerId(regCustomerId || '');
       setCustName(sale.customerName || '');
       setCustPhone(sale.customerPhone || '');
       setCustEmail(sale.customerEmail || '');
@@ -1087,8 +1101,12 @@ export function InvoicesModule({
     setCustomerSource(normalizeInvoiceCustomerSource(inv.customerSource) ?? '');
 
     const snap = inv.customerSnapshot;
-    setCustomerMode(snap.customerType === 'registered' ? 'registered' : 'manual');
-    setSelectedCustomerId(inv.customerId || snap.customerId || '');
+    const regCustomerId =
+      snap.customerType === 'registered'
+        ? normalizeRegisteredCustomerId(inv.customerId || snap.customerId)
+        : undefined;
+    setCustomerMode(regCustomerId ? 'registered' : 'manual');
+    setSelectedCustomerId(regCustomerId || '');
     setCustName(snap.name || '');
     setCustCompany(snap.companyName || '');
     setCustPhone(snap.phone || '');
@@ -1483,7 +1501,9 @@ export function InvoicesModule({
       map.set(c.id, `${c.name} (${c.phone})`);
     });
     invoices.forEach((inv) => {
-      const cid = inv.customerId || inv.customerSnapshot?.customerId;
+      const cid = normalizeRegisteredCustomerId(
+        inv.customerId || inv.customerSnapshot?.customerId
+      );
       if (cid) {
         if (!map.has(cid)) {
           map.set(cid, `${inv.customerSnapshot?.name || 'Customer'} (${inv.customerSnapshot?.phone || ''})`);
@@ -1992,7 +2012,7 @@ export function InvoicesModule({
                   }`}
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>Manual / Custom Client</span>
+                  <span>Guest / Manual Client</span>
                 </button>
               </div>
             </div>
