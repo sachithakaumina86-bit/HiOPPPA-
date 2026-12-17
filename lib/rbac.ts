@@ -49,6 +49,14 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     supportsExport: true,
   },
   {
+    key: 'packagingMaterials',
+    label: 'Packaging Materials Inventory',
+    description: 'Manage packaging material catalogue, categories, stock receiving, adjustments, and movement ledger.',
+    group: 'Operations',
+    ownerOnly: false,
+    supportsExport: true,
+  },
+  {
     key: 'suppliers',
     label: 'Suppliers Directory',
     description: 'Manage Korean & local import partners and lead times.',
@@ -249,6 +257,7 @@ export function createDefaultDirectorPermissions(): DirectorPermissions {
     dashboard: { view: true, create: false, edit: false, delete: false },
     orders: { view: true, create: true, edit: true, delete: false, approve: true, export: true },
     inventory: { view: true, create: true, edit: true, delete: false, export: true },
+    packagingMaterials: { ...NO_ACCESS },
     suppliers: { view: true, create: true, edit: true, delete: false },
     purchaseOrders: { view: true, create: true, edit: true, delete: false, approve: false },
     customers: { view: true, create: true, edit: true, delete: false, export: false },

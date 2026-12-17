@@ -873,8 +873,8 @@ service cloud.firestore {
           && d.createdAt is timestamp && d.updatedAt is timestamp;
       }
 
-      allow get: if supId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('suppliers', 'view'));
-      allow list: if isOwner() || hasDirPerm('suppliers', 'view');
+      allow get: if supId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('suppliers', 'view') || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('suppliers', 'view') || hasDirPerm('packagingMaterials', 'view');
       allow create: if supId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && isValidSupplier(request.resource.data)
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
@@ -1927,6 +1927,199 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow delete: if letterId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && (isOwner() || (hasDirPerm('dashboard', 'view') && resource.data.createdByUid == request.auth.uid));
+    }
+
+    match /packagingCategories/{catId} {
+      function isValidPackagingCategory(d) {
+        return d.keys().hasAll([
+            'id', 'name', 'slug', 'active', 'isDefault', 'displayOrder',
+            'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'name', 'slug', 'description', 'active', 'isDefault', 'displayOrder',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == catId
+          && d.name is string && d.name.size() >= 2 && d.name.size() <= 80
+          && d.slug is string && d.slug.size() >= 1 && d.slug.size() <= 80
+          && (!('description' in d) || (d.description is string && d.description.size() <= 240))
+          && d.active is bool
+          && d.isDefault is bool
+          && d.displayOrder is number && d.displayOrder >= 0 && d.displayOrder <= 9999
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && (!('updatedByUid' in d) || (d.updatedByUid is string && d.updatedByUid.size() >= 1 && d.updatedByUid.size() <= 128))
+          && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if catId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
+      allow create: if catId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'create') || (request.resource.data.isDefault == true && hasDirPerm('packagingMaterials', 'edit')))
+        && isValidPackagingCategory(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if catId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'edit'))
+        && isValidPackagingCategory(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /packagingMaterials/{matId} {
+      function isValidPackagingMaterial(d) {
+        return d.keys().hasAll([
+            'id', 'sku', 'normalizedSku', 'name', 'categoryId', 'categoryName',
+            'unit', 'openingStock', 'currentStock', 'minimumStock', 'reorderLevel',
+            'unitCostLkr', 'totalInventoryValueLkr', 'valuationMethod',
+            'storageLocation', 'status', 'createdByUid', 'createdByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'sku', 'normalizedSku', 'name', 'categoryId', 'categoryName', 'description',
+            'unit', 'openingStock', 'currentStock', 'minimumStock', 'reorderLevel', 'targetMaxStock',
+            'unitCostLkr', 'totalInventoryValueLkr', 'valuationMethod',
+            'supplierId', 'supplierName', 'storageLocation', 'notes', 'status',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == matId
+          && d.sku is string && d.sku.size() >= 2 && d.sku.size() <= 48
+          && d.normalizedSku is string && d.normalizedSku.size() >= 2 && d.normalizedSku.size() <= 48
+          && d.name is string && d.name.size() >= 2 && d.name.size() <= 140
+          && d.categoryId is string && d.categoryId.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && d.categoryName is string && d.categoryName.size() >= 1 && d.categoryName.size() <= 80
+          && (!('description' in d) || (d.description is string && d.description.size() <= 500))
+          && (d.unit == 'pieces' || d.unit == 'packs' || d.unit == 'rolls' || d.unit == 'boxes' || d.unit == 'sets' || d.unit == 'kg' || d.unit == 'grams' || d.unit == 'metres')
+          && d.openingStock is number && d.openingStock >= 0 && d.openingStock <= 10000000
+          && d.currentStock is number && d.currentStock >= 0 && d.currentStock <= 100000000
+          && d.minimumStock is number && d.minimumStock >= 0 && d.minimumStock <= 10000000
+          && d.reorderLevel is number && d.reorderLevel >= d.minimumStock && d.reorderLevel <= 10000000
+          && (!('targetMaxStock' in d) || (d.targetMaxStock is number && d.targetMaxStock >= d.reorderLevel && d.targetMaxStock <= 100000000))
+          && d.unitCostLkr is number && d.unitCostLkr >= 0 && d.unitCostLkr <= 100000000
+          && d.totalInventoryValueLkr is number && d.totalInventoryValueLkr >= 0 && d.totalInventoryValueLkr <= 10000000000
+          && d.valuationMethod == 'weighted_average'
+          && (!('supplierId' in d) || (d.supplierId is string && d.supplierId.matches('^[a-zA-Z0-9_-]{1,128}$')))
+          && (!('supplierName' in d) || (d.supplierName is string && d.supplierName.size() <= 160))
+          && d.storageLocation is string && d.storageLocation.size() >= 1 && d.storageLocation.size() <= 120
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 600))
+          && (d.status == 'active' || d.status == 'inactive')
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && (!('updatedByUid' in d) || (d.updatedByUid is string && d.updatedByUid.size() >= 1 && d.updatedByUid.size() <= 128))
+          && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if matId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
+      allow create: if matId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'create'))
+        && isValidPackagingMaterial(request.resource.data)
+        && request.resource.data.currentStock == request.resource.data.openingStock
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if matId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && isValidPackagingMaterial(request.resource.data)
+        && request.resource.data.unit == resource.data.unit
+        && request.resource.data.openingStock == resource.data.openingStock
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          isOwner()
+          || hasDirPerm('packagingMaterials', 'edit')
+          || (
+            hasDirPerm('packagingMaterials', 'create')
+            && request.resource.data.currentStock > resource.data.currentStock
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'currentStock', 'unitCostLkr', 'totalInventoryValueLkr',
+              'storageLocation', 'supplierId', 'supplierName',
+              'updatedByUid', 'updatedByEmail', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /packagingMovements/{movId} {
+      function isValidPackagingMovement(d) {
+        return d.keys().hasAll([
+            'id', 'movementNumber', 'materialId', 'materialSkuSnapshot',
+            'materialNameSnapshot', 'unitSnapshot', 'categoryIdSnapshot',
+            'movementType', 'quantityIn', 'quantityOut', 'previousBalance',
+            'newBalance', 'unitCostLkr', 'totalValueLkr', 'sourceType',
+            'sourceRecordId', 'transactionDate', 'reason',
+            'performedByUid', 'performedByEmail', 'performedByRole', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'movementNumber', 'materialId', 'materialSkuSnapshot',
+            'materialNameSnapshot', 'unitSnapshot', 'categoryIdSnapshot',
+            'movementType', 'quantityIn', 'quantityOut', 'previousBalance',
+            'newBalance', 'unitCostLkr', 'totalValueLkr', 'referenceNumber',
+            'sourceType', 'sourceRecordId', 'supplierId', 'supplierName',
+            'storageLocation', 'transactionDate', 'reason', 'notes',
+            'idempotencyKey', 'performedByUid', 'performedByEmail',
+            'performedByRole', 'createdAt'
+          ])
+          && d.id == movId
+          && d.movementNumber is string && d.movementNumber.size() >= 4 && d.movementNumber.size() <= 40
+          && d.materialId is string && d.materialId.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && d.materialSkuSnapshot is string && d.materialSkuSnapshot.size() >= 2 && d.materialSkuSnapshot.size() <= 48
+          && d.materialNameSnapshot is string && d.materialNameSnapshot.size() >= 2 && d.materialNameSnapshot.size() <= 140
+          && (d.unitSnapshot == 'pieces' || d.unitSnapshot == 'packs' || d.unitSnapshot == 'rolls' || d.unitSnapshot == 'boxes' || d.unitSnapshot == 'sets' || d.unitSnapshot == 'kg' || d.unitSnapshot == 'grams' || d.unitSnapshot == 'metres')
+          && d.categoryIdSnapshot is string && d.categoryIdSnapshot.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && (d.movementType == 'opening_stock' || d.movementType == 'stock_receive' || d.movementType == 'increase_adjustment' || d.movementType == 'decrease_adjustment' || d.movementType == 'physical_count_correction' || d.movementType == 'damaged_material' || d.movementType == 'expired_unusable' || d.movementType == 'other_adjustment')
+          && d.quantityIn is number && d.quantityIn >= 0 && d.quantityIn <= 10000000
+          && d.quantityOut is number && d.quantityOut >= 0 && d.quantityOut <= 10000000
+          && (d.quantityIn > 0 || d.quantityOut > 0)
+          && !(d.quantityIn > 0 && d.quantityOut > 0)
+          && d.previousBalance is number && d.previousBalance >= 0 && d.previousBalance <= 100000000
+          && d.newBalance is number && d.newBalance >= 0 && d.newBalance <= 100000000
+          && d.unitCostLkr is number && d.unitCostLkr >= 0 && d.unitCostLkr <= 100000000
+          && d.totalValueLkr is number && d.totalValueLkr >= 0 && d.totalValueLkr <= 10000000000
+          && (!('referenceNumber' in d) || (d.referenceNumber is string && d.referenceNumber.size() <= 100))
+          && (d.sourceType == 'material_opening' || d.sourceType == 'stock_receiving' || d.sourceType == 'stock_adjustment')
+          && d.sourceRecordId is string && d.sourceRecordId.size() >= 1 && d.sourceRecordId.size() <= 128
+          && (!('supplierId' in d) || (d.supplierId is string && d.supplierId.size() <= 128))
+          && (!('supplierName' in d) || (d.supplierName is string && d.supplierName.size() <= 160))
+          && (!('storageLocation' in d) || (d.storageLocation is string && d.storageLocation.size() <= 120))
+          && d.transactionDate is string && d.transactionDate.size() >= 10 && d.transactionDate.size() <= 20
+          && d.reason is string && d.reason.size() >= 3 && d.reason.size() <= 300
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 500))
+          && (!('idempotencyKey' in d) || (d.idempotencyKey is string && d.idempotencyKey.size() <= 128))
+          && d.performedByUid == request.auth.uid
+          && d.performedByEmail is string && d.performedByEmail.size() >= 3 && d.performedByEmail.size() <= 160
+          && (d.performedByRole == 'owner' || d.performedByRole == 'director')
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if movId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
+      allow create: if movId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && isValidPackagingMovement(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/packagingMaterials/$(request.resource.data.materialId))
+        && (
+          isOwner()
+          || (hasDirPerm('packagingMaterials', 'edit')
+            || (hasDirPerm('packagingMaterials', 'create')
+              && (request.resource.data.movementType == 'opening_stock' || request.resource.data.movementType == 'stock_receive')))
+        );
+      allow update, delete: if false;
     }
   }
 }

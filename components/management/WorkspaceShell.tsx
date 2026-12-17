@@ -26,6 +26,7 @@ import {
   Mail,
   Menu,
   Package,
+  PackageCheck,
   Receipt,
   ReceiptText,
   RotateCcw,
@@ -60,6 +61,7 @@ export type WorkspaceSectionSlug =
   | 'walk-in-history'
   | 'invoices'
   | 'inventory'
+  | 'packaging-materials'
   | 'suppliers'
   | 'purchase-orders'
   | 'customers'
@@ -101,6 +103,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { slug: 'walk-in-history', moduleKey: 'walkInSales', label: 'Walk-in History', icon: Receipt },
       { slug: 'invoices', moduleKey: 'invoices', label: 'Invoices', icon: FileText },
       { slug: 'inventory', moduleKey: 'inventory', label: 'Inventory & Stock', icon: Boxes },
+      { slug: 'packaging-materials', moduleKey: 'packagingMaterials', label: 'Packaging Materials Inventory', icon: PackageCheck },
       { slug: 'suppliers', moduleKey: 'suppliers', label: 'Suppliers', icon: Building2 },
       { slug: 'purchase-orders', moduleKey: 'purchaseOrders', label: 'Purchase Orders', icon: Truck },
     ],

@@ -1472,6 +1472,174 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PackagingCategory": {
+      "title": "PackagingCategory",
+      "description": "Internal packaging supply categories (12 defaults + custom)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "slug": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "active": { "type": "boolean" },
+        "isDefault": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "slug",
+        "active",
+        "isDefault",
+        "displayOrder",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PackagingMaterial": {
+      "title": "PackagingMaterial",
+      "description": "Internal warehouse packaging material item tracked in its native physical unit with Weighted Average Cost valuation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "sku": { "type": "string", "maxLength": 48 },
+        "normalizedSku": { "type": "string", "maxLength": 48 },
+        "name": { "type": "string", "maxLength": 140 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 },
+        "unit": {
+          "type": "string",
+          "enum": ["pieces", "packs", "rolls", "boxes", "sets", "kg", "grams", "metres"]
+        },
+        "openingStock": { "type": "number" },
+        "currentStock": { "type": "number" },
+        "minimumStock": { "type": "number" },
+        "reorderLevel": { "type": "number" },
+        "targetMaxStock": { "type": "number" },
+        "unitCostLkr": { "type": "number" },
+        "totalInventoryValueLkr": { "type": "number" },
+        "valuationMethod": { "type": "string", "enum": ["weighted_average"] },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "storageLocation": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "sku",
+        "normalizedSku",
+        "name",
+        "categoryId",
+        "categoryName",
+        "unit",
+        "openingStock",
+        "currentStock",
+        "minimumStock",
+        "reorderLevel",
+        "unitCostLkr",
+        "totalInventoryValueLkr",
+        "valuationMethod",
+        "storageLocation",
+        "status",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PackagingMovement": {
+      "title": "PackagingMovement",
+      "description": "Immutable append-only stock movement ledger record for packaging materials",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "movementNumber": { "type": "string", "maxLength": 40 },
+        "materialId": { "type": "string", "maxLength": 128 },
+        "materialSkuSnapshot": { "type": "string", "maxLength": 48 },
+        "materialNameSnapshot": { "type": "string", "maxLength": 140 },
+        "unitSnapshot": {
+          "type": "string",
+          "enum": ["pieces", "packs", "rolls", "boxes", "sets", "kg", "grams", "metres"]
+        },
+        "categoryIdSnapshot": { "type": "string", "maxLength": 128 },
+        "movementType": {
+          "type": "string",
+          "enum": [
+            "opening_stock",
+            "stock_receive",
+            "increase_adjustment",
+            "decrease_adjustment",
+            "physical_count_correction",
+            "damaged_material",
+            "expired_unusable",
+            "other_adjustment"
+          ]
+        },
+        "quantityIn": { "type": "number" },
+        "quantityOut": { "type": "number" },
+        "previousBalance": { "type": "number" },
+        "newBalance": { "type": "number" },
+        "unitCostLkr": { "type": "number" },
+        "totalValueLkr": { "type": "number" },
+        "referenceNumber": { "type": "string", "maxLength": 100 },
+        "sourceType": {
+          "type": "string",
+          "enum": ["material_opening", "stock_receiving", "stock_adjustment"]
+        },
+        "sourceRecordId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "storageLocation": { "type": "string", "maxLength": 120 },
+        "transactionDate": { "type": "string", "maxLength": 20 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "performedByUid": { "type": "string", "maxLength": 128 },
+        "performedByEmail": { "type": "string", "maxLength": 160 },
+        "performedByRole": { "type": "string", "enum": ["owner", "director"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "movementNumber",
+        "materialId",
+        "materialSkuSnapshot",
+        "materialNameSnapshot",
+        "unitSnapshot",
+        "categoryIdSnapshot",
+        "movementType",
+        "quantityIn",
+        "quantityOut",
+        "previousBalance",
+        "newBalance",
+        "unitCostLkr",
+        "totalValueLkr",
+        "sourceType",
+        "sourceRecordId",
+        "transactionDate",
+        "reason",
+        "performedByUid",
+        "performedByEmail",
+        "performedByRole",
+        "createdAt"
+      ]
     }
   },
   "auth": {
@@ -1669,6 +1837,18 @@
     "/companyLetters/{letterId}": {
       "schema": "CompanyLetter",
       "description": "Saved corporate letters authored via Letterhead Generator by Owner and authorized Directors"
+    },
+    "/packagingCategories/{categoryId}": {
+      "schema": "PackagingCategory",
+      "description": "Packaging materials categories (12 defaults + custom)"
+    },
+    "/packagingMaterials/{materialId}": {
+      "schema": "PackagingMaterial",
+      "description": "Internal packaging materials catalogue, stock balances, thresholds, and weighted average valuation"
+    },
+    "/packagingMovements/{movementId}": {
+      "schema": "PackagingMovement",
+      "description": "Immutable append-only stock movement ledger for packaging materials"
     }
   }
 }

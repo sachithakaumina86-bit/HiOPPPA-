@@ -630,6 +630,7 @@ export type DirectorModuleKey =
   | 'dashboard'
   | 'orders'
   | 'inventory'
+  | 'packagingMaterials'
   | 'suppliers'
   | 'purchaseOrders'
   | 'customers'
@@ -1261,5 +1262,226 @@ export interface PromotionalCampaign {
   priority: number;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export type PackagingUnit =
+  | 'pieces'
+  | 'packs'
+  | 'rolls'
+  | 'boxes'
+  | 'sets'
+  | 'kg'
+  | 'grams'
+  | 'metres';
+
+export type PackagingMaterialStatus = 'active' | 'inactive';
+
+export type PackagingAdjustmentType =
+  | 'increase_adjustment'
+  | 'decrease_adjustment'
+  | 'physical_count_correction'
+  | 'damaged_material'
+  | 'expired_unusable'
+  | 'other_adjustment';
+
+export type PackagingMovementType =
+  | 'opening_stock'
+  | 'stock_receive'
+  | PackagingAdjustmentType;
+
+export type PackagingMovementSourceType =
+  | 'material_opening'
+  | 'stock_receiving'
+  | 'stock_adjustment';
+
+export interface PackagingCategoryRecord {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  active: boolean;
+  isDefault: boolean;
+  displayOrder: number;
+  createdByUid: string;
+  createdByEmail: string;
+  updatedByUid?: string;
+  updatedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PackagingMaterialRecord {
+  id: string;
+  sku: string;
+  normalizedSku: string;
+  name: string;
+  categoryId: string;
+  categoryName: string;
+  description?: string;
+  unit: PackagingUnit;
+  openingStock: number;
+  currentStock: number;
+  minimumStock: number;
+  reorderLevel: number;
+  targetMaxStock?: number;
+  unitCostLkr: number;
+  totalInventoryValueLkr: number;
+  valuationMethod: 'weighted_average';
+  supplierId?: string;
+  supplierName?: string;
+  storageLocation: string;
+  notes?: string;
+  status: PackagingMaterialStatus;
+  createdByUid: string;
+  createdByEmail: string;
+  updatedByUid?: string;
+  updatedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface PackagingMovementRecord {
+  id: string;
+  movementNumber: string;
+  materialId: string;
+  materialSkuSnapshot: string;
+  materialNameSnapshot: string;
+  unitSnapshot: PackagingUnit;
+  categoryIdSnapshot: string;
+  movementType: PackagingMovementType;
+  quantityIn: number;
+  quantityOut: number;
+  previousBalance: number;
+  newBalance: number;
+  unitCostLkr: number;
+  totalValueLkr: number;
+  referenceNumber?: string;
+  sourceType: PackagingMovementSourceType;
+  sourceRecordId: string;
+  supplierId?: string;
+  supplierName?: string;
+  storageLocation?: string;
+  transactionDate: string;
+  reason: string;
+  notes?: string;
+  idempotencyKey?: string;
+  performedByUid: string;
+  performedByEmail: string;
+  performedByRole: WorkspaceRole;
+  createdAt?: string;
+}
+
+export interface PackagingRuleItem {
+  materialId: string;
+  quantityPerUnit: number;
+  unitSnapshot: PackagingUnit;
+}
+
+export interface PackagingProfileRecord {
+  id: string;
+  code: string;
+  normalizedCode: string;
+  name: string;
+  normalizedName: string;
+  description?: string;
+  items: PackagingRuleItem[];
+  itemCount: number;
+  active: boolean;
+  createdByUid: string;
+  createdByEmail: string;
+  updatedByUid?: string;
+  updatedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ProductPackagingRuleRecord {
+  id: string;
+  productId: string;
+  productSkuSnapshot: string;
+  productNameSnapshot: string;
+  items: PackagingRuleItem[];
+  itemCount: number;
+  active: boolean;
+  notes?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  updatedByUid?: string;
+  updatedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type ProductPackagingAssignmentMode = 'individual_rule' | 'profile';
+
+export interface ProductPackagingAssignmentRecord {
+  id: string;
+  productId: string;
+  productSkuSnapshot: string;
+  productNameSnapshot: string;
+  assignmentMode: ProductPackagingAssignmentMode;
+  profileId?: string;
+  profileCodeSnapshot?: string;
+  profileNameSnapshot?: string;
+  ruleId?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  updatedByUid?: string;
+  updatedByEmail?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type PackagingPrecedenceSourceType =
+  | 'assigned_profile'
+  | 'assigned_individual_rule'
+  | 'fallback_individual_rule'
+  | 'none';
+
+export interface ResolvedProductPackagingConfig {
+  productId: string;
+  sourceType: PackagingPrecedenceSourceType;
+  assignmentMode: ProductPackagingAssignmentMode | null;
+  assignment: ProductPackagingAssignmentRecord | null;
+  profile: PackagingProfileRecord | null;
+  rule: ProductPackagingRuleRecord | null;
+  effectiveItems: PackagingRuleItem[];
+  isConfigured: boolean;
+  hasConflictWarning: boolean;
+  warnings: string[];
+}
+
+export type PackagingRequirementLineStatus =
+  | 'sufficient'
+  | 'shortage'
+  | 'inactive_material'
+  | 'missing_material';
+
+export interface PackagingRequirementLine {
+  materialId: string;
+  materialSku: string;
+  materialName: string;
+  categoryName: string;
+  unit: PackagingUnit;
+  materialStatus: PackagingMaterialStatus | 'missing';
+  quantityPerUnit: number;
+  totalRequiredQty: number;
+  availableStock: number;
+  estimatedRemainingStock: number;
+  shortageQty: number;
+  status: PackagingRequirementLineStatus;
+  warningMessage?: string;
+}
+
+export interface PackagingRequirementPreviewResult {
+  productId: string;
+  productSku: string;
+  productName: string;
+  productQuantity: number;
+  resolved: ResolvedProductPackagingConfig;
+  lines: PackagingRequirementLine[];
+  hasShortage: boolean;
+  hasInactiveOrMissingMaterial: boolean;
+  overallStatus: 'ready' | 'shortage' | 'invalid_materials' | 'unconfigured' | 'inactive_source';
 }
 

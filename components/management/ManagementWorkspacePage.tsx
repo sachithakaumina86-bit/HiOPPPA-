@@ -13,6 +13,7 @@ import { LetterheadGeneratorModule } from '@/components/management/letterhead/Le
 import { NewsletterSubscribersModule } from '@/components/management/NewsletterSubscribersModule';
 import { OrdersModule } from '@/components/management/OrdersModule';
 import { OverviewDashboardView } from '@/components/management/OverviewDashboardView';
+import { PackagingMaterialsModule } from '@/components/management/packaging/PackagingMaterialsModule';
 import { PricingManagementModule } from '@/components/management/PricingManagementModule';
 import { PromotionalCampaignsModule } from '@/components/management/PromotionalCampaignsModule';
 import {
@@ -50,6 +51,11 @@ import {
   subscribeRecurringExpenses,
 } from '@/lib/expense-service';
 import { subscribeInvoicePayments, subscribeInvoices } from '@/lib/invoice-service';
+import {
+  subscribePackagingCategories,
+  subscribePackagingMaterials,
+  subscribePackagingMovements,
+} from '@/lib/packaging-service';
 import { subscribeWalkInSales } from '@/lib/walkin-sales-service';
 import {
   ActivityLogEntry,
@@ -68,6 +74,9 @@ import {
   NewsletterSubscriberRecord,
   NotificationRecord,
   OrderRecord,
+  PackagingCategoryRecord,
+  PackagingMaterialRecord,
+  PackagingMovementRecord,
   PaymentRecord,
   ProductPricingConfig,
   PurchaseOrder,
@@ -114,6 +123,11 @@ const SECTION_META: Record<
     moduleKey: 'inventory',
     title: 'Inventory & Warehouse Stock Control',
     subtitle: 'Manage Matara warehouse levels, reorder thresholds, and stock movements.',
+  },
+  'packaging-materials': {
+    moduleKey: 'packagingMaterials',
+    title: 'Packaging Materials Inventory',
+    subtitle: 'Manage internal packaging supplies, stock receiving, controlled adjustments, and immutable ledger history.',
   },
   suppliers: {
     moduleKey: 'suppliers',
@@ -270,6 +284,10 @@ export function ManagementWorkspacePage({
   const [invoicePayments, setInvoicePayments] = useState<PaymentRecord[]>([]);
   const [businessSettings, setBusinessSettings] = useState<BusinessSettings | null>(null);
   const [newsletterSubscribers, setNewsletterSubscribers] = useState<NewsletterSubscriberRecord[]>([]);
+  const [packagingCategories, setPackagingCategories] = useState<PackagingCategoryRecord[]>([]);
+  const [packagingCategoriesLoaded, setPackagingCategoriesLoaded] = useState(false);
+  const [packagingMaterials, setPackagingMaterials] = useState<PackagingMaterialRecord[]>([]);
+  const [packagingMovements, setPackagingMovements] = useState<PackagingMovementRecord[]>([]);
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -307,12 +325,27 @@ export function ManagementWorkspacePage({
       );
     }
 
-    if (role === 'owner' || hasPermission('suppliers', 'view')) {
+    if (
+      role === 'owner' ||
+      hasPermission('suppliers', 'view') ||
+      hasPermission('packagingMaterials', 'view')
+    ) {
       unsubs.push(
         subscribeManagementCollection<SupplierRecord>('suppliers', setSuppliers, {
           orderByField: 'updatedAt',
           direction: 'desc',
         })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('packagingMaterials', 'view')) {
+      unsubs.push(
+        subscribePackagingCategories((items) => {
+          setPackagingCategories(items);
+          setPackagingCategoriesLoaded(true);
+        }),
+        subscribePackagingMaterials(setPackagingMaterials),
+        subscribePackagingMovements(setPackagingMovements)
       );
     }
 
@@ -537,6 +570,16 @@ export function ManagementWorkspacePage({
         );
       case 'inventory':
         return <InventoryModule inventory={inventory} movements={movements} />;
+      case 'packaging-materials':
+        return (
+          <PackagingMaterialsModule
+            categories={packagingCategories}
+            categoriesLoaded={packagingCategoriesLoaded}
+            materials={packagingMaterials}
+            movements={packagingMovements}
+            suppliers={suppliers}
+          />
+        );
       case 'suppliers':
         return (
           <SuppliersPurchasesModule

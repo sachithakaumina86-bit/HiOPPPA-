@@ -10,6 +10,7 @@ const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
   'overview',
   'orders',
   'inventory',
+  'packaging-materials',
   'suppliers',
   'purchase-orders',
   'customers',
