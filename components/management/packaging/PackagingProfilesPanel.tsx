@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Eye,
   FolderKanban,
   Link2,
   Pencil,
@@ -77,7 +78,14 @@ export function PackagingProfilesPanel({
 
   const [confirmDeleteProfile, setConfirmDeleteProfile] =
     useState<PackagingProfileRecord | null>(null);
+  const [viewingProfile, setViewingProfile] =
+    useState<PackagingProfileRecord | null>(null);
   const [busyProfileId, setBusyProfileId] = useState<string | null>(null);
+
+  const productsMap = useMemo(
+    () => new Map(products.map((p) => [p.id, p])),
+    [products]
+  );
 
   const materialsMap = useMemo(
     () => new Map(materials.map((m) => [m.id, m])),
@@ -160,7 +168,7 @@ export function PackagingProfilesPanel({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formState) return;
+    if (!formState || saving) return;
     setFormError(null);
     setSaving(true);
     try {
@@ -194,6 +202,7 @@ export function PackagingProfilesPanel({
   };
 
   const handleToggleStatus = async (profile: PackagingProfileRecord) => {
+    if (busyProfileId) return;
     setBusyProfileId(profile.id);
     try {
       await togglePackagingProfileStatusApi(profile.id, !profile.active);
@@ -208,7 +217,7 @@ export function PackagingProfilesPanel({
   };
 
   const handleDeleteProfile = async () => {
-    if (!confirmDeleteProfile) return;
+    if (!confirmDeleteProfile || busyProfileId) return;
     setBusyProfileId(confirmDeleteProfile.id);
     try {
       await deletePackagingProfileApi(confirmDeleteProfile.id);
@@ -251,7 +260,7 @@ export function PackagingProfilesPanel({
 
   const handleAssignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assignModalProfile || selectedProductIds.size === 0) return;
+    if (!assignModalProfile || assignSaving || selectedProductIds.size === 0) return;
     setAssignError(null);
     setAssignSaving(true);
     try {
@@ -413,6 +422,16 @@ export function PackagingProfilesPanel({
 
                       <td className="px-3.5 py-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setViewingProfile(profile)}
+                            title="View profile details"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#d6ddd6] text-[#3f4b3f] hover:bg-[#f5f7f5]"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            View
+                          </button>
+
                           {(canCreate || canEdit) && (
                             <button
                               type="button"
@@ -752,6 +771,165 @@ export function PackagingProfilesPanel({
                 className="px-3.5 py-2 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-50"
               >
                 {busyProfileId === confirmDeleteProfile.id ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {viewingProfile && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl rounded-xl border border-[#d6ddd6] bg-white shadow-xl overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="px-5 py-4 border-b border-[#e6ebe6] flex items-center justify-between gap-3 bg-[#f7faf7]">
+              <div>
+                <h3 className="text-sm font-bold text-[#111811] flex items-center gap-2">
+                  <FolderKanban className="w-4 h-4 text-[#1b5e20]" />
+                  {viewingProfile.name}
+                </h3>
+                <p className="text-[11px] text-[#5c685c] mt-0.5 font-mono">
+                  {viewingProfile.code} &middot;{' '}
+                  <span
+                    className={
+                      viewingProfile.active
+                        ? 'text-[#1b5e20] font-sans font-semibold'
+                        : 'text-[#738073] font-sans font-semibold'
+                    }
+                  >
+                    {viewingProfile.active ? 'Active' : 'Inactive'}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingProfile(null)}
+                className="p-1.5 rounded-lg text-[#5c685c] hover:bg-black/5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              {viewingProfile.description && (
+                <div>
+                  <div className="font-semibold text-[#5c685c] mb-1">Description</div>
+                  <p className="text-[#111811]">{viewingProfile.description}</p>
+                </div>
+              )}
+
+              <div>
+                <div className="font-semibold text-[#111811] mb-2">
+                  Material Composition ({viewingProfile.items.length})
+                </div>
+                {(() => {
+                  const health = inspectRuleItemsHealth(viewingProfile.items, materialsMap);
+                  return (
+                    <div className="space-y-2">
+                      {health.warnings.length > 0 && (
+                        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 space-y-1">
+                          {health.warnings.map((w, i) => (
+                            <div key={i} className="flex items-start gap-1.5">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>{w}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <div className="rounded-lg border border-[#e6ebe6] divide-y divide-[#edf1ed]">
+                        {viewingProfile.items.map((item) => {
+                          const mat = materialsMap.get(item.materialId);
+                          const inactive = mat && mat.status !== 'active';
+                          return (
+                            <div
+                              key={item.materialId}
+                              className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <div
+                                  className={
+                                    !mat || inactive
+                                      ? 'font-semibold text-amber-800 truncate'
+                                      : 'font-semibold text-[#111811] truncate'
+                                  }
+                                >
+                                  {mat ? mat.name : `Missing Material (${item.materialId})`}
+                                  {inactive ? ' [Inactive]' : ''}
+                                </div>
+                                <div className="text-[11px] text-[#5c685c] font-mono">
+                                  {mat ? `${mat.sku} · Stock: ${formatPackagingQuantity(mat.currentStock, mat.unit)}` : item.materialId}
+                                </div>
+                              </div>
+                              <div className="tabular-nums font-bold text-[#111811] shrink-0">
+                                {formatPackagingQuantity(
+                                  item.quantityPerUnit,
+                                  mat?.unit || item.unitSnapshot
+                                )}
+                                /unit
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div>
+                <div className="font-semibold text-[#111811] mb-2">
+                  Assigned Products ({(assignmentsByProfile.get(viewingProfile.id) || []).length})
+                </div>
+                {(assignmentsByProfile.get(viewingProfile.id) || []).length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-[#d8e0d8] bg-[#fafcfa] px-3.5 py-4 text-center text-[#5c685c]">
+                    No products are currently assigned to this profile.
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-[#e6ebe6] divide-y divide-[#edf1ed] max-h-48 overflow-y-auto">
+                    {(assignmentsByProfile.get(viewingProfile.id) || []).map((a) => {
+                      const prod = productsMap.get(a.productId);
+                      return (
+                        <div
+                          key={a.productId}
+                          className="px-3.5 py-2 flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#111811] truncate">
+                              {prod?.name || a.productNameSnapshot || a.productId}
+                            </div>
+                            <div className="text-[11px] text-[#5c685c] font-mono">
+                              {prod?.sku || a.productSkuSnapshot || a.productId}
+                            </div>
+                          </div>
+                          <span className="text-[11px] text-[#1b5e20] font-semibold shrink-0">
+                            Assigned
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-[#e6ebe6] bg-[#fafcfa] flex items-center justify-end gap-2">
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingProfile;
+                    setViewingProfile(null);
+                    openEditModal(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#d6ddd6] text-xs font-semibold text-[#3f4b3f] hover:bg-[#f5f7f5]"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit Profile
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setViewingProfile(null)}
+                className="px-4 py-2 rounded-lg bg-[#1b5e20] text-white text-xs font-semibold hover:bg-[#144718]"
+              >
+                Close
               </button>
             </div>
           </div>

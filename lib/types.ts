@@ -1287,12 +1287,19 @@ export type PackagingAdjustmentType =
 export type PackagingMovementType =
   | 'opening_stock'
   | 'stock_receive'
-  | PackagingAdjustmentType;
+  | PackagingAdjustmentType
+  | 'order_packaging_consumption'
+  | 'pos_packaging_consumption'
+  | 'packaging_consumption_reversal';
 
 export type PackagingMovementSourceType =
   | 'material_opening'
   | 'stock_receiving'
-  | 'stock_adjustment';
+  | 'stock_adjustment'
+  | 'website_order'
+  | 'manual_order'
+  | 'walkin_pos_sale'
+  | 'consumption_reversal';
 
 export interface PackagingCategoryRecord {
   id: string;
@@ -1332,6 +1339,8 @@ export interface PackagingMaterialRecord {
   storageLocation: string;
   notes?: string;
   status: PackagingMaterialStatus;
+  lastReversalId?: string;
+  lastReversalMovementId?: string;
   createdByUid: string;
   createdByEmail: string;
   updatedByUid?: string;
@@ -1484,4 +1493,166 @@ export interface PackagingRequirementPreviewResult {
   hasInactiveOrMissingMaterial: boolean;
   overallStatus: 'ready' | 'shortage' | 'invalid_materials' | 'unconfigured' | 'inactive_source';
 }
+
+export type PackagingConsumptionSourceType =
+  | 'website_order'
+  | 'manual_order'
+  | 'walkin_pos_sale';
+
+export interface PackagingSourceItemInput {
+  productId: string;
+  productSku?: string;
+  productName: string;
+  variantLabel?: string;
+  quantity: number;
+}
+
+export interface PackagingProductRequirementBreakdown {
+  productId: string;
+  productSku: string;
+  productName: string;
+  variantLabel?: string;
+  quantity: number;
+  resolvedSourceType: PackagingPrecedenceSourceType;
+  profileId?: string;
+  profileCode?: string;
+  profileName?: string;
+  isConfigured: boolean;
+  isSourceInactive: boolean;
+  warnings: string[];
+  lines: Array<{
+    materialId: string;
+    materialSku: string;
+    materialName: string;
+    unit: PackagingUnit;
+    quantityPerUnit: number;
+    subtotalRequiredQty: number;
+  }>;
+}
+
+export interface AggregatedPackagingRequirementLine {
+  materialId: string;
+  materialSku: string;
+  materialName: string;
+  categoryName: string;
+  unit: PackagingUnit;
+  materialStatus: PackagingMaterialStatus | 'missing';
+  totalRequiredQty: number;
+  availableStock: number;
+  estimatedRemainingStock: number;
+  shortageQty: number;
+  unitCostLkr: number;
+  estimatedTotalCostLkr: number;
+  status: PackagingRequirementLineStatus;
+  contributingProducts: Array<{
+    productId: string;
+    productName: string;
+    productQuantity: number;
+    quantityPerUnit: number;
+    subtotalQty: number;
+  }>;
+  warningMessage?: string;
+}
+
+export interface AggregatedPackagingRequirementsResult {
+  productBreakdowns: PackagingProductRequirementBreakdown[];
+  aggregatedLines: AggregatedPackagingRequirementLine[];
+  unconfiguredProducts: Array<{ productId: string; productName: string; productSku: string }>;
+  inactiveSourceProducts: Array<{ productId: string; productName: string; reason: string }>;
+  hasUnconfiguredProducts: boolean;
+  hasInactiveSources: boolean;
+  hasInactiveOrMissingMaterials: boolean;
+  hasShortage: boolean;
+  totalEstimatedCostLkr: number;
+  totalProductUnits: number;
+  canConfirmConsumption: boolean;
+  blockingReasons: string[];
+  warnings: string[];
+  overallStatus: 'ready' | 'shortage' | 'invalid_materials' | 'inactive_source' | 'unconfigured' | 'empty';
+}
+
+export interface PackagingConsumptionSourceItemSnapshot {
+  productId: string;
+  productSku: string;
+  productName: string;
+  variantLabel?: string;
+  quantity: number;
+  resolvedSourceType: PackagingPrecedenceSourceType;
+  profileId?: string;
+  profileCode?: string;
+  profileName?: string;
+}
+
+export interface PackagingConsumedMaterialLine {
+  materialId: string;
+  materialSkuSnapshot: string;
+  materialNameSnapshot: string;
+  categoryNameSnapshot: string;
+  unitSnapshot: PackagingUnit;
+  quantityConsumed: number;
+  previousBalance: number;
+  newBalance: number;
+  unitCostLkr: number;
+  totalValueLkr: number;
+  movementId: string;
+}
+
+export interface PackagingConsumptionRecord {
+  id: string;
+  consumptionNumber: string;
+  sourceType: PackagingConsumptionSourceType;
+  sourceRecordId: string;
+  sourceReference: string;
+  sourceStatusSnapshot: string;
+  customerNameSnapshot: string;
+  sourceItems: PackagingConsumptionSourceItemSnapshot[];
+  consumedMaterials: PackagingConsumedMaterialLine[];
+  materialLineCount: number;
+  totalProductUnits: number;
+  totalCostLkr: number;
+  movementIds: string[];
+  transactionDate: string;
+  notes?: string;
+  idempotencyKey: string;
+  confirmedByUid: string;
+  confirmedByEmail: string;
+  confirmedByRole: WorkspaceRole;
+  createdAt?: string;
+}
+
+export interface PackagingRecoveredMaterialLine {
+  materialId: string;
+  materialSkuSnapshot: string;
+  materialNameSnapshot: string;
+  unitSnapshot: PackagingUnit;
+  originalConsumedQty: number;
+  recoveredQty: number;
+  previousBalance: number;
+  newBalance: number;
+  unitCostLkr: number;
+  totalValueLkr: number;
+  movementId: string;
+}
+
+export interface PackagingConsumptionReversalRecord {
+  id: string;
+  reversalNumber: string;
+  consumptionId: string;
+  consumptionNumber: string;
+  sourceType: PackagingConsumptionSourceType;
+  sourceRecordId: string;
+  sourceReference: string;
+  reason: string;
+  notes?: string;
+  recoveredMaterials: PackagingRecoveredMaterialLine[];
+  recoveredLineCount: number;
+  totalRecoveredCostLkr: number;
+  movementIds: string[];
+  transactionDate: string;
+  reversedByUid: string;
+  reversedByEmail: string;
+  reversedByRole: WorkspaceRole;
+  createdAt?: string;
+}
+
 

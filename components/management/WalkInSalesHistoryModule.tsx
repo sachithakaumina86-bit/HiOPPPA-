@@ -18,6 +18,10 @@ import {
 } from 'lucide-react';
 import { useCms } from '@/components/CmsContext';
 import { WalkInReceiptModal } from '@/components/management/WalkInReceiptModal';
+import {
+  PackagingIntegrationBundle,
+  PackagingRequirementsCard,
+} from '@/components/management/packaging/PackagingRequirementsCard';
 import { useAdminAuth } from '@/lib/admin-auth';
 import {
   DateFilterPreset,
@@ -68,9 +72,11 @@ function formatPayStatusBadge(status: WalkInPaymentStatus): string {
 export function WalkInSalesHistoryModule({
   walkInSales,
   invoices = [],
+  packagingBundle,
 }: {
   walkInSales: WalkInSaleRecord[];
   invoices?: InvoiceRecord[];
+  packagingBundle?: PackagingIntegrationBundle;
 }) {
   const { user, role, hasPermission } = useAdminAuth();
   const { websiteSettings } = useCms();
@@ -678,6 +684,33 @@ export function WalkInSalesHistoryModule({
                   ))}
                 </div>
               </div>
+            )}
+
+            {packagingBundle && packagingBundle.canView && (
+              <PackagingRequirementsCard
+                mode="confirmable"
+                sourceType="walkin_pos_sale"
+                sourceId={detailSale.id || detailSale.saleId}
+                sourceReference={detailSale.saleId}
+                sourceStatus={detailSale.saleStatus}
+                sourceItems={(detailSale.items || []).map((it) => ({
+                  productId: it.productId,
+                  productSku: it.sku,
+                  productName: it.productName,
+                  variantLabel: it.variantLabel,
+                  quantity: it.quantity,
+                }))}
+                bundle={packagingBundle}
+                currencySymbol={currency}
+                compact
+                onConsumed={(rec, already) => {
+                  setNotice(
+                    already
+                      ? `Packaging already confirmed for ${rec.sourceReference} (${rec.consumptionNumber}).`
+                      : `Confirmed packaging consumption ${rec.consumptionNumber} for POS sale ${rec.sourceReference}.`
+                  );
+                }}
+              />
             )}
 
             {canEdit && detailSale.outstandingBalanceLkr > 0 && (

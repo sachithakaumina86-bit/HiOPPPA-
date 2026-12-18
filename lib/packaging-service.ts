@@ -18,8 +18,12 @@ import {
   StockReceivingInputPayload,
 } from './packaging-validation';
 import { toSafeUserMessage } from './security';
+import { ReversalRecoveryInputItem } from './packaging-phase3-validation';
 import {
   PackagingCategoryRecord,
+  PackagingConsumptionRecord,
+  PackagingConsumptionReversalRecord,
+  PackagingConsumptionSourceType,
   PackagingMaterialRecord,
   PackagingMaterialStatus,
   PackagingMovementRecord,
@@ -417,6 +421,102 @@ export async function removeProductPackagingAssignmentApi(
   return postPackagingApi<{ productId: string }>('/api/packaging/assignments', {
     action: 'remove',
     productId,
+  });
+}
+
+export function subscribePackagingConsumptions(
+  callback: (items: PackagingConsumptionRecord[]) => void,
+  onError?: (message: string) => void
+): () => void {
+  const q = query(
+    collection(db, 'packagingConsumptions'),
+    orderBy('createdAt', 'desc'),
+    limit(400)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      callback(
+        snap.docs.map((d) => {
+          const normalized = normalizeDoc<PackagingConsumptionRecord>(d.data(), d.id);
+          return {
+            ...normalized,
+            sourceItems: Array.isArray(normalized.sourceItems) ? normalized.sourceItems : [],
+            consumedMaterials: Array.isArray(normalized.consumedMaterials)
+              ? normalized.consumedMaterials
+              : [],
+            movementIds: Array.isArray(normalized.movementIds) ? normalized.movementIds : [],
+          };
+        })
+      );
+    },
+    (err) => {
+      onError?.(toSafeUserMessage(err, 'Unable to load packaging consumption records.'));
+    }
+  );
+}
+
+export function subscribePackagingConsumptionReversals(
+  callback: (items: PackagingConsumptionReversalRecord[]) => void,
+  onError?: (message: string) => void
+): () => void {
+  const q = query(
+    collection(db, 'packagingConsumptionReversals'),
+    orderBy('createdAt', 'desc'),
+    limit(400)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      callback(
+        snap.docs.map((d) => {
+          const normalized = normalizeDoc<PackagingConsumptionReversalRecord>(d.data(), d.id);
+          return {
+            ...normalized,
+            recoveredMaterials: Array.isArray(normalized.recoveredMaterials)
+              ? normalized.recoveredMaterials
+              : [],
+            movementIds: Array.isArray(normalized.movementIds) ? normalized.movementIds : [],
+          };
+        })
+      );
+    },
+    (err) => {
+      onError?.(toSafeUserMessage(err, 'Unable to load packaging reversal records.'));
+    }
+  );
+}
+
+export async function confirmPackagingConsumptionApi(params: {
+  sourceType: PackagingConsumptionSourceType;
+  sourceId: string;
+  notes?: string;
+}): Promise<{
+  consumption: PackagingConsumptionRecord;
+  alreadyConsumed: boolean;
+}> {
+  return postPackagingApi<{
+    consumption: PackagingConsumptionRecord;
+    alreadyConsumed: boolean;
+  }>('/api/packaging/consumptions', {
+    action: 'consume',
+    ...params,
+  });
+}
+
+export async function reversePackagingConsumptionApi(params: {
+  consumptionId: string;
+  reason: string;
+  recoveredItems: ReversalRecoveryInputItem[];
+  notes?: string;
+}): Promise<{
+  reversal: PackagingConsumptionReversalRecord;
+}> {
+  return postPackagingApi<{
+    reversal: PackagingConsumptionReversalRecord;
+  }>('/api/packaging/consumptions', {
+    action: 'reverse',
+    ...params,
   });
 }
 

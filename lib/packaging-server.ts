@@ -54,6 +54,8 @@ export interface VerifiedPackagingActor {
   canEdit: boolean;
   canDelete: boolean;
   canExport: boolean;
+  canReadOrders?: boolean;
+  canReadWalkInSales?: boolean;
 }
 
 export type PackagingAuthOutcome =
@@ -143,6 +145,8 @@ export async function authenticatePackagingActor(
         canEdit: true,
         canDelete: true,
         canExport: true,
+        canReadOrders: true,
+        canReadWalkInSales: true,
       },
     };
   }
@@ -195,6 +199,8 @@ export async function authenticatePackagingActor(
       canEdit,
       canDelete,
       canExport,
+      canReadOrders: Boolean(dirAccess.permissions.orders?.view),
+      canReadWalkInSales: Boolean(dirAccess.permissions.walkInSales?.view),
     },
   };
 }

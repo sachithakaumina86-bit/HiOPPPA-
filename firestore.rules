@@ -88,6 +88,7 @@ service cloud.firestore {
           || (('orders' in p.permissions) && p.permissions.orders.view == true && (p.permissions.orders.edit == true || p.permissions.orders.approve == true))
           || (('purchaseOrders' in p.permissions) && p.permissions.purchaseOrders.view == true && p.permissions.purchaseOrders.approve == true)
           || (('returns' in p.permissions) && p.permissions.returns.view == true && p.permissions.returns.approve == true)
+          || (('packagingMaterials' in p.permissions) && p.permissions.packagingMaterials.view == true)
         );
       }
 
@@ -107,7 +108,8 @@ service cloud.firestore {
       allow list: if resource.data.status == 'published'
         || isOwner()
         || hasDirPerm('products', 'view')
-        || hasDirPerm('invoices', 'view');
+        || hasDirPerm('invoices', 'view')
+        || hasDirPerm('packagingMaterials', 'view');
       allow create: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && (isOwner() || hasDirPerm('products', 'create'))
         && isValidProduct(request.resource.data)
@@ -1988,6 +1990,7 @@ service cloud.firestore {
             'unit', 'openingStock', 'currentStock', 'minimumStock', 'reorderLevel', 'targetMaxStock',
             'unitCostLkr', 'totalInventoryValueLkr', 'valuationMethod',
             'supplierId', 'supplierName', 'storageLocation', 'notes', 'status',
+            'lastReversalId', 'lastReversalMovementId',
             'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
             'createdAt', 'updatedAt'
           ])
@@ -2012,12 +2015,49 @@ service cloud.firestore {
           && d.storageLocation is string && d.storageLocation.size() >= 1 && d.storageLocation.size() <= 120
           && (!('notes' in d) || (d.notes is string && d.notes.size() <= 600))
           && (d.status == 'active' || d.status == 'inactive')
+          && (!('lastReversalId' in d) || (d.lastReversalId is string && d.lastReversalId.matches('^[a-zA-Z0-9_-]{1,128}$')))
+          && (!('lastReversalMovementId' in d) || (d.lastReversalMovementId is string && d.lastReversalMovementId.matches('^[a-zA-Z0-9_-]{1,128}$')))
           && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
           && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
           && (!('updatedByUid' in d) || (d.updatedByUid is string && d.updatedByUid.size() >= 1 && d.updatedByUid.size() <= 128))
           && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160))
           && d.createdAt is timestamp
           && d.updatedAt is timestamp;
+      }
+
+      function isValidAtomicReversalMaterialUpdate() {
+        let revId = request.resource.data.lastReversalId;
+        let movId = request.resource.data.lastReversalMovementId;
+        let rev = getAfter(/databases/$(database)/documents/packagingConsumptionReversals/$(revId)).data;
+        let mov = getAfter(/databases/$(database)/documents/packagingMovements/$(movId)).data;
+        return hasDirPerm('packagingMaterials', 'delete')
+          && ('lastReversalId' in request.resource.data)
+          && ('lastReversalMovementId' in request.resource.data)
+          && revId is string && revId.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && movId is string && movId.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && request.resource.data.currentStock > resource.data.currentStock
+          && request.resource.data.totalInventoryValueLkr >= resource.data.totalInventoryValueLkr
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'currentStock', 'totalInventoryValueLkr',
+            'lastReversalId', 'lastReversalMovementId',
+            'updatedByUid', 'updatedByEmail', 'updatedAt'
+          ])
+          && !exists(/databases/$(database)/documents/packagingConsumptionReversals/$(revId))
+          && !exists(/databases/$(database)/documents/packagingMovements/$(movId))
+          && revId == ('prev_' + rev.consumptionId)
+          && rev.reversedByUid == request.auth.uid
+          && mov.materialId == matId
+          && mov.movementType == 'packaging_consumption_reversal'
+          && mov.sourceType == 'consumption_reversal'
+          && mov.sourceRecordId == rev.consumptionId
+          && mov.performedByUid == request.auth.uid
+          && mov.previousBalance == resource.data.currentStock
+          && mov.newBalance == request.resource.data.currentStock
+          && mov.quantityOut == 0
+          && mov.quantityIn > 0
+          && math.abs((request.resource.data.currentStock - resource.data.currentStock) - mov.quantityIn) < 0.0005
+          && math.abs((request.resource.data.totalInventoryValueLkr - resource.data.totalInventoryValueLkr) - mov.totalValueLkr) < 0.015;
       }
 
       allow get: if matId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
@@ -2050,6 +2090,7 @@ service cloud.firestore {
               'updatedByUid', 'updatedByEmail', 'updatedAt'
             ])
           )
+          || isValidAtomicReversalMaterialUpdate()
         );
       allow delete: if false;
     }
@@ -2081,7 +2122,7 @@ service cloud.firestore {
           && d.materialNameSnapshot is string && d.materialNameSnapshot.size() >= 2 && d.materialNameSnapshot.size() <= 140
           && (d.unitSnapshot == 'pieces' || d.unitSnapshot == 'packs' || d.unitSnapshot == 'rolls' || d.unitSnapshot == 'boxes' || d.unitSnapshot == 'sets' || d.unitSnapshot == 'kg' || d.unitSnapshot == 'grams' || d.unitSnapshot == 'metres')
           && d.categoryIdSnapshot is string && d.categoryIdSnapshot.matches('^[a-zA-Z0-9_-]{1,128}$')
-          && (d.movementType == 'opening_stock' || d.movementType == 'stock_receive' || d.movementType == 'increase_adjustment' || d.movementType == 'decrease_adjustment' || d.movementType == 'physical_count_correction' || d.movementType == 'damaged_material' || d.movementType == 'expired_unusable' || d.movementType == 'other_adjustment')
+          && (d.movementType == 'opening_stock' || d.movementType == 'stock_receive' || d.movementType == 'increase_adjustment' || d.movementType == 'decrease_adjustment' || d.movementType == 'physical_count_correction' || d.movementType == 'damaged_material' || d.movementType == 'expired_unusable' || d.movementType == 'other_adjustment' || d.movementType == 'order_packaging_consumption' || d.movementType == 'pos_packaging_consumption' || d.movementType == 'packaging_consumption_reversal')
           && d.quantityIn is number && d.quantityIn >= 0 && d.quantityIn <= 10000000
           && d.quantityOut is number && d.quantityOut >= 0 && d.quantityOut <= 10000000
           && (d.quantityIn > 0 || d.quantityOut > 0)
@@ -2091,7 +2132,7 @@ service cloud.firestore {
           && d.unitCostLkr is number && d.unitCostLkr >= 0 && d.unitCostLkr <= 100000000
           && d.totalValueLkr is number && d.totalValueLkr >= 0 && d.totalValueLkr <= 10000000000
           && (!('referenceNumber' in d) || (d.referenceNumber is string && d.referenceNumber.size() <= 100))
-          && (d.sourceType == 'material_opening' || d.sourceType == 'stock_receiving' || d.sourceType == 'stock_adjustment')
+          && (d.sourceType == 'material_opening' || d.sourceType == 'stock_receiving' || d.sourceType == 'stock_adjustment' || d.sourceType == 'website_order' || d.sourceType == 'manual_order' || d.sourceType == 'walkin_pos_sale' || d.sourceType == 'consumption_reversal')
           && d.sourceRecordId is string && d.sourceRecordId.size() >= 1 && d.sourceRecordId.size() <= 128
           && (!('supplierId' in d) || (d.supplierId is string && d.supplierId.size() <= 128))
           && (!('supplierName' in d) || (d.supplierName is string && d.supplierName.size() <= 160))
@@ -2106,6 +2147,23 @@ service cloud.firestore {
           && d.createdAt is timestamp;
       }
 
+      function isValidAtomicReversalMovement() {
+        let conId = request.resource.data.sourceRecordId;
+        let revId = 'prev_' + conId;
+        let con = get(/databases/$(database)/documents/packagingConsumptions/$(conId)).data;
+        return hasDirPerm('packagingMaterials', 'delete')
+          && conId.matches('^[a-zA-Z0-9_-]{1,123}$')
+          && request.resource.data.movementType == 'packaging_consumption_reversal'
+          && request.resource.data.sourceType == 'consumption_reversal'
+          && request.resource.data.quantityIn > 0
+          && request.resource.data.quantityOut == 0
+          && request.resource.data.newBalance > request.resource.data.previousBalance
+          && exists(/databases/$(database)/documents/packagingConsumptions/$(conId))
+          && !exists(/databases/$(database)/documents/packagingConsumptionReversals/$(revId))
+          && existsAfter(/databases/$(database)/documents/packagingConsumptionReversals/$(revId))
+          && request.resource.data.totalValueLkr <= con.totalCostLkr + 0.02;
+      }
+
       allow get: if movId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
       allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
       allow create: if movId.matches('^[a-zA-Z0-9_-]{1,128}$')
@@ -2115,10 +2173,278 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/packagingMaterials/$(request.resource.data.materialId))
         && (
           isOwner()
-          || (hasDirPerm('packagingMaterials', 'edit')
-            || (hasDirPerm('packagingMaterials', 'create')
-              && (request.resource.data.movementType == 'opening_stock' || request.resource.data.movementType == 'stock_receive')))
+          || hasDirPerm('packagingMaterials', 'edit')
+          || (hasDirPerm('packagingMaterials', 'create')
+            && (request.resource.data.movementType == 'opening_stock' || request.resource.data.movementType == 'stock_receive'))
+          || isValidAtomicReversalMovement()
         );
+      allow update, delete: if false;
+    }
+
+    match /packagingProfiles/{profileId} {
+      function isValidPackagingProfile(d) {
+        return d.keys().hasAll([
+            'id', 'code', 'normalizedCode', 'name', 'normalizedName',
+            'items', 'itemCount', 'active', 'createdByUid', 'createdByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'code', 'normalizedCode', 'name', 'normalizedName', 'description',
+            'items', 'itemCount', 'active', 'createdByUid', 'createdByEmail',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == profileId
+          && d.code is string && d.code.size() >= 2 && d.code.size() <= 40
+          && d.normalizedCode is string && d.normalizedCode.size() >= 2 && d.normalizedCode.size() <= 40
+          && d.name is string && d.name.size() >= 2 && d.name.size() <= 100
+          && d.normalizedName is string && d.normalizedName.size() >= 2 && d.normalizedName.size() <= 100
+          && (!('description' in d) || (d.description is string && d.description.size() <= 400))
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+          && d.itemCount is number && d.itemCount == d.items.size()
+          && d.active is bool
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && (!('updatedByUid' in d) || (d.updatedByUid is string && d.updatedByUid.size() >= 1 && d.updatedByUid.size() <= 128))
+          && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if profileId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
+      allow create: if profileId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'create'))
+        && isValidPackagingProfile(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if profileId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'edit'))
+        && isValidPackagingProfile(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if profileId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('packagingMaterials', 'delete'));
+    }
+
+    match /productPackagingRules/{productId} {
+      function isValidProductPackagingRule(d) {
+        return d.keys().hasAll([
+            'id', 'productId', 'productSkuSnapshot', 'productNameSnapshot',
+            'items', 'itemCount', 'active', 'createdByUid', 'createdByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'productId', 'productSkuSnapshot', 'productNameSnapshot',
+            'items', 'itemCount', 'active', 'notes', 'createdByUid', 'createdByEmail',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == productId
+          && d.productId == productId
+          && d.productSkuSnapshot is string && d.productSkuSnapshot.size() >= 1 && d.productSkuSnapshot.size() <= 64
+          && d.productNameSnapshot is string && d.productNameSnapshot.size() >= 1 && d.productNameSnapshot.size() <= 200
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+          && d.itemCount is number && d.itemCount == d.items.size()
+          && d.active is bool
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 500))
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && (!('updatedByUid' in d) || (d.updatedByUid is string && d.updatedByUid.size() >= 1 && d.updatedByUid.size() <= 128))
+          && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
+      allow create: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'create'))
+        && isValidProductPackagingRule(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'edit'))
+        && isValidProductPackagingRule(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('packagingMaterials', 'delete'));
+    }
+
+    match /productPackagingAssignments/{productId} {
+      function isValidProductPackagingAssignment(d) {
+        return d.keys().hasAll([
+            'id', 'productId', 'productSkuSnapshot', 'productNameSnapshot',
+            'assignmentMode', 'createdByUid', 'createdByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'productId', 'productSkuSnapshot', 'productNameSnapshot',
+            'assignmentMode', 'profileId', 'profileCodeSnapshot', 'profileNameSnapshot',
+            'ruleId', 'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == productId
+          && d.productId == productId
+          && d.productSkuSnapshot is string && d.productSkuSnapshot.size() >= 1 && d.productSkuSnapshot.size() <= 64
+          && d.productNameSnapshot is string && d.productNameSnapshot.size() >= 1 && d.productNameSnapshot.size() <= 200
+          && (
+            (
+              d.assignmentMode == 'profile'
+              && ('profileId' in d)
+              && d.profileId is string
+              && d.profileId.matches('^[a-zA-Z0-9_-]{1,128}$')
+              && existsAfter(/databases/$(database)/documents/packagingProfiles/$(d.profileId))
+            )
+            || (
+              d.assignmentMode == 'individual_rule'
+              && ('ruleId' in d)
+              && d.ruleId is string
+              && d.ruleId == productId
+              && existsAfter(/databases/$(database)/documents/productPackagingRules/$(d.ruleId))
+            )
+          )
+          && (!('profileCodeSnapshot' in d) || (d.profileCodeSnapshot is string && d.profileCodeSnapshot.size() <= 40))
+          && (!('profileNameSnapshot' in d) || (d.profileNameSnapshot is string && d.profileNameSnapshot.size() <= 100))
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && (!('updatedByUid' in d) || (d.updatedByUid is string && d.updatedByUid.size() >= 1 && d.updatedByUid.size() <= 128))
+          && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
+      allow create: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'create'))
+        && isValidProductPackagingAssignment(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'edit'))
+        && isValidProductPackagingAssignment(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('packagingMaterials', 'delete'));
+    }
+
+    match /packagingConsumptions/{consumptionId} {
+      function isValidPackagingConsumption(d) {
+        return d.keys().hasAll([
+            'id', 'consumptionNumber', 'sourceType', 'sourceRecordId',
+            'sourceReference', 'sourceStatusSnapshot', 'customerNameSnapshot',
+            'sourceItems', 'consumedMaterials', 'materialLineCount',
+            'totalProductUnits', 'totalCostLkr', 'movementIds',
+            'transactionDate', 'idempotencyKey', 'confirmedByUid',
+            'confirmedByEmail', 'confirmedByRole', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'consumptionNumber', 'sourceType', 'sourceRecordId',
+            'sourceReference', 'sourceStatusSnapshot', 'customerNameSnapshot',
+            'sourceItems', 'consumedMaterials', 'materialLineCount',
+            'totalProductUnits', 'totalCostLkr', 'movementIds',
+            'transactionDate', 'notes', 'idempotencyKey', 'confirmedByUid',
+            'confirmedByEmail', 'confirmedByRole', 'createdAt'
+          ])
+          && d.id == consumptionId
+          && d.consumptionNumber is string && d.consumptionNumber.size() >= 4 && d.consumptionNumber.size() <= 40
+          && (d.sourceType == 'website_order' || d.sourceType == 'manual_order' || d.sourceType == 'walkin_pos_sale')
+          && d.sourceRecordId is string && d.sourceRecordId.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && d.sourceReference is string && d.sourceReference.size() >= 1 && d.sourceReference.size() <= 100
+          && d.sourceStatusSnapshot is string && d.sourceStatusSnapshot.size() >= 1 && d.sourceStatusSnapshot.size() <= 60
+          && d.customerNameSnapshot is string && d.customerNameSnapshot.size() >= 1 && d.customerNameSnapshot.size() <= 120
+          && d.sourceItems is list && d.sourceItems.size() >= 1 && d.sourceItems.size() <= 200
+          && d.consumedMaterials is list && d.consumedMaterials.size() >= 1 && d.consumedMaterials.size() <= 200
+          && d.materialLineCount is number && d.materialLineCount == d.consumedMaterials.size()
+          && d.totalProductUnits is number && d.totalProductUnits > 0 && d.totalProductUnits <= 10000000
+          && d.totalCostLkr is number && d.totalCostLkr >= 0 && d.totalCostLkr <= 10000000000
+          && d.movementIds is list && d.movementIds.size() == d.consumedMaterials.size()
+          && d.transactionDate is string && d.transactionDate.size() >= 10 && d.transactionDate.size() <= 20
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 500))
+          && d.idempotencyKey is string && d.idempotencyKey.size() >= 4 && d.idempotencyKey.size() <= 128
+          && d.confirmedByUid == request.auth.uid
+          && d.confirmedByEmail is string && d.confirmedByEmail.size() >= 3 && d.confirmedByEmail.size() <= 160
+          && (d.confirmedByRole == 'owner' || d.confirmedByRole == 'director')
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if consumptionId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
+      allow create: if consumptionId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'edit'))
+        && isValidPackagingConsumption(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /packagingConsumptionReversals/{reversalId} {
+      function isValidPackagingConsumptionReversal(d) {
+        return d.keys().hasAll([
+            'id', 'reversalNumber', 'consumptionId', 'consumptionNumber',
+            'sourceType', 'sourceRecordId', 'sourceReference', 'reason',
+            'recoveredMaterials', 'recoveredLineCount', 'totalRecoveredCostLkr',
+            'movementIds', 'transactionDate', 'reversedByUid',
+            'reversedByEmail', 'reversedByRole', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'reversalNumber', 'consumptionId', 'consumptionNumber',
+            'sourceType', 'sourceRecordId', 'sourceReference', 'reason',
+            'notes', 'recoveredMaterials', 'recoveredLineCount',
+            'totalRecoveredCostLkr', 'movementIds', 'transactionDate',
+            'reversedByUid', 'reversedByEmail', 'reversedByRole', 'createdAt'
+          ])
+          && d.id == reversalId
+          && d.reversalNumber is string && d.reversalNumber.size() >= 4 && d.reversalNumber.size() <= 40
+          && d.consumptionId is string && d.consumptionId.matches('^[a-zA-Z0-9_-]{1,123}$')
+          && reversalId == ('prev_' + d.consumptionId)
+          && exists(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId))
+          && d.consumptionNumber == get(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId)).data.consumptionNumber
+          && d.sourceType == get(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId)).data.sourceType
+          && d.sourceRecordId == get(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId)).data.sourceRecordId
+          && d.totalRecoveredCostLkr <= get(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId)).data.totalCostLkr + 0.02
+          && d.consumptionNumber is string && d.consumptionNumber.size() >= 4 && d.consumptionNumber.size() <= 40
+          && (d.sourceType == 'website_order' || d.sourceType == 'manual_order' || d.sourceType == 'walkin_pos_sale')
+          && d.sourceRecordId is string && d.sourceRecordId.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && d.sourceReference is string && d.sourceReference.size() >= 1 && d.sourceReference.size() <= 100
+          && d.reason is string && d.reason.size() >= 5 && d.reason.size() <= 300
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 500))
+          && d.recoveredMaterials is list && d.recoveredMaterials.size() >= 1 && d.recoveredMaterials.size() <= 200
+          && d.recoveredLineCount is number && d.recoveredLineCount == d.recoveredMaterials.size()
+          && d.totalRecoveredCostLkr is number && d.totalRecoveredCostLkr >= 0 && d.totalRecoveredCostLkr <= 10000000000
+          && d.movementIds is list && d.movementIds.size() == d.recoveredMaterials.size()
+          && d.transactionDate is string && d.transactionDate.size() >= 10 && d.transactionDate.size() <= 20
+          && d.reversedByUid == request.auth.uid
+          && d.reversedByEmail is string && d.reversedByEmail.size() >= 3 && d.reversedByEmail.size() <= 160
+          && (d.reversedByRole == 'owner' || d.reversedByRole == 'director')
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if reversalId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if isOwner() || hasDirPerm('packagingMaterials', 'view');
+      allow create: if reversalId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && (isOwner() || hasDirPerm('packagingMaterials', 'delete'))
+        && isValidPackagingConsumptionReversal(request.resource.data)
+        && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
     }
   }

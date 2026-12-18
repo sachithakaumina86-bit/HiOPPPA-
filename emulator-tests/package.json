@@ -1,0 +1,13 @@
+{
+  "name": "hi-oppa-packaging-rules-emulator-tests",
+  "private": true,
+  "type": "module",
+  "description": "Isolated temporary Firestore Rules Emulator test harness for HI OPPA Packaging Materials Inventory (Phases 01-04). Do not install into the main app package.json.",
+  "scripts": {
+    "test:rules": "firebase emulators:exec --config firebase.emulator.json --project gen-lang-client-0373530500 --only firestore \"node --test packaging-rules.emulator.test.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^11.0.0"
+  }
+}

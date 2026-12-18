@@ -7,15 +7,21 @@ import {
   Boxes,
   CheckCircle2,
   Coins,
+  FileText,
   PackageCheck,
   PackageX,
   Plus,
+  RotateCcw,
+  Truck,
 } from 'lucide-react';
 import {
   formatPackagingQuantity,
   PackagingDashboardMetrics,
+  roundCurrencyLkr,
 } from '@/lib/packaging-validation';
 import {
+  PackagingConsumptionRecord,
+  PackagingConsumptionReversalRecord,
   PackagingMaterialRecord,
   PackagingMovementRecord,
 } from '@/lib/types';
@@ -28,6 +34,11 @@ import {
 export function PackagingOverviewPanel({
   metrics,
   recentMovements,
+  consumptions = [],
+  reversals = [],
+  pendingOrdersCount = 0,
+  pendingSalesCount = 0,
+  pendingShortageCount = 0,
   currencySymbol,
   canCreate,
   canEdit,
@@ -38,14 +49,64 @@ export function PackagingOverviewPanel({
 }: {
   metrics: PackagingDashboardMetrics;
   recentMovements: PackagingMovementRecord[];
+  consumptions?: PackagingConsumptionRecord[];
+  reversals?: PackagingConsumptionReversalRecord[];
+  pendingOrdersCount?: number;
+  pendingSalesCount?: number;
+  pendingShortageCount?: number;
   currencySymbol: string;
   canCreate: boolean;
   canEdit: boolean;
   onSelectMaterial: (material: PackagingMaterialRecord) => void;
   onReceiveStock: (material?: PackagingMaterialRecord) => void;
-  onOpenTab: (tab: 'catalogue' | 'reorder' | 'receive' | 'adjust' | 'movements' | 'categories') => void;
+  onOpenTab: (
+    tab:
+      | 'catalogue'
+      | 'reorder'
+      | 'receive'
+      | 'adjust'
+      | 'movements'
+      | 'categories'
+      | 'consumptions'
+      | 'reports'
+  ) => void;
   onOpenAddMaterial: () => void;
 }) {
+  const totalGrossConsumptionLkr = roundCurrencyLkr(
+    consumptions.reduce((s, c) => s + Number(c.totalCostLkr || 0), 0)
+  );
+  const totalRecoveredLkr = roundCurrencyLkr(
+    reversals.reduce((s, r) => s + Number(r.totalRecoveredCostLkr || 0), 0)
+  );
+  const totalNetConsumptionLkr = roundCurrencyLkr(totalGrossConsumptionLkr - totalRecoveredLkr);
+  const recentReceipts = recentMovements.filter((m) => m.movementType === 'stock_receive').slice(0, 3);
+  const recentAdjustments = recentMovements
+    .filter(
+      (m) =>
+        m.movementType !== 'opening_stock' &&
+        m.movementType !== 'stock_receive' &&
+        m.movementType !== 'order_packaging_consumption' &&
+        m.movementType !== 'pos_packaging_consumption' &&
+        m.movementType !== 'packaging_consumption_reversal'
+    )
+    .slice(0, 3);
+
+  const trendByDay = React.useMemo(() => {
+    const map = new Map<string, { date: string; valueLkr: number; count: number }>();
+    for (const c of consumptions) {
+      const dt = (c.transactionDate || c.createdAt || '').slice(0, 10);
+      if (!dt) continue;
+      const prev = map.get(dt) || { date: dt, valueLkr: 0, count: 0 };
+      prev.valueLkr = roundCurrencyLkr(prev.valueLkr + Number(c.totalCostLkr || 0));
+      prev.count += 1;
+      map.set(dt, prev);
+    }
+    return Array.from(map.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-10);
+  }, [consumptions]);
+  const maxTrendVal = Math.max(1, ...trendByDay.map((d) => d.valueLkr));
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -166,7 +227,70 @@ export function PackagingOverviewPanel({
                 Receive Stock
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => onOpenTab('reports')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[#cfd8cf] bg-white text-[#111811] text-xs font-semibold hover:bg-[#f5f7f5]"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#1b5e20]" />
+              Reports
+            </button>
           </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="rounded-xl border border-[#e6ebe6] bg-white p-4 flex items-center justify-between gap-3">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#5c685c]">
+              Pending Packaging Confirmations
+            </span>
+            <p className="text-xl font-bold text-[#111811] tabular-nums mt-1">
+              {pendingOrdersCount + pendingSalesCount}
+            </p>
+            <p className="text-[11px] text-[#5c685c]">
+              {pendingOrdersCount} order(s) &middot; {pendingSalesCount} POS sale(s)
+              {pendingShortageCount > 0 ? ` · ${pendingShortageCount} shortage alert(s)` : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenTab('consumptions')}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#1b5e20] text-[#1b5e20] text-[11px] font-semibold hover:bg-[#eef5ee] shrink-0"
+          >
+            <Truck className="w-3.5 h-3.5" />
+            Dispatch
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-[#e6ebe6] bg-white p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#5c685c]">
+              Recorded Consumption (Net LKR)
+            </span>
+            <Truck className="w-4 h-4 text-[#1b5e20]" />
+          </div>
+          <p className="text-xl font-bold text-[#1b5e20] tabular-nums mt-1">
+            {formatLkr(totalNetConsumptionLkr, currencySymbol)}
+          </p>
+          <p className="text-[11px] text-[#5c685c] tabular-nums">
+            {consumptions.length} consumption(s) &middot; Gross {formatLkr(totalGrossConsumptionLkr, currencySymbol)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-[#e6ebe6] bg-white p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#5c685c]">
+              Reversals / Recoveries
+            </span>
+            <RotateCcw className="w-4 h-4 text-[#991b1b]" />
+          </div>
+          <p className="text-xl font-bold text-[#991b1b] tabular-nums mt-1">
+            {reversals.length}
+          </p>
+          <p className="text-[11px] text-[#5c685c] tabular-nums">
+            Recovered Value: {formatLkr(totalRecoveredLkr, currencySymbol)}
+          </p>
         </div>
       </div>
 
@@ -343,6 +467,97 @@ export function PackagingOverviewPanel({
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="rounded-xl border border-[#e6ebe6] bg-white p-4">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-[#111811] mb-2">
+            Recent Stock Receipts
+          </h3>
+          {recentReceipts.length === 0 ? (
+            <p className="text-xs text-[#5c685c]">No receipts recorded yet.</p>
+          ) : (
+            <div className="divide-y divide-[#eef2ee] text-xs">
+              {recentReceipts.map((m) => (
+                <div key={m.id} className="py-2 flex justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#111811] truncate">{m.materialNameSnapshot}</div>
+                    <div className="text-[10px] text-[#5c685c]">{m.transactionDate}</div>
+                  </div>
+                  <span className="font-bold text-[#1b5e20] tabular-nums whitespace-nowrap">
+                    +{formatPackagingQuantity(m.quantityIn, m.unitSnapshot)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-[#e6ebe6] bg-white p-4">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-[#111811] mb-2">
+            Recent Adjustments
+          </h3>
+          {recentAdjustments.length === 0 ? (
+            <p className="text-xs text-[#5c685c]">No adjustments recorded yet.</p>
+          ) : (
+            <div className="divide-y divide-[#eef2ee] text-xs">
+              {recentAdjustments.map((m) => (
+                <div key={m.id} className="py-2 flex justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#111811] truncate">{m.materialNameSnapshot}</div>
+                    <div className="text-[10px] text-[#5c685c]">{m.transactionDate}</div>
+                  </div>
+                  <span
+                    className={`font-bold tabular-nums whitespace-nowrap ${
+                      m.quantityIn > 0 ? 'text-[#1b5e20]' : 'text-[#991b1b]'
+                    }`}
+                  >
+                    {m.quantityIn > 0
+                      ? `+${formatPackagingQuantity(m.quantityIn, m.unitSnapshot)}`
+                      : `-${formatPackagingQuantity(m.quantityOut, m.unitSnapshot)}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-[#e6ebe6] bg-white p-4">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[#111811]">
+              Consumption Trend (LKR)
+            </h3>
+            <button
+              type="button"
+              onClick={() => onOpenTab('reports')}
+              className="text-[11px] font-semibold text-[#1b5e20] hover:underline"
+            >
+              Full Analysis &rarr;
+            </button>
+          </div>
+          {trendByDay.length === 0 ? (
+            <p className="text-xs text-[#5c685c]">No confirmed consumptions recorded yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {trendByDay.map((d) => {
+                const pct = Math.min(100, Math.round((d.valueLkr / maxTrendVal) * 100));
+                return (
+                  <div key={d.date} className="space-y-0.5 text-[11px]">
+                    <div className="flex justify-between tabular-nums">
+                      <span className="font-mono text-[#5c685c]">{d.date}</span>
+                      <span className="font-semibold text-[#111811]">
+                        {formatLkr(d.valueLkr, currencySymbol)} ({d.count})
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded bg-[#eef2ee] overflow-hidden">
+                      <div className="h-full bg-[#1b5e20] rounded" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

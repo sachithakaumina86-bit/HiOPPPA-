@@ -176,6 +176,9 @@ export const PACKAGING_MOVEMENT_LABELS: Record<PackagingMovementType, string> = 
   damaged_material: 'Damaged Material',
   expired_unusable: 'Expired / Unusable',
   other_adjustment: 'Other Adjustment',
+  order_packaging_consumption: 'Order Packaging Used',
+  pos_packaging_consumption: 'POS / Walk-in Packaging Used',
+  packaging_consumption_reversal: 'Packaging Reversal / Recovery',
 };
 
 export function getPackagingUnitMeta(unit: PackagingUnit): PackagingUnitMetadata {
@@ -872,13 +875,22 @@ export function computePackagingDashboardMetrics(
   let receivedValueThisMonthLkr = 0;
   let adjustmentTransactionsThisMonth = 0;
 
+  const adjustmentTypes = new Set<string>([
+    'increase_adjustment',
+    'decrease_adjustment',
+    'physical_count_correction',
+    'damaged_material',
+    'expired_unusable',
+    'other_adjustment',
+  ]);
+
   for (const mov of movements) {
     const movMonth = (mov.transactionDate || mov.createdAt || '').slice(0, 7);
     if (movMonth !== monthPrefix) continue;
     if (mov.movementType === 'stock_receive') {
       receivedTransactionsThisMonth += 1;
       receivedValueThisMonthLkr += Number(mov.totalValueLkr || 0);
-    } else if (mov.movementType !== 'opening_stock') {
+    } else if (adjustmentTypes.has(mov.movementType)) {
       adjustmentTransactionsThisMonth += 1;
     }
   }

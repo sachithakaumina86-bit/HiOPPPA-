@@ -14,6 +14,7 @@ import { NewsletterSubscribersModule } from '@/components/management/NewsletterS
 import { OrdersModule } from '@/components/management/OrdersModule';
 import { OverviewDashboardView } from '@/components/management/OverviewDashboardView';
 import { PackagingMaterialsModule } from '@/components/management/packaging/PackagingMaterialsModule';
+import { PackagingIntegrationBundle } from '@/components/management/packaging/PackagingRequirementsCard';
 import { PricingManagementModule } from '@/components/management/PricingManagementModule';
 import { PromotionalCampaignsModule } from '@/components/management/PromotionalCampaignsModule';
 import {
@@ -53,8 +54,13 @@ import {
 import { subscribeInvoicePayments, subscribeInvoices } from '@/lib/invoice-service';
 import {
   subscribePackagingCategories,
+  subscribePackagingConsumptionReversals,
+  subscribePackagingConsumptions,
   subscribePackagingMaterials,
   subscribePackagingMovements,
+  subscribePackagingProfiles,
+  subscribeProductPackagingAssignments,
+  subscribeProductPackagingRules,
 } from '@/lib/packaging-service';
 import { subscribeWalkInSales } from '@/lib/walkin-sales-service';
 import {
@@ -75,9 +81,14 @@ import {
   NotificationRecord,
   OrderRecord,
   PackagingCategoryRecord,
+  PackagingConsumptionRecord,
+  PackagingConsumptionReversalRecord,
   PackagingMaterialRecord,
   PackagingMovementRecord,
+  PackagingProfileRecord,
   PaymentRecord,
+  ProductPackagingAssignmentRecord,
+  ProductPackagingRuleRecord,
   ProductPricingConfig,
   PurchaseOrder,
   RecurringExpenseConfig,
@@ -127,7 +138,7 @@ const SECTION_META: Record<
   'packaging-materials': {
     moduleKey: 'packagingMaterials',
     title: 'Packaging Materials Inventory',
-    subtitle: 'Manage internal packaging supplies, stock receiving, controlled adjustments, and immutable ledger history.',
+    subtitle: 'Manage packaging supplies, stock movements, product packaging rules, reusable profiles, and requirement previews.',
   },
   suppliers: {
     moduleKey: 'suppliers',
@@ -288,6 +299,15 @@ export function ManagementWorkspacePage({
   const [packagingCategoriesLoaded, setPackagingCategoriesLoaded] = useState(false);
   const [packagingMaterials, setPackagingMaterials] = useState<PackagingMaterialRecord[]>([]);
   const [packagingMovements, setPackagingMovements] = useState<PackagingMovementRecord[]>([]);
+  const [packagingProfiles, setPackagingProfiles] = useState<PackagingProfileRecord[]>([]);
+  const [productPackagingRules, setProductPackagingRules] = useState<ProductPackagingRuleRecord[]>([]);
+  const [productPackagingAssignments, setProductPackagingAssignments] = useState<ProductPackagingAssignmentRecord[]>([]);
+  const [packagingProfilesLoaded, setPackagingProfilesLoaded] = useState(false);
+  const [packagingRulesLoaded, setPackagingRulesLoaded] = useState(false);
+  const [packagingAssignmentsLoaded, setPackagingAssignmentsLoaded] = useState(false);
+  const [packagingPhase2Error, setPackagingPhase2Error] = useState<string | null>(null);
+  const [packagingConsumptions, setPackagingConsumptions] = useState<PackagingConsumptionRecord[]>([]);
+  const [packagingReversals, setPackagingReversals] = useState<PackagingConsumptionReversalRecord[]>([]);
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -339,13 +359,31 @@ export function ManagementWorkspacePage({
     }
 
     if (role === 'owner' || hasPermission('packagingMaterials', 'view')) {
+      const handlePhase2Err = (msg: string) => setPackagingPhase2Error(msg);
       unsubs.push(
         subscribePackagingCategories((items) => {
           setPackagingCategories(items);
           setPackagingCategoriesLoaded(true);
         }),
         subscribePackagingMaterials(setPackagingMaterials),
-        subscribePackagingMovements(setPackagingMovements)
+        subscribePackagingMovements(setPackagingMovements),
+        subscribePackagingProfiles((items) => {
+          setPackagingProfiles(items);
+          setPackagingProfilesLoaded(true);
+          setPackagingPhase2Error(null);
+        }, handlePhase2Err),
+        subscribeProductPackagingRules((items) => {
+          setProductPackagingRules(items);
+          setPackagingRulesLoaded(true);
+          setPackagingPhase2Error(null);
+        }, handlePhase2Err),
+        subscribeProductPackagingAssignments((items) => {
+          setProductPackagingAssignments(items);
+          setPackagingAssignmentsLoaded(true);
+          setPackagingPhase2Error(null);
+        }, handlePhase2Err),
+        subscribePackagingConsumptions(setPackagingConsumptions, handlePhase2Err),
+        subscribePackagingConsumptionReversals(setPackagingReversals, handlePhase2Err)
       );
     }
 
@@ -511,6 +549,21 @@ export function ManagementWorkspacePage({
   const canViewFinance = role === 'owner' || hasPermission('finance', 'view');
   const canViewExpenses = role === 'owner' || hasPermission('expenses', 'view');
 
+  const canViewPackaging = role === 'owner' || hasPermission('packagingMaterials', 'view');
+  const packagingBundle: PackagingIntegrationBundle | undefined = canViewPackaging
+    ? {
+        materials: packagingMaterials,
+        profiles: packagingProfiles,
+        rules: productPackagingRules,
+        assignments: productPackagingAssignments,
+        consumptions: packagingConsumptions,
+        reversals: packagingReversals,
+        canView: canViewPackaging,
+        canConsume: role === 'owner' || hasPermission('packagingMaterials', 'edit'),
+        canReverse: role === 'owner' || hasPermission('packagingMaterials', 'delete'),
+      }
+    : undefined;
+
   const renderSection = () => {
     switch (section) {
       case 'overview':
@@ -537,6 +590,7 @@ export function ManagementWorkspacePage({
             productPricingConfigs={productPricingConfigs}
             specialQuotations={specialQuotations}
             invoices={canViewInvoices ? invoices : []}
+            packagingBundle={packagingBundle}
           />
         );
       case 'walk-in-sales':
@@ -546,6 +600,7 @@ export function ManagementWorkspacePage({
             inventory={inventory}
             productPricingConfigs={productPricingConfigs}
             specialQuotations={specialQuotations}
+            packagingBundle={packagingBundle}
           />
         );
       case 'walk-in-history':
@@ -553,6 +608,7 @@ export function ManagementWorkspacePage({
           <WalkInSalesHistoryModule
             walkInSales={walkInSales}
             invoices={canViewInvoices ? invoices : []}
+            packagingBundle={packagingBundle}
           />
         );
       case 'invoices':
@@ -578,6 +634,19 @@ export function ManagementWorkspacePage({
             materials={packagingMaterials}
             movements={packagingMovements}
             suppliers={suppliers}
+            profiles={packagingProfiles}
+            rules={productPackagingRules}
+            assignments={productPackagingAssignments}
+            consumptions={packagingConsumptions}
+            reversals={packagingReversals}
+            orders={canViewOrders ? orders : []}
+            walkInSales={canViewWalkIn ? walkInSales : []}
+            canReadOrders={canViewOrders}
+            canReadWalkInSales={canViewWalkIn}
+            phase2Loading={
+              !packagingProfilesLoaded || !packagingRulesLoaded || !packagingAssignmentsLoaded
+            }
+            phase2Error={packagingPhase2Error}
           />
         );
       case 'suppliers':

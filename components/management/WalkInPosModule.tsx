@@ -23,6 +23,10 @@ import {
 import { useCms } from '@/components/CmsContext';
 import { StoreImage } from '@/components/StoreImage';
 import { WalkInReceiptModal } from '@/components/management/WalkInReceiptModal';
+import {
+  PackagingIntegrationBundle,
+  PackagingRequirementsCard,
+} from '@/components/management/packaging/PackagingRequirementsCard';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { ManagementActor } from '@/lib/management-service';
 import {
@@ -78,11 +82,13 @@ export function WalkInPosModule({
   inventory,
   productPricingConfigs = [],
   specialQuotations = [],
+  packagingBundle,
 }: {
   customers: CustomerRecord[];
   inventory: InventoryItem[];
   productPricingConfigs?: ProductPricingConfig[];
   specialQuotations?: SpecialQuotationPrice[];
+  packagingBundle?: PackagingIntegrationBundle;
 }) {
   const { user, role, hasPermission } = useAdminAuth();
   const { products, categories, brands, websiteSettings } = useCms();
@@ -138,6 +144,7 @@ export function WalkInPosModule({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [completedReceipt, setCompletedReceipt] = useState<WalkInSaleRecord | null>(null);
+  const [pendingPackagingSale, setPendingPackagingSale] = useState<WalkInSaleRecord | null>(null);
   const [variantPickerProduct, setVariantPickerProduct] = useState<Product | null>(null);
 
   const stockByProductId = useMemo(() => {
@@ -523,6 +530,9 @@ export function WalkInPosModule({
       );
 
       setCompletedReceipt(saleRecord);
+      if (packagingBundle?.canView) {
+        setPendingPackagingSale(saleRecord);
+      }
       setNotice(
         `Sale ${saleRecord.saleId} completed (${saleRecord.paymentStatus.replace('_', ' ').toUpperCase()}) & inventory deducted.`
       );
@@ -605,6 +615,49 @@ export function WalkInPosModule({
           </Link>
         </div>
       </div>
+
+      {packagingBundle && packagingBundle.canView && pendingPackagingSale && (
+        <div className="bg-white rounded-2xl border border-[#81c784] p-4 shadow-xs space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#1b5e20]">
+              Step 5 (Explicit Confirmation): Confirm Packaging Used for Completed Sale{' '}
+              <span className="font-mono">{pendingPackagingSale.saleId}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setPendingPackagingSale(null)}
+              className="p-1 rounded hover:bg-[#f5f7f5] text-[#5c685c]"
+              aria-label="Dismiss packaging confirmation panel"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <PackagingRequirementsCard
+            mode="confirmable"
+            sourceType="walkin_pos_sale"
+            sourceId={pendingPackagingSale.id || pendingPackagingSale.saleId}
+            sourceReference={pendingPackagingSale.saleId}
+            sourceStatus={pendingPackagingSale.saleStatus}
+            sourceItems={(pendingPackagingSale.items || []).map((it) => ({
+              productId: it.productId,
+              productSku: it.sku,
+              productName: it.productName,
+              variantLabel: it.variantLabel,
+              quantity: it.quantity,
+            }))}
+            bundle={packagingBundle}
+            currencySymbol={currency}
+            compact
+            onConsumed={(rec, already) => {
+              setNotice(
+                already
+                  ? `Packaging already confirmed for ${rec.sourceReference} (${rec.consumptionNumber}).`
+                  : `Confirmed packaging consumption ${rec.consumptionNumber} for POS sale ${rec.sourceReference}.`
+              );
+            }}
+          />
+        </div>
+      )}
 
       {/* Main Split Workspace */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
@@ -1377,6 +1430,23 @@ export function WalkInPosModule({
                   </span>
                 </div>
               </div>
+
+              {packagingBundle && packagingBundle.canView && (
+                <PackagingRequirementsCard
+                  mode="preview_only"
+                  sourceType="walkin_pos_sale"
+                  sourceItems={resolvedCart.map((l) => ({
+                    productId: l.product.id,
+                    productSku: l.resolvedSku,
+                    productName: l.product.name,
+                    variantLabel: l.resolvedVariantLabel || l.variantLabel,
+                    quantity: l.quantity,
+                  }))}
+                  bundle={packagingBundle}
+                  currencySymbol={currency}
+                  compact
+                />
+              )}
 
               {canCreate ? (
                 <button

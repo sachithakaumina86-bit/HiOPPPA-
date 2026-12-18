@@ -755,6 +755,45 @@ export async function executeAssignProductsToProfile(
     return { ok: false, status: 400, error: 'You can assign up to 80 products per operation.' };
   }
 
+  // Pre-transaction permission check: reject create-only overwrites or edit-only creations before opening a transaction.
+  if (!actor.canCreate || !actor.canEdit) {
+    try {
+      for (const productId of productIds) {
+        if (!PACKAGING_DOC_ID_RE.test(productId)) {
+          return { ok: false, status: 400, error: 'Invalid product ID format.' };
+        }
+        const preAsg = await store.getDoc(
+          actor.idToken,
+          `productPackagingAssignments/${productId}`
+        );
+        if (!preAsg.exists && !actor.canCreate) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              'Permission denied: Create Packaging Materials permission is required to assign unassigned products.',
+          };
+        }
+        if (preAsg.exists && !actor.canEdit) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              'Permission denied: Edit Packaging Materials permission is required to reassign products.',
+          };
+        }
+      }
+    } catch (err) {
+      const status =
+        err instanceof FirestoreRestError && err.status >= 400 && err.status < 600 ? err.status : 500;
+      return {
+        ok: false,
+        status,
+        error: toSafeUserMessage(err, 'Unable to verify assignment permissions.'),
+      };
+    }
+  }
+
   let txId: string | null = null;
   try {
     txId = await store.beginTransaction(actor.idToken);
@@ -794,6 +833,14 @@ export async function executeAssignProductsToProfile(
         `productPackagingAssignments/${productId}`,
         txId
       );
+      if (!existingAsg.exists && !actor.canCreate) {
+        await store.rollbackTransaction(actor.idToken, txId);
+        return {
+          ok: false,
+          status: 403,
+          error: `Permission denied: Create Packaging Materials permission is required to assign "${prodCheck.product.name}".`,
+        };
+      }
       if (existingAsg.exists && !actor.canEdit) {
         await store.rollbackTransaction(actor.idToken, txId);
         return {
@@ -910,6 +957,48 @@ export async function executeSaveProductPackagingRule(
       }
 
       const productId = parsed.value.productId;
+
+      // Pre-transaction permission check before opening a Firestore transaction.
+      if (!actor.canCreate || !actor.canEdit) {
+        const [preRuleSnap, preAsgSnap] = await Promise.all([
+          store.getDoc(actor.idToken, `productPackagingRules/${productId}`),
+          store.getDoc(actor.idToken, `productPackagingAssignments/${productId}`),
+        ]);
+        if (!preRuleSnap.exists && !actor.canCreate) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              'Permission denied: Create Packaging Materials permission is required to create new product rules.',
+          };
+        }
+        if (preRuleSnap.exists && !actor.canEdit) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              'Permission denied: Edit Packaging Materials permission is required to modify existing product rules.',
+          };
+        }
+        const preShouldSetAssignment = !preAsgSnap.exists || parsed.value.setAsActiveMode;
+        if (preShouldSetAssignment && !preAsgSnap.exists && !actor.canCreate) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              'Permission denied: Create Packaging Materials permission is required to create a new product assignment.',
+          };
+        }
+        if (preShouldSetAssignment && preAsgSnap.exists && !actor.canEdit) {
+          return {
+            ok: false,
+            status: 403,
+            error:
+              'Permission denied: Edit Packaging Materials permission is required to replace an existing product assignment.',
+          };
+        }
+      }
+
       txId = await store.beginTransaction(actor.idToken);
 
       const prodCheck = await resolveErpProductOnServer(actor, productId, txId, store);
@@ -995,6 +1084,25 @@ export async function executeSaveProductPackagingRule(
       let assignmentResult: ProductPackagingAssignmentRecord | undefined;
       const shouldSetAssignment = !existingAsgSnap.exists || parsed.value.setAsActiveMode;
       const nowIso = new Date().toISOString();
+
+      if (shouldSetAssignment && !existingAsgSnap.exists && !actor.canCreate) {
+        await store.rollbackTransaction(actor.idToken, txId);
+        return {
+          ok: false,
+          status: 403,
+          error:
+            'Permission denied: Create Packaging Materials permission is required to create a new product assignment.',
+        };
+      }
+      if (shouldSetAssignment && existingAsgSnap.exists && !actor.canEdit) {
+        await store.rollbackTransaction(actor.idToken, txId);
+        return {
+          ok: false,
+          status: 403,
+          error:
+            'Permission denied: Edit Packaging Materials permission is required to replace an existing product assignment.',
+        };
+      }
 
       if (shouldSetAssignment) {
         const asgPayload = buildAssignmentPayload({

@@ -107,7 +107,10 @@ export function StockHealthLabel({
 export function MovementTypeTag({ type }: { type: PackagingMovementType }) {
   const label = PACKAGING_MOVEMENT_LABELS[type] || type;
   const isInbound =
-    type === 'opening_stock' || type === 'stock_receive' || type === 'increase_adjustment';
+    type === 'opening_stock' ||
+    type === 'stock_receive' ||
+    type === 'increase_adjustment' ||
+    type === 'packaging_consumption_reversal';
   const isDamage = type === 'damaged_material' || type === 'expired_unusable';
 
   return (

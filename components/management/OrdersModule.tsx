@@ -39,6 +39,11 @@ import {
   isSpecialQuotationCurrentlyValid,
   resolveAuthorizedProductUnitPrice,
 } from '@/lib/pricing-utils';
+import {
+  PackagingIntegrationBundle,
+  PackagingRequirementsCard,
+} from '@/components/management/packaging/PackagingRequirementsCard';
+import { mapOrderSourceToConsumptionSourceType } from '@/lib/packaging-phase3-validation';
 import { toSafeUserMessage } from '@/lib/security';
 import {
   getEffectiveVariantsForStorefront,
@@ -94,6 +99,7 @@ export function OrdersModule({
   productPricingConfigs = [],
   specialQuotations = [],
   invoices = [],
+  packagingBundle,
 }: {
   orders: OrderRecord[];
   customers?: CustomerRecord[];
@@ -101,6 +107,7 @@ export function OrdersModule({
   productPricingConfigs?: ProductPricingConfig[];
   specialQuotations?: SpecialQuotationPrice[];
   invoices?: InvoiceRecord[];
+  packagingBundle?: PackagingIntegrationBundle;
 }) {
   const { user, role, hasPermission } = useAdminAuth();
   const { products, websiteSettings } = useCms();
@@ -926,6 +933,32 @@ export function OrdersModule({
                 </div>
               </div>
             </div>
+
+            {packagingBundle && packagingBundle.canView && (
+              <PackagingRequirementsCard
+                mode="confirmable"
+                sourceType={mapOrderSourceToConsumptionSourceType(selectedOrder.source)}
+                sourceId={selectedOrder.id || selectedOrder.orderId}
+                sourceReference={selectedOrder.orderId}
+                sourceStatus={selectedOrder.orderStatus}
+                sourceItems={(selectedOrder.items || []).map((it) => ({
+                  productId: it.productId,
+                  productSku: it.sku,
+                  productName: it.productName,
+                  variantLabel: it.variantLabel,
+                  quantity: it.quantity,
+                }))}
+                bundle={packagingBundle}
+                currencySymbol={currency}
+                onConsumed={(rec, already) => {
+                  setNotice(
+                    already
+                      ? `Packaging was already confirmed for ${rec.sourceReference} (${rec.consumptionNumber}).`
+                      : `Confirmed packaging consumption ${rec.consumptionNumber} for order ${rec.sourceReference}.`
+                  );
+                }}
+              />
+            )}
 
             {canEdit && (
               <form onSubmit={handleSaveOrderUpdate} className="space-y-4 pt-2 border-t border-[#e6ebe6]">

@@ -180,7 +180,7 @@ export function PackagingRulesPanel({
 
   const handleSaveRule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingProduct) return;
+    if (!editingProduct || saving) return;
     setFormError(null);
     setSaving(true);
     try {
@@ -206,6 +206,7 @@ export function PackagingRulesPanel({
   };
 
   const handleToggleRuleStatus = async (product: Product, nextActive: boolean) => {
+    if (busyProductId) return;
     setBusyProductId(product.id);
     try {
       await toggleProductRuleStatusApi(product.id, nextActive);
@@ -220,7 +221,7 @@ export function PackagingRulesPanel({
   };
 
   const handleConfirmDelete = async () => {
-    if (!confirmDeleteProduct) return;
+    if (!confirmDeleteProduct || busyProductId) return;
     setBusyProductId(confirmDeleteProduct.id);
     try {
       await deleteProductPackagingRuleApi(confirmDeleteProduct.id);
