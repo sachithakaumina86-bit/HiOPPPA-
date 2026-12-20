@@ -291,11 +291,6 @@ export function ProductDetailClient({
                   </div>
                 )}
               </div>
-
-              <div className="absolute bottom-3 left-5 right-5 flex justify-between items-center text-[11px] font-semibold text-[#717a6d]">
-                <span>Lot: {product.lotCode}</span>
-                <span>{product.packSummary}</span>
-              </div>
             </div>
 
             {images.length > 1 && (

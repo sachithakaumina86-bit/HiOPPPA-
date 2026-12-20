@@ -169,14 +169,10 @@ export function ProductCard({
           <span className="font-hangul text-xs font-bold text-[#1b5e20] tracking-wide">
             한국 직수입 정품
           </span>
-          <span className="text-[11px] font-semibold text-[#4a554a] mt-1 line-clamp-1">
-            {product.packSummary}
-          </span>
         </div>
 
         <div className="flex items-center justify-between text-[10px] font-semibold text-[#388e3c]">
           <span>{product.brand}</span>
-          <span>{product.lotCode}</span>
         </div>
       </div>
     );
