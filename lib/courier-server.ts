@@ -213,21 +213,22 @@ function buildAuditWrite(params: {
 }): FirestoreCommitWrite {
   const logId = makeId('aud');
   const payload: Record<string, unknown> = {
+    id: logId,
     actorUid: params.actor.uid,
     actorEmail: params.actor.email.slice(0, 160),
     actorRole: params.actor.role,
     module: 'courierTracking',
-    action: sanitizeSingleLine(params.action, 80),
+    action: sanitizeSingleLine(params.action, 60),
     entityType: params.entityType,
     entityId: sanitizeSingleLine(params.entityId, 128),
     summary: sanitizePlainText(params.summary, 400),
     createdAt: SERVER_TIMESTAMP_SENTINEL,
   };
   if (params.previousValues) {
-    payload.previousValues = sanitizePlainText(params.previousValues, 1500);
+    payload.previousValues = sanitizePlainText(params.previousValues, 520);
   }
   if (params.updatedValues) {
-    payload.updatedValues = sanitizePlainText(params.updatedValues, 1500);
+    payload.updatedValues = sanitizePlainText(params.updatedValues, 520);
   }
   return buildUpdateWrite('auditLogs', logId, payload);
 }
