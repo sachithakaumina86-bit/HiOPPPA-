@@ -2,17 +2,17 @@
 
 import React, { useState } from 'react';
 import {
+  Archive,
   CheckCircle2,
   Plus,
   RotateCcw,
   TicketPercent,
-  Trash2,
   X,
 } from 'lucide-react';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
+import { archiveRecordApi } from '@/lib/data-protection-service';
 import {
-  deleteCouponRecord,
   ManagementActor,
   saveCouponRecord,
   saveReturnRecord,
@@ -91,6 +91,9 @@ export function ReturnsCouponsModule({
     nextStatus: ReturnRecord['status'];
   } | null>(null);
   const [updatingRetStatus, setUpdatingRetStatus] = useState(false);
+  const [archiveCouponTarget, setArchiveCouponTarget] = useState<CouponRecord | null>(null);
+  const [archiveCouponReason, setArchiveCouponReason] = useState('Seasonal / temporary campaign ended');
+  const [archivingCoupon, setArchivingCoupon] = useState(false);
 
   const actor: ManagementActor | null = user && role
     ? { uid: user.uid, email: user.email || 'staff', role }
@@ -102,7 +105,11 @@ export function ReturnsCouponsModule({
   const canReviewRet = hasPermission('returns', 'edit') || canApproveRet;
   const canCreateCp = hasPermission('coupons', 'create');
   const canEditCp = hasPermission('coupons', 'edit');
-  const canDeleteCp = hasPermission('coupons', 'delete');
+  const canArchiveCp =
+    isOwner ||
+    (hasPermission('dataProtection', 'view') &&
+      (hasPermission('coupons', 'edit') || hasPermission('coupons', 'delete')));
+  const activeCoupons = coupons.filter((cp) => cp.archived !== true);
 
   const resolveReturnUnitPriceInfo = (
     orderId: string,
@@ -307,6 +314,24 @@ export function ReturnsCouponsModule({
     }
   };
 
+  const handleArchiveCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!archiveCouponTarget || archivingCoupon) return;
+    setArchivingCoupon(true);
+    setError(null);
+    try {
+      await archiveRecordApi('coupons', archiveCouponTarget.code, archiveCouponReason.trim() || 'Archived from Coupons module');
+      setNotice(
+        `Archived coupon "${archiveCouponTarget.code}". Restore or manage permanent deletion in Data Protection Center.`
+      );
+      setArchiveCouponTarget(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to archive coupon.'));
+    } finally {
+      setArchivingCoupon(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {(notice || error) && (
@@ -357,7 +382,7 @@ export function ReturnsCouponsModule({
             }`}
           >
             <TicketPercent className="w-3.5 h-3.5" />
-            <span>Coupons &amp; Vouchers ({coupons.length})</span>
+            <span>Coupons &amp; Vouchers ({activeCoupons.length})</span>
           </button>
         </div>
 
@@ -493,12 +518,12 @@ export function ReturnsCouponsModule({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {coupons.length === 0 ? (
+          {activeCoupons.length === 0 ? (
             <div className="md:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-[#e6ebe6] py-14 text-center text-xs text-[#4a554a]">
-              No promotional coupons created yet. Coupons created here work automatically at checkout.
+              No active promotional coupons created yet. Coupons created here work automatically at checkout.
             </div>
           ) : (
-            coupons.map((cp) => (
+            activeCoupons.map((cp) => (
               <div
                 key={cp.code}
                 className="bg-white rounded-2xl border border-[#e6ebe6] p-5 shadow-xs space-y-3 flex flex-col justify-between"
@@ -530,7 +555,7 @@ export function ReturnsCouponsModule({
                   </p>
                 </div>
 
-                {(canEditCp || canDeleteCp) && actor && (
+                {(canEditCp || canArchiveCp) && actor && (
                   <div className="flex items-center justify-between pt-3 border-t border-[#e6ebe6]">
                     {canEditCp && (
                       <button
@@ -548,20 +573,18 @@ export function ReturnsCouponsModule({
                         {cp.active ? 'Pause' : 'Activate'}
                       </button>
                     )}
-                    {canDeleteCp && (
+                    {canArchiveCp && (
                       <button
                         type="button"
-                        onClick={() =>
-                          void deleteCouponRecord(cp.code, actor)
-                            .then(() => {
-                              setError(null);
-                              setNotice(`Deleted coupon ${cp.code}.`);
-                            })
-                            .catch((err) => setError(toSafeUserMessage(err, 'Unable to delete coupon.')))
-                        }
-                        className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
+                        title="Archive coupon (permanent deletion is Owner-only in Data Protection Center)"
+                        onClick={() => {
+                          setArchiveCouponReason('Seasonal / temporary campaign ended');
+                          setArchiveCouponTarget(cp);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] text-[#4a554a] hover:border-[#388e3c] hover:text-[#1b5e20] text-[11px] font-bold"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Archive className="w-3.5 h-3.5" />
+                        <span>Archive</span>
                       </button>
                     )}
                   </div>
@@ -1034,6 +1057,52 @@ export function ReturnsCouponsModule({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {archiveCouponTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setArchiveCouponTarget(null)} />
+          <form
+            onSubmit={handleArchiveCoupon}
+            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
+              <h3 className="text-base font-extrabold text-[#171c18]">Archive Coupon</h3>
+              <button type="button" onClick={() => setArchiveCouponTarget(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[#4a554a]">
+              Archiving <strong className="font-mono text-[#171c18]">{archiveCouponTarget.code}</strong> deactivates it immediately and hides it from the active coupon list while preserving order history.
+            </p>
+            <div className="text-xs">
+              <label className="font-bold block mb-1">Archive Reason *</label>
+              <input
+                required
+                minLength={3}
+                value={archiveCouponReason}
+                onChange={(e) => setArchiveCouponReason(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setArchiveCouponTarget(null)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold text-[#4a554a]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={archivingCoupon || archiveCouponReason.trim().length < 3}
+                className="px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold disabled:opacity-60"
+              >
+                {archivingCoupon ? 'Archiving...' : 'Confirm Archive'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

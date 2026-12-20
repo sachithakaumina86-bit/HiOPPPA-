@@ -652,7 +652,10 @@ export type DirectorModuleKey =
   | 'newsletterSubscribers'
   | 'users'
   | 'businessSettings'
-  | 'auditLogs';
+  | 'auditLogs'
+  | 'dataProtection'
+  | 'landedCosts'
+  | 'courierTracking';
 
 export type PermissionAction = 'view' | 'create' | 'edit' | 'delete' | 'approve' | 'export';
 
@@ -735,6 +738,12 @@ export interface SupplierRecord {
   paymentTerms: string;
   status: 'active' | 'paused';
   notes?: string;
+  archived?: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
+  archiveReason?: string;
+  originalStatus?: string;
+  lastUpdatedAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -788,6 +797,12 @@ export interface CustomerRecord {
   loyaltyTier: 'standard' | 'silver' | 'vip';
   notes?: string;
   lastOrderAt?: string;
+  archived?: boolean;
+  archivedAt?: string;
+  archivedBy?: string;
+  archiveReason?: string;
+  originalStatus?: string;
+  lastUpdatedAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -1064,6 +1079,7 @@ export interface CouponRecord {
   validFrom: string;
   validUntil: string;
   active: boolean;
+  archived?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -1655,4 +1671,380 @@ export interface PackagingConsumptionReversalRecord {
   createdAt?: string;
 }
 
+// ==========================================
+// DATA PROTECTION & DELETION CONTROL TYPES
+// ==========================================
 
+export type DataProtectionModuleKey =
+  | 'products'
+  | 'categories'
+  | 'brands'
+  | 'collections'
+  | 'offers'
+  | 'customers'
+  | 'suppliers'
+  | 'purchaseOrders'
+  | 'specialQuotations'
+  | 'coupons'
+  | 'orders'
+  | 'invoices'
+  | 'walkInSales'
+  | 'expenses'
+  | 'packagingMaterials'
+  | 'packagingCategories'
+  | 'packagingProfiles'
+  | 'companyLetters';
+
+export type DataProtectionRecordStatus =
+  | 'active'
+  | 'archived'
+  | 'restored'
+  | 'permanently_deleted';
+
+export type DataProtectionTier =
+  | 'eligible'
+  | 'protected'
+  | 'deletion_restricted';
+
+export interface DataProtectionRecord {
+  id: string; // `${collectionName}__${recordId}`
+  moduleKey: DataProtectionModuleKey;
+  moduleLabel: string;
+  collectionName: string;
+  recordId: string;
+  displayName: string;
+  recordCode?: string;
+  status: DataProtectionRecordStatus;
+  protectionTier: DataProtectionTier;
+  archived: boolean;
+  originalStatus: string;
+  archiveReason: string;
+  archivedAt?: string;
+  archivedByUid: string;
+  archivedByEmail: string;
+  archivedByRole: WorkspaceRole;
+  restoredAt?: string;
+  restoredByUid?: string;
+  restoredByEmail?: string;
+  restoredByRole?: WorkspaceRole;
+  restoreNotes?: string;
+  deletedAt?: string;
+  deletedByUid?: string;
+  deletedByEmail?: string;
+  deletionReason?: string;
+  backupExportVerified?: boolean;
+  backupExportId?: string;
+  recordCreatedAt?: string;
+  recordSnapshotJson?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DataProtectionExportRecord {
+  id: string;
+  moduleKey: string;
+  moduleLabel: string;
+  format: 'json' | 'csv';
+  includeArchived: boolean;
+  recordCount: number;
+  checksumSha256: string;
+  purpose: 'scheduled_backup' | 'pre_deletion_safeguard';
+  targetRecordKey?: string;
+  exportedByUid: string;
+  exportedByEmail: string;
+  exportedByRole: WorkspaceRole;
+  status: 'verified';
+  createdAt?: string;
+}
+
+export interface DataProtectionDependencyItem {
+  collection: string;
+  label: string;
+  count: number;
+  sampleIds: string[];
+  reason: string;
+}
+
+export interface DataProtectionDependencyCheckResult {
+  moduleKey: DataProtectionModuleKey;
+  recordId: string;
+  eligibleForArchive: boolean;
+  eligibleForPermanentDelete: boolean;
+  protectionTier: DataProtectionTier;
+  protectionReason?: string;
+  safeAlternative?: string;
+  dependencies: DataProtectionDependencyItem[];
+}
+
+// ---------------------------------------------------------------------------
+// Landed Cost & Shipment Cost Calculator
+// ---------------------------------------------------------------------------
+
+export type LandedCostExpenseGroup = 'international' | 'import' | 'local' | 'custom';
+
+export type LandedCostAllocationMethod = 'quantity' | 'value' | 'weight' | 'volume';
+
+export type LandedCostShippingMethod = 'sea_freight' | 'air_freight' | 'courier' | 'local';
+
+export type LandedCostShipmentStatus =
+  | 'draft'
+  | 'in_transit'
+  | 'customs_clearance'
+  | 'received'
+  | 'finalized'
+  | 'cancelled';
+
+export interface LandedCostCustomCategory {
+  id: string;
+  group: LandedCostExpenseGroup;
+  label: string;
+  description?: string;
+  defaultAllocationMethod: LandedCostAllocationMethod;
+  active: boolean;
+  createdByUid: string;
+  createdByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface LandedCostDocumentRef {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export interface LandedCostShipmentItem {
+  lineId: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  variantId?: string;
+  variantLabel?: string;
+  quantity: number;
+  unitPriceForeign: number;
+  unitWeightKg?: number;
+  unitVolumeCbm?: number;
+}
+
+export interface LandedCostExpenseLine {
+  expenseId: string;
+  group: LandedCostExpenseGroup;
+  categoryId: string;
+  categoryLabel: string;
+  description: string;
+  currency: string;
+  exchangeRateToLkr: number;
+  amountForeign: number;
+  amountLkr: number;
+  allocationMethod: LandedCostAllocationMethod;
+  referenceNo?: string;
+}
+
+export interface LandedCostAllocationShare {
+  lineId: string;
+  productId: string;
+  sku: string;
+  productName: string;
+  variantLabel?: string;
+  basisValue: number;
+  basisTotal: number;
+  sharePercent: number;
+  allocatedLkr: number;
+}
+
+export interface LandedCostExpenseAllocation {
+  expenseId: string;
+  group: LandedCostExpenseGroup;
+  categoryId: string;
+  categoryLabel: string;
+  description: string;
+  allocationMethod: LandedCostAllocationMethod;
+  originalAmountLkr: number;
+  allocatedTotalLkr: number;
+  roundingAdjustmentLkr: number;
+  shares: LandedCostAllocationShare[];
+}
+
+export interface LandedCostProductBreakdown {
+  lineId: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  variantId?: string;
+  variantLabel?: string;
+  quantity: number;
+  unitPriceForeign: number;
+  linePurchaseForeign: number;
+  linePurchaseLkr: number;
+  unitWeightKg?: number;
+  lineWeightKg: number;
+  unitVolumeCbm?: number;
+  lineVolumeCbm: number;
+  allocatedInternationalLkr: number;
+  allocatedImportLkr: number;
+  allocatedLocalLkr: number;
+  allocatedCustomLkr: number;
+  allocatedOverheadLkr: number;
+  totalLandedCostLkr: number;
+  landedCostPerUnitLkr: number;
+  overheadPerUnitLkr: number;
+  upliftPercent: number;
+}
+
+export interface LandedCostCalculationSnapshot {
+  baseCurrency: string;
+  exchangeRateToLkr: number;
+  totalQuantity: number;
+  totalWeightKg: number;
+  totalVolumeCbm: number;
+  totalProductPurchaseForeign: number;
+  totalProductPurchaseLkr: number;
+  totalInternationalLkr: number;
+  totalImportLkr: number;
+  totalLocalLkr: number;
+  totalCustomLkr: number;
+  totalShipmentExpensesLkr: number;
+  totalLandedCostLkr: number;
+  overheadRatioPercent: number;
+  expenseAllocations: LandedCostExpenseAllocation[];
+  productBreakdowns: LandedCostProductBreakdown[];
+  calculatedAt: string;
+}
+
+export interface LandedCostShipment {
+  id: string;
+  shipmentReference: string;
+  requestKey?: string;
+  supplierId: string;
+  supplierName: string;
+  purchaseOrderId?: string;
+  purchaseOrderNumber?: string;
+  originCountry: string;
+  destinationWarehouse: string;
+  shippingMethod: LandedCostShippingMethod;
+  currency: string;
+  exchangeRateToLkr: number;
+  shipmentDate: string;
+  estimatedArrivalDate?: string;
+  actualArrivalDate?: string;
+  status: LandedCostShipmentStatus;
+  notes?: string;
+  documents: LandedCostDocumentRef[];
+  items: LandedCostShipmentItem[];
+  expenses: LandedCostExpenseLine[];
+  calculationSnapshot: LandedCostCalculationSnapshot;
+  revision: number;
+  finalizedAt?: string;
+  finalizedByUid?: string;
+  finalizedByEmail?: string;
+  cancelledAt?: string;
+  cancelledByUid?: string;
+  cancelledByEmail?: string;
+  cancelReason?: string;
+  createdByUid: string;
+  createdByEmail: string;
+  updatedByUid: string;
+  updatedByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Courier & Tracking Management
+// ---------------------------------------------------------------------------
+
+export type CourierShipmentStatus =
+  | 'pending_dispatch'
+  | 'ready_for_dispatch'
+  | 'handed_over'
+  | 'in_transit'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'delivery_failed'
+  | 'returned'
+  | 'cancelled';
+
+export type CourierTrackingUrlSource = 'template' | 'manual' | 'none';
+
+export type CourierNotificationTrigger =
+  | 'dispatched'
+  | 'tracking_available'
+  | 'out_for_delivery'
+  | 'delivered'
+  | 'delivery_failed';
+
+export interface CourierProvider {
+  id: string;
+  name: string;
+  code: string;
+  contactPerson?: string;
+  phone?: string;
+  email?: string;
+  websiteUrl?: string;
+  trackingUrlTemplate?: string;
+  trackingUrlVerified: boolean;
+  notes?: string;
+  active: boolean;
+  createdByUid: string;
+  createdByEmail: string;
+  updatedByUid: string;
+  updatedByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CourierShipment {
+  id: string;
+  shipmentNumber: string;
+  requestKey?: string;
+  orderId: string;
+  orderReference: string;
+  parcelLabel: string;
+  parcelKey: string;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string;
+  deliveryAddress: string;
+  city: string;
+  district: string;
+  postalCode?: string;
+  courierProviderId: string;
+  courierProviderName: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
+  trackingUrlSource: CourierTrackingUrlSource;
+  dispatchDate: string;
+  expectedDeliveryDate?: string;
+  actualDeliveryDate?: string;
+  status: CourierShipmentStatus;
+  notes?: string;
+  lastEventSummary: string;
+  lastEventAt?: string;
+  eventCount: number;
+  revision: number;
+  createdByUid: string;
+  createdByEmail: string;
+  updatedByUid: string;
+  updatedByEmail: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CourierTrackingEvent {
+  id: string;
+  shipmentId: string;
+  shipmentNumber: string;
+  orderId: string;
+  orderReference: string;
+  status: CourierShipmentStatus;
+  previousStatus?: CourierShipmentStatus;
+  eventType: 'created' | 'details_updated' | 'status_changed';
+  trackingNumber?: string;
+  location?: string;
+  notes?: string;
+  updatedByUid: string;
+  updatedByEmail: string;
+  updatedByRole: WorkspaceRole;
+  createdAt?: string;
+}

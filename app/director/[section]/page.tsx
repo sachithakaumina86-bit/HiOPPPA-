@@ -9,10 +9,12 @@ import { WorkspaceSectionSlug } from '@/components/management/WorkspaceShell';
 const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
   'overview',
   'orders',
+  'courier-tracking',
   'inventory',
   'packaging-materials',
   'suppliers',
   'purchase-orders',
+  'landed-cost',
   'customers',
   'products',
   'pricing',
@@ -35,6 +37,7 @@ const ALLOWED_SECTIONS = new Set<WorkspaceSectionSlug>([
   'users',
   'settings',
   'audit-logs',
+  'data-protection',
 ]);
 
 export default function DirectorSectionPage() {

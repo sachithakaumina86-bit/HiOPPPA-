@@ -162,6 +162,7 @@ export function CustomersModule({
   // Deduplicated CRM records enriched with live Online Orders + (Owner-only) Walk-in Office Sales
   const mergedCustomers = useMemo(() => {
     const map = new Map<string, CustomerRecord>();
+    const archivedKeys = new Set<string>();
 
     const getCanonicalKey = (custId?: string, rawPhone?: string) => {
       const mobileKey = normalizeMobileKey(rawPhone || '');
@@ -172,13 +173,18 @@ export function CustomersModule({
     for (const c of customers) {
       const key = getCanonicalKey(c.id, c.phone);
       if (!key) continue;
+      if (c.archived === true) {
+        archivedKeys.add(key);
+        if (c.id) archivedKeys.add(c.id);
+        continue;
+      }
       map.set(key, c);
     }
 
     for (const o of orders) {
       if (o.orderStatus === 'cancelled') continue;
       const key = getCanonicalKey(o.customerId, o.customerPhone);
-      if (!key) continue;
+      if (!key || archivedKeys.has(key) || (o.customerId && archivedKeys.has(o.customerId))) continue;
       if (!map.has(key)) {
         map.set(key, {
           id: key,

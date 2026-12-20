@@ -72,6 +72,23 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     supportsApprove: true,
   },
   {
+    key: 'landedCosts',
+    label: 'Landed Cost & Shipments',
+    description: 'Calculate multi-product import landed costs, custom charges, allocations, and shipment cost reports.',
+    group: 'Operations',
+    ownerOnly: false,
+    supportsApprove: true,
+    supportsExport: true,
+  },
+  {
+    key: 'courierTracking',
+    label: 'Courier & Tracking Management',
+    description: 'Manage courier providers, dispatch parcels from existing orders, update tracking statuses, and export delivery reports.',
+    group: 'Operations',
+    ownerOnly: false,
+    supportsExport: true,
+  },
+  {
     key: 'products',
     label: 'Products Catalog',
     description: 'Maintain product SKUs, descriptions, and active availability.',
@@ -224,6 +241,14 @@ export const MODULE_DEFINITIONS: ModuleDefinition[] = [
     ownerOnly: false,
     supportsExport: true,
   },
+  {
+    key: 'dataProtection',
+    label: 'Data Protection & Deletion Control',
+    description: 'Archive, restore, backup export, and activity review. Permanent deletion always remains Owner-only.',
+    group: 'Operations',
+    ownerOnly: false,
+    supportsExport: true,
+  },
 ];
 
 const NO_ACCESS: ModulePermissionSet = {
@@ -280,6 +305,9 @@ export function createDefaultDirectorPermissions(): DirectorPermissions {
     users: { ...NO_ACCESS },
     businessSettings: { ...NO_ACCESS },
     auditLogs: { ...NO_ACCESS },
+    dataProtection: { ...NO_ACCESS },
+    landedCosts: { ...NO_ACCESS },
+    courierTracking: { ...NO_ACCESS },
   };
 }
 

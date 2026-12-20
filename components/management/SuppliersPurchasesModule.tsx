@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  Archive,
   Building2,
   CheckCircle2,
   PackageCheck,
@@ -13,8 +14,8 @@ import {
 } from 'lucide-react';
 import { useCms } from '@/components/CmsContext';
 import { useAdminAuth } from '@/lib/admin-auth';
+import { archiveRecordApi } from '@/lib/data-protection-service';
 import {
-  deleteSupplier,
   ManagementActor,
   receivePurchaseOrder,
   savePurchaseOrder,
@@ -78,6 +79,9 @@ export function SuppliersPurchasesModule({
     po: PurchaseOrder;
     actualArrivalDate: string;
   } | null>(null);
+  const [archiveSupplierTarget, setArchiveSupplierTarget] = useState<SupplierRecord | null>(null);
+  const [archiveReason, setArchiveReason] = useState('Outdated contact or partner record');
+  const [archivingSupplier, setArchivingSupplier] = useState(false);
 
   const actor: ManagementActor | null = user && role
     ? { uid: user.uid, email: user.email || 'staff', role }
@@ -86,10 +90,18 @@ export function SuppliersPurchasesModule({
   const isOwner = role === 'owner';
   const canCreateSup = hasPermission('suppliers', 'create');
   const canEditSup = hasPermission('suppliers', 'edit');
-  const canDeleteSup = hasPermission('suppliers', 'delete');
+  const canArchiveSup =
+    isOwner ||
+    (hasPermission('dataProtection', 'view') &&
+      (hasPermission('suppliers', 'edit') || hasPermission('suppliers', 'delete')));
   const canCreatePo = hasPermission('purchaseOrders', 'create');
   const canEditPo = hasPermission('purchaseOrders', 'edit');
   const canApprovePo = hasPermission('purchaseOrders', 'approve');
+
+  const activeSuppliers = useMemo(
+    () => suppliers.filter((s) => s.archived !== true),
+    [suppliers]
+  );
 
   const unitCostByProductId = useMemo(() => {
     const map = new Map<string, number>();
@@ -180,7 +192,7 @@ export function SuppliersPurchasesModule({
   };
 
   const openNewPo = () => {
-    const firstSup = suppliers[0];
+    const firstSup = activeSuppliers[0];
     const firstProd = products[0];
     const initialCost = isOwner && firstProd ? unitCostByProductId.get(firstProd.id) ?? 0 : 0;
     setEditingPo(null);
@@ -283,6 +295,24 @@ export function SuppliersPurchasesModule({
     }
   };
 
+  const handleArchiveSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!archiveSupplierTarget || archivingSupplier) return;
+    setArchivingSupplier(true);
+    setError(null);
+    try {
+      await archiveRecordApi('suppliers', archiveSupplierTarget.id, archiveReason.trim() || 'Archived from Suppliers Directory');
+      setNotice(
+        `Archived supplier "${archiveSupplierTarget.companyName}". Restore or manage permanent deletion in Data Protection Center.`
+      );
+      setArchiveSupplierTarget(null);
+    } catch (err) {
+      setError(toSafeUserMessage(err, 'Unable to archive supplier.'));
+    } finally {
+      setArchivingSupplier(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {(notice || error) && (
@@ -321,7 +351,7 @@ export function SuppliersPurchasesModule({
             }`}
           >
             <Building2 className="w-3.5 h-3.5" />
-            <span>Suppliers ({suppliers.length})</span>
+            <span>Suppliers ({activeSuppliers.length})</span>
           </button>
           <button
             type="button"
@@ -338,14 +368,14 @@ export function SuppliersPurchasesModule({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {tab === 'purchaseOrders' && suppliers.length > 0 && (
+          {tab === 'purchaseOrders' && activeSuppliers.length > 0 && (
             <select
               value={supplierFilterId}
               onChange={(e) => setSupplierFilterId(e.target.value)}
               className="h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] text-xs font-semibold"
             >
               <option value="all">All Suppliers</option>
-              {suppliers.map((s) => (
+              {activeSuppliers.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.companyName}
                 </option>
@@ -379,12 +409,12 @@ export function SuppliersPurchasesModule({
 
       {tab === 'suppliers' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {suppliers.length === 0 ? (
+          {activeSuppliers.length === 0 ? (
             <div className="md:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-[#e6ebe6] py-14 text-center text-xs text-[#4a554a]">
-              No Korean or local suppliers added yet.
+              No active Korean or local suppliers added yet.
             </div>
           ) : (
-            suppliers.map((s) => {
+            activeSuppliers.map((s) => {
               const stat = supplierMetrics.get(s.id) || { totalPos: 0, openPos: 0, totalSpend: 0 };
               return (
                 <div
@@ -441,20 +471,18 @@ export function SuppliersPurchasesModule({
                           Edit
                         </button>
                       )}
-                      {canDeleteSup && actor && (
+                      {canArchiveSup && actor && (
                         <button
                           type="button"
-                          onClick={() =>
-                            void deleteSupplier(s.id, actor)
-                              .then(() => {
-                                setError(null);
-                                setNotice(`Deleted supplier "${s.companyName}".`);
-                              })
-                              .catch((err) => setError(toSafeUserMessage(err, 'Unable to delete supplier.')))
-                          }
-                          className="p-1.5 rounded-lg text-[#ba1a1a] hover:bg-[#ffdad6]/40"
+                          title="Archive supplier (permanent deletion is Owner-only in Data Protection Center)"
+                          onClick={() => {
+                            setArchiveReason('Outdated contact or partner record');
+                            setArchiveSupplierTarget(s);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] text-[#4a554a] hover:border-[#388e3c] hover:text-[#1b5e20] text-[11px] font-bold"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Archive className="w-3.5 h-3.5" />
+                          <span>Archive</span>
                         </button>
                       )}
                     </div>
@@ -718,10 +746,10 @@ export function SuppliersPurchasesModule({
                   onChange={(e) => setPoSupplierId(e.target.value)}
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 >
-                  {suppliers.length === 0 && (
+                  {activeSuppliers.length === 0 && (
                     <option value="direct-seoul">Seoul Authorized Trade Partner</option>
                   )}
-                  {suppliers.map((s) => (
+                  {activeSuppliers.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.companyName}
                     </option>
@@ -973,6 +1001,52 @@ export function SuppliersPurchasesModule({
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {archiveSupplierTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setArchiveSupplierTarget(null)} />
+          <form
+            onSubmit={handleArchiveSupplier}
+            className="relative z-10 bg-white rounded-2xl border border-[#e6ebe6] shadow-2xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-[#e6ebe6]">
+              <h3 className="text-base font-extrabold text-[#171c18]">Archive Supplier</h3>
+              <button type="button" onClick={() => setArchiveSupplierTarget(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-[#4a554a]">
+              Archiving <strong className="text-[#171c18]">{archiveSupplierTarget.companyName}</strong> pauses it and hides it from active supplier lists while preserving all purchase orders and audit history.
+            </p>
+            <div className="text-xs">
+              <label className="font-bold block mb-1">Archive Reason *</label>
+              <input
+                required
+                minLength={3}
+                value={archiveReason}
+                onChange={(e) => setArchiveReason(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setArchiveSupplierTarget(null)}
+                className="px-4 py-2 rounded-lg border border-[#e6ebe6] text-xs font-bold text-[#4a554a]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={archivingSupplier || archiveReason.trim().length < 3}
+                className="px-4 py-2 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold disabled:opacity-60"
+              >
+                {archivingSupplier ? 'Archiving...' : 'Confirm Archive'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

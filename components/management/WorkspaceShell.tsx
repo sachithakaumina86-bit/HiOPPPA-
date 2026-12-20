@@ -30,8 +30,11 @@ import {
   Receipt,
   ReceiptText,
   RotateCcw,
+  Route,
   Settings,
+  ShieldAlert,
   ShieldCheck,
+  Ship,
   ShoppingBag,
   Sparkles,
   Store,
@@ -57,6 +60,7 @@ import { DirectorModuleKey, NotificationRecord, WorkspaceRole } from '@/lib/type
 export type WorkspaceSectionSlug =
   | 'overview'
   | 'orders'
+  | 'courier-tracking'
   | 'walk-in-sales'
   | 'walk-in-history'
   | 'invoices'
@@ -64,6 +68,7 @@ export type WorkspaceSectionSlug =
   | 'packaging-materials'
   | 'suppliers'
   | 'purchase-orders'
+  | 'landed-cost'
   | 'customers'
   | 'products'
   | 'pricing'
@@ -84,7 +89,8 @@ export type WorkspaceSectionSlug =
   | 'newsletter-subscribers'
   | 'users'
   | 'settings'
-  | 'audit-logs';
+  | 'audit-logs'
+  | 'data-protection';
 
 interface NavItem {
   slug: WorkspaceSectionSlug;
@@ -99,6 +105,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
     items: [
       { slug: 'overview', moduleKey: 'dashboard', label: 'Overview', icon: LayoutDashboard },
       { slug: 'orders', moduleKey: 'orders', label: 'Orders', icon: ShoppingBag },
+      { slug: 'courier-tracking', moduleKey: 'courierTracking', label: 'Courier & Tracking', icon: Route },
       { slug: 'walk-in-sales', moduleKey: 'walkInSales', label: 'Walk-in Sales (POS)', icon: Store },
       { slug: 'walk-in-history', moduleKey: 'walkInSales', label: 'Walk-in History', icon: Receipt },
       { slug: 'invoices', moduleKey: 'invoices', label: 'Invoices', icon: FileText },
@@ -106,6 +113,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { slug: 'packaging-materials', moduleKey: 'packagingMaterials', label: 'Packaging Materials Inventory', icon: PackageCheck },
       { slug: 'suppliers', moduleKey: 'suppliers', label: 'Suppliers', icon: Building2 },
       { slug: 'purchase-orders', moduleKey: 'purchaseOrders', label: 'Purchase Orders', icon: Truck },
+      { slug: 'landed-cost', moduleKey: 'landedCosts', label: 'Landed Cost Calculator', icon: Ship },
     ],
   },
   {
@@ -141,6 +149,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { slug: 'users', moduleKey: 'users', label: 'Director Users & RBAC', icon: UserCog },
       { slug: 'settings', moduleKey: 'businessSettings', label: 'Business Settings', icon: Settings },
       { slug: 'audit-logs', moduleKey: 'auditLogs', label: 'Complete Audit Logs', icon: Activity },
+      { slug: 'data-protection', moduleKey: 'dataProtection', label: 'Data Protection & Deletion Control', icon: ShieldAlert },
     ],
   },
 ];

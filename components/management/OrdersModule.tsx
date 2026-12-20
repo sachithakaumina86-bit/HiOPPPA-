@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   Plus,
   Printer,
+  Route,
   Search,
   ShoppingBag,
   Trash2,
@@ -52,8 +54,10 @@ import {
   hasVariationsEnabled,
   resolveProductVariant,
 } from '@/lib/variations';
+import { COURIER_STATUS_META, validateSafeHttpUrl } from '@/lib/courier-engine';
 import {
   AuditLogRecord,
+  CourierShipment,
   CustomerClassification,
   CustomerRecord,
   InvoiceRecord,
@@ -100,6 +104,9 @@ export function OrdersModule({
   specialQuotations = [],
   invoices = [],
   packagingBundle,
+  courierShipments = [],
+  canViewCourier = false,
+  canCreateCourier = false,
 }: {
   orders: OrderRecord[];
   customers?: CustomerRecord[];
@@ -108,6 +115,9 @@ export function OrdersModule({
   specialQuotations?: SpecialQuotationPrice[];
   invoices?: InvoiceRecord[];
   packagingBundle?: PackagingIntegrationBundle;
+  courierShipments?: CourierShipment[];
+  canViewCourier?: boolean;
+  canCreateCourier?: boolean;
 }) {
   const { user, role, hasPermission } = useAdminAuth();
   const { products, websiteSettings } = useCms();
@@ -128,7 +138,10 @@ export function OrdersModule({
     const today = formatIsoDate(new Date());
     return { preset: 'all', startDate: today, endDate: today };
   });
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('search') || '';
+  });
   const [selectedOrder, setSelectedOrder] = useState<OrderRecord | null>(null);
   const [editStatus, setEditStatus] = useState<OrderStatus>('pending');
   const [editPaymentStatus, setEditPaymentStatus] = useState<PaymentStatus>('pending');
@@ -187,6 +200,21 @@ export function OrdersModule({
     }
     return map;
   }, [invoices]);
+
+  const shipmentsByOrderId = useMemo(() => {
+    const map = new Map<string, CourierShipment[]>();
+    for (const s of courierShipments) {
+      const list = map.get(s.orderId) || [];
+      list.push(s);
+      map.set(s.orderId, list);
+      if (s.orderReference && s.orderReference !== s.orderId) {
+        const refList = map.get(s.orderReference) || [];
+        refList.push(s);
+        map.set(s.orderReference, refList);
+      }
+    }
+    return map;
+  }, [courierShipments]);
 
   const isOwner = role === 'owner';
   const canCreate = hasPermission('orders', 'create');
@@ -738,6 +766,36 @@ export function OrdersModule({
                           }
                           return null;
                         })()}
+                        {(() => {
+                          if (!canViewCourier) return null;
+                          const linkedShips = shipmentsByOrderId.get(ord.id || ord.orderId) || [];
+                          const latestShip = linkedShips[0];
+                          if (latestShip) {
+                            return (
+                              <Link
+                                href={`${basePath}/courier-tracking?shipmentId=${encodeURIComponent(latestShip.id)}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#90caf9] bg-[#e3f2fd] hover:bg-[#bbdefb] text-[#0d47a1] font-mono font-bold text-[11px] transition-colors"
+                                title={`${latestShip.courierProviderName}${latestShip.trackingNumber ? ` · ${latestShip.trackingNumber}` : ''} (${COURIER_STATUS_META[latestShip.status].label})`}
+                              >
+                                <Route className="w-3.5 h-3.5" />
+                                <span>{latestShip.trackingNumber || latestShip.shipmentNumber}</span>
+                              </Link>
+                            );
+                          }
+                          if (canCreateCourier && ord.orderStatus !== 'cancelled') {
+                            return (
+                              <Link
+                                href={`${basePath}/courier-tracking?orderId=${encodeURIComponent(ord.id || ord.orderId)}&action=create`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#e6ebe6] bg-white hover:border-[#1b5e20] hover:text-[#1b5e20] text-[#4a554a] font-bold text-[11px] transition-colors"
+                                title="Prepare courier dispatch for this order"
+                              >
+                                <Route className="w-3.5 h-3.5" />
+                                <span>Dispatch</span>
+                              </Link>
+                            );
+                          }
+                          return null;
+                        })()}
                         <button
                           type="button"
                           onClick={() => openOrderModal(ord)}
@@ -933,6 +991,88 @@ export function OrdersModule({
                 </div>
               </div>
             </div>
+
+            {canViewCourier && (() => {
+              const linkedShips =
+                shipmentsByOrderId.get(selectedOrder.id || selectedOrder.orderId) || [];
+              return (
+                <div className="p-4 rounded-xl border border-[#e6ebe6] bg-[#f5f7f5]/70 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[11px] text-[#171c18]">
+                      <Route className="w-3.5 h-3.5 text-[#1b5e20]" />
+                      <span>Courier &amp; Tracking</span>
+                    </div>
+                    {canCreateCourier && selectedOrder.orderStatus !== 'cancelled' && (
+                      <Link
+                        href={`${basePath}/courier-tracking?orderId=${encodeURIComponent(selectedOrder.id || selectedOrder.orderId)}&action=create`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-[11px] font-bold"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>{linkedShips.length > 0 ? 'Add Parcel Dispatch' : 'Create Dispatch'}</span>
+                      </Link>
+                    )}
+                  </div>
+                  {linkedShips.length === 0 ? (
+                    <p className="text-[11px] text-[#717a6d]">
+                      No courier dispatch has been prepared for this order yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {linkedShips.map((ship) => {
+                        const safeUrl =
+                          ship.trackingUrl && validateSafeHttpUrl(ship.trackingUrl).ok
+                            ? ship.trackingUrl
+                            : null;
+                        return (
+                          <div
+                            key={ship.id}
+                            className="p-2.5 rounded-lg bg-white border border-[#e6ebe6] flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono font-bold text-[#1b5e20]">
+                                  {ship.shipmentNumber}
+                                </span>
+                                <span className="text-[10px] font-bold text-[#4a554a]">
+                                  {ship.parcelLabel} &bull; {ship.courierProviderName}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase ${COURIER_STATUS_META[ship.status].badgeClass}`}
+                                >
+                                  {COURIER_STATUS_META[ship.status].label}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-mono text-[#4a554a]">
+                                Tracking: {ship.trackingNumber || 'Pending assignment'}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {safeUrl && (
+                                <a
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#e6ebe6] hover:border-[#0d47a1] text-[#0d47a1] font-bold text-[11px]"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  <span>Track</span>
+                                </a>
+                              )}
+                              <Link
+                                href={`${basePath}/courier-tracking?shipmentId=${encodeURIComponent(ship.id)}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#a5d6a7] bg-[#e8f5e9] hover:bg-[#c8e6c9] text-[#1b5e20] font-bold text-[11px]"
+                              >
+                                <span>Open Shipment</span>
+                              </Link>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {packagingBundle && packagingBundle.canView && (
               <PackagingRequirementsCard

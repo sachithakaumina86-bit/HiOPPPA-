@@ -125,8 +125,7 @@ service cloud.firestore {
           || (canDirAdjustStock()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockQuantity', 'availabilityStatus', 'variants', 'updatedAt']))
         );
-      allow delete: if productId.matches('^[a-zA-Z0-9_-]{1,128}$')
-        && (isOwner() || hasDirPerm('products', 'delete'));
+      allow delete: if productId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /productPricing/{productId} {
@@ -241,7 +240,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && (isOwner() || hasDirPerm('pricing', 'edit'));
-      allow delete: if quoteId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('pricing', 'delete'));
+      allow delete: if quoteId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /categories/{categoryId} {
@@ -278,7 +277,7 @@ service cloud.firestore {
         && isValidCategory(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
-      allow delete: if categoryId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('categories', 'delete'));
+      allow delete: if categoryId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /brands/{brandId} {
@@ -316,7 +315,7 @@ service cloud.firestore {
         && isValidBrand(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
-      allow delete: if brandId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('brands', 'delete'));
+      allow delete: if brandId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /collections/{collectionId} {
@@ -349,7 +348,7 @@ service cloud.firestore {
         && isValidCollection(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
-      allow delete: if collectionId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('collections', 'delete'));
+      allow delete: if collectionId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /offers/{offerId} {
@@ -387,7 +386,7 @@ service cloud.firestore {
         && isValidOffer(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time;
-      allow delete: if offerId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('offers', 'delete'));
+      allow delete: if offerId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /homepageSections/{sectionId} {
@@ -814,7 +813,7 @@ service cloud.firestore {
             && ((!('variantCosts' in resource.data) && (!('variantCosts' in request.resource.data) || request.resource.data.variantCosts.size() == 0))
               || ('variantCosts' in request.resource.data && 'variantCosts' in resource.data && request.resource.data.variantCosts == resource.data.variantCosts)))
         );
-      allow delete: if invId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('inventory', 'delete'));
+      allow delete: if invId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /stockMovements/{movId} {
@@ -885,7 +884,7 @@ service cloud.firestore {
         && isValidSupplier(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time
         && (isOwner() || hasDirPerm('suppliers', 'edit'));
-      allow delete: if supId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('suppliers', 'delete'));
+      allow delete: if supId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /purchaseOrders/{poId} {
@@ -922,7 +921,7 @@ service cloud.firestore {
         && request.resource.data.createdByUid == resource.data.createdByUid
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time
         && (isOwner() || hasDirPerm('purchaseOrders', 'edit') || hasDirPerm('purchaseOrders', 'approve'));
-      allow delete: if poId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('purchaseOrders', 'delete'));
+      allow delete: if poId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /customers/{custId} {
@@ -1031,7 +1030,7 @@ service cloud.firestore {
         && isValidCouponRecord(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time
         && (isOwner() || hasDirPerm('coupons', 'edit'));
-      allow delete: if couponId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('coupons', 'delete'));
+      allow delete: if couponId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /notifications/{ntfId} {
@@ -1172,7 +1171,7 @@ service cloud.firestore {
         && isValidWalkInSale(request.resource.data)
         && request.resource.data.recordedByUid == resource.data.recordedByUid
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
-      allow delete: if saleId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('walkInSales', 'delete'));
+      allow delete: if saleId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /invoices/{invoiceId} {
@@ -1338,7 +1337,7 @@ service cloud.firestore {
         );
       allow delete: if invoiceId.matches('^[a-zA-Z0-9_-]{1,128}$')
         && resource.data.status == 'draft'
-        && (isOwner() || hasDirPerm('invoices', 'delete'));
+        && isOwner();
     }
 
     match /invoiceCounters/{counterId} {
@@ -1431,7 +1430,7 @@ service cloud.firestore {
         && isValidExpenseRecord(request.resource.data)
         && request.resource.data.recordedByUid == resource.data.recordedByUid
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
-      allow delete: if expId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('expenses', 'delete'));
+      allow delete: if expId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /expenseCategories/{categoryId} {
@@ -1460,7 +1459,7 @@ service cloud.firestore {
         && isValidExpenseCategory(request.resource.data)
         && request.resource.data.createdByUid == resource.data.createdByUid
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
-      allow delete: if categoryId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('expenses', 'delete'));
+      allow delete: if categoryId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /expensePayments/{paymentId} {
@@ -1489,7 +1488,7 @@ service cloud.firestore {
         && isValidExpensePayment(request.resource.data)
         && request.resource.data.createdAt == request.time;
       allow update: if false;
-      allow delete: if paymentId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('expenses', 'delete'));
+      allow delete: if paymentId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /expenseAttachments/{attachmentId} {
@@ -1582,7 +1581,7 @@ service cloud.firestore {
         && isValidRecurringExpense(request.resource.data)
         && request.resource.data.createdByUid == resource.data.createdByUid
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
-      allow delete: if recurringId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('expenses', 'delete'));
+      allow delete: if recurringId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /payments/{payId} {
@@ -1662,7 +1661,7 @@ service cloud.firestore {
         )
         && isValidPaymentRecord(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt && request.resource.data.updatedAt == request.time;
-      allow delete: if payId.matches('^[a-zA-Z0-9_-]{1,128}$') && (isOwner() || hasDirPerm('finance', 'delete'));
+      allow delete: if payId.matches('^[a-zA-Z0-9_-]{1,128}$') && isOwner();
     }
 
     match /businessSettings/{docId} {
@@ -2445,6 +2444,473 @@ service cloud.firestore {
         && (isOwner() || hasDirPerm('packagingMaterials', 'delete'))
         && isValidPackagingConsumptionReversal(request.resource.data)
         && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /dataProtectionRecords/{dpKey} {
+      function isValidDataProtectionRecord(d) {
+        return d.keys().hasAll([
+            'id', 'moduleKey', 'moduleLabel', 'collectionName', 'recordId',
+            'displayName', 'status', 'protectionTier', 'archived',
+            'originalStatus', 'archiveReason', 'archivedAt',
+            'archivedByUid', 'archivedByEmail', 'archivedByRole',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'moduleKey', 'moduleLabel', 'collectionName', 'recordId',
+            'displayName', 'recordCode', 'status', 'protectionTier', 'archived',
+            'originalStatus', 'archiveReason', 'archivedAt',
+            'archivedByUid', 'archivedByEmail', 'archivedByRole',
+            'restoredAt', 'restoredByUid', 'restoredByEmail', 'restoredByRole', 'restoreNotes',
+            'deletedAt', 'deletedByUid', 'deletedByEmail', 'deletionReason',
+            'backupExportVerified', 'backupExportId', 'recordCreatedAt', 'recordSnapshotJson',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == dpKey
+          && d.moduleKey is string && d.moduleKey.size() >= 2 && d.moduleKey.size() <= 60
+          && d.moduleLabel is string && d.moduleLabel.size() >= 2 && d.moduleLabel.size() <= 80
+          && d.collectionName is string && d.collectionName.size() >= 2 && d.collectionName.size() <= 80
+          && d.recordId is string && d.recordId.matches('^[a-zA-Z0-9_-]{1,128}$')
+          && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 200
+          && (!('recordCode' in d) || (d.recordCode is string && d.recordCode.size() <= 80))
+          && (d.status == 'archived' || d.status == 'restored' || d.status == 'permanently_deleted')
+          && (d.protectionTier == 'eligible' || d.protectionTier == 'protected' || d.protectionTier == 'deletion_restricted')
+          && d.archived is bool
+          && d.originalStatus is string && d.originalStatus.size() >= 1 && d.originalStatus.size() <= 60
+          && d.archiveReason is string && d.archiveReason.size() >= 3 && d.archiveReason.size() <= 400
+          && d.archivedAt is timestamp
+          && d.archivedByUid is string && d.archivedByUid.size() >= 1 && d.archivedByUid.size() <= 128
+          && d.archivedByEmail is string && d.archivedByEmail.size() >= 3 && d.archivedByEmail.size() <= 160
+          && (d.archivedByRole == 'owner' || d.archivedByRole == 'director')
+          && (!('restoredAt' in d) || d.restoredAt is timestamp)
+          && (!('restoredByUid' in d) || (d.restoredByUid is string && d.restoredByUid.size() <= 128))
+          && (!('restoredByEmail' in d) || (d.restoredByEmail is string && d.restoredByEmail.size() <= 160))
+          && (!('restoredByRole' in d) || (d.restoredByRole == 'owner' || d.restoredByRole == 'director'))
+          && (!('restoreNotes' in d) || (d.restoreNotes is string && d.restoreNotes.size() <= 400))
+          && (!('deletedAt' in d) || d.deletedAt is timestamp)
+          && (!('deletedByUid' in d) || (d.deletedByUid is string && d.deletedByUid.size() <= 128))
+          && (!('deletedByEmail' in d) || (d.deletedByEmail is string && d.deletedByEmail.size() <= 160))
+          && (!('deletionReason' in d) || (d.deletionReason is string && d.deletionReason.size() <= 400))
+          && (!('backupExportVerified' in d) || d.backupExportVerified is bool)
+          && (!('backupExportId' in d) || (d.backupExportId is string && d.backupExportId.size() <= 128))
+          && (!('recordCreatedAt' in d) || (d.recordCreatedAt is string && d.recordCreatedAt.size() <= 80))
+          && (!('recordSnapshotJson' in d) || (d.recordSnapshotJson is string && d.recordSnapshotJson.size() <= 32000))
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if dpKey.matches('^[a-zA-Z0-9_-]{3,200}$')
+        && (isOwner() || hasDirPerm('dataProtection', 'view'));
+      allow list: if isOwner() || hasDirPerm('dataProtection', 'view');
+      allow create: if dpKey.matches('^[a-zA-Z0-9_-]{3,200}$')
+        && request.auth != null
+        && isValidDataProtectionRecord(request.resource.data)
+        && request.resource.data.status == 'archived'
+        && request.resource.data.archived == true
+        && request.resource.data.archivedByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && (
+          (isOwner() && request.resource.data.archivedByRole == 'owner')
+          || (hasDirPerm('dataProtection', 'view') && request.resource.data.archivedByRole == 'director')
+        );
+      allow update: if dpKey.matches('^[a-zA-Z0-9_-]{3,200}$')
+        && request.auth != null
+        && isValidDataProtectionRecord(request.resource.data)
+        && resource.data.status != 'permanently_deleted'
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.moduleKey == resource.data.moduleKey
+        && request.resource.data.collectionName == resource.data.collectionName
+        && request.resource.data.recordId == resource.data.recordId
+        && request.resource.data.archivedByUid == resource.data.archivedByUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          isOwner()
+          || (
+            hasDirPerm('dataProtection', 'view')
+            && request.resource.data.status != 'permanently_deleted'
+            && !('deletedAt' in request.resource.data)
+            && !('deletedByUid' in request.resource.data)
+            && !('deletedByEmail' in request.resource.data)
+            && !('deletionReason' in request.resource.data)
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /dataProtectionExports/{exportId} {
+      function isValidDataProtectionExport(d) {
+        return d.keys().hasAll([
+            'id', 'moduleKey', 'moduleLabel', 'format', 'includeArchived',
+            'recordCount', 'checksumSha256', 'purpose',
+            'exportedByUid', 'exportedByEmail', 'exportedByRole', 'status', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'moduleKey', 'moduleLabel', 'format', 'includeArchived',
+            'recordCount', 'checksumSha256', 'purpose', 'targetRecordKey',
+            'exportedByUid', 'exportedByEmail', 'exportedByRole', 'status', 'createdAt'
+          ])
+          && d.id == exportId
+          && d.moduleKey is string && d.moduleKey.size() >= 2 && d.moduleKey.size() <= 60
+          && d.moduleLabel is string && d.moduleLabel.size() >= 2 && d.moduleLabel.size() <= 80
+          && (d.format == 'json' || d.format == 'csv')
+          && d.includeArchived is bool
+          && d.recordCount is int && d.recordCount >= 0 && d.recordCount <= 100000
+          && d.checksumSha256 is string && d.checksumSha256.size() == 64
+          && (d.purpose == 'scheduled_backup' || d.purpose == 'pre_deletion_safeguard')
+          && (!('targetRecordKey' in d) || (d.targetRecordKey is string && d.targetRecordKey.size() <= 200))
+          && d.exportedByUid == request.auth.uid
+          && d.exportedByEmail is string && d.exportedByEmail.size() >= 3 && d.exportedByEmail.size() <= 160
+          && (d.exportedByRole == 'owner' || d.exportedByRole == 'director')
+          && d.status == 'verified'
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if exportId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('dataProtection', 'view'));
+      allow list: if isOwner() || hasDirPerm('dataProtection', 'view');
+      allow create: if exportId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && request.auth != null
+        && isValidDataProtectionExport(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (
+          (isOwner() && request.resource.data.exportedByRole == 'owner')
+          || (hasDirPerm('dataProtection', 'export') && request.resource.data.exportedByRole == 'director')
+        );
+      allow update, delete: if false;
+    }
+
+    match /landedCostCategories/{categoryId} {
+      function isValidLandedCostCategory(d) {
+        return d.keys().hasAll([
+            'id', 'group', 'label', 'defaultAllocationMethod',
+            'active', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'group', 'label', 'description', 'defaultAllocationMethod',
+            'active', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == categoryId
+          && (d.group == 'international' || d.group == 'import' || d.group == 'local' || d.group == 'custom')
+          && d.label is string && d.label.size() >= 2 && d.label.size() <= 80
+          && (!('description' in d) || (d.description is string && d.description.size() <= 240))
+          && (d.defaultAllocationMethod == 'quantity' || d.defaultAllocationMethod == 'value' || d.defaultAllocationMethod == 'weight' || d.defaultAllocationMethod == 'volume')
+          && d.active is bool
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if categoryId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('landedCosts', 'view'));
+      allow list: if isOwner() || hasDirPerm('landedCosts', 'view');
+      allow create: if categoryId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('landedCosts', 'create'))
+        && isValidLandedCostCategory(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if categoryId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('landedCosts', 'edit'))
+        && isValidLandedCostCategory(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdByEmail == resource.data.createdByEmail
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /landedCostShipments/{shipmentId} {
+      function isValidLandedCostShipment(d) {
+        return d.keys().hasAll([
+            'id', 'shipmentReference', 'supplierId', 'supplierName',
+            'originCountry', 'destinationWarehouse', 'shippingMethod',
+            'currency', 'exchangeRateToLkr', 'shipmentDate', 'status',
+            'documents', 'items', 'expenses', 'calculationSnapshot',
+            'revision', 'createdByUid', 'createdByEmail',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'shipmentReference', 'requestKey', 'supplierId', 'supplierName',
+            'purchaseOrderId', 'purchaseOrderNumber',
+            'originCountry', 'destinationWarehouse', 'shippingMethod',
+            'currency', 'exchangeRateToLkr', 'shipmentDate',
+            'estimatedArrivalDate', 'actualArrivalDate', 'status',
+            'notes', 'documents', 'items', 'expenses', 'calculationSnapshot',
+            'revision', 'finalizedAt', 'finalizedByUid', 'finalizedByEmail',
+            'cancelledAt', 'cancelledByUid', 'cancelledByEmail', 'cancelReason',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == shipmentId
+          && d.shipmentReference is string && d.shipmentReference.size() >= 2 && d.shipmentReference.size() <= 80
+          && (!('requestKey' in d) || (d.requestKey is string && d.requestKey.size() <= 128))
+          && d.supplierId is string && d.supplierId.size() >= 1 && d.supplierId.size() <= 128
+          && d.supplierName is string && d.supplierName.size() >= 1 && d.supplierName.size() <= 160
+          && (!('purchaseOrderId' in d) || (d.purchaseOrderId is string && d.purchaseOrderId.size() <= 128))
+          && (!('purchaseOrderNumber' in d) || (d.purchaseOrderNumber is string && d.purchaseOrderNumber.size() <= 80))
+          && d.originCountry is string && d.originCountry.size() >= 2 && d.originCountry.size() <= 80
+          && d.destinationWarehouse is string && d.destinationWarehouse.size() >= 2 && d.destinationWarehouse.size() <= 120
+          && (d.shippingMethod == 'sea_freight' || d.shippingMethod == 'air_freight' || d.shippingMethod == 'courier' || d.shippingMethod == 'local')
+          && d.currency is string && d.currency.size() >= 3 && d.currency.size() <= 10
+          && d.exchangeRateToLkr is number && d.exchangeRateToLkr > 0 && d.exchangeRateToLkr <= 10000000
+          && d.shipmentDate is string && d.shipmentDate.size() >= 8 && d.shipmentDate.size() <= 20
+          && (!('estimatedArrivalDate' in d) || (d.estimatedArrivalDate is string && d.estimatedArrivalDate.size() <= 20))
+          && (!('actualArrivalDate' in d) || (d.actualArrivalDate is string && d.actualArrivalDate.size() <= 20))
+          && (d.status == 'draft' || d.status == 'in_transit' || d.status == 'customs_clearance' || d.status == 'received' || d.status == 'finalized' || d.status == 'cancelled')
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 2000))
+          && d.documents is list && d.documents.size() <= 20
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 200
+          && d.expenses is list && d.expenses.size() <= 100
+          && d.calculationSnapshot is map
+          && d.revision is int && d.revision >= 1 && d.revision <= 100000
+          && (!('finalizedAt' in d) || d.finalizedAt is timestamp)
+          && (!('finalizedByUid' in d) || (d.finalizedByUid is string && d.finalizedByUid.size() <= 128))
+          && (!('finalizedByEmail' in d) || (d.finalizedByEmail is string && d.finalizedByEmail.size() <= 160))
+          && (!('cancelledAt' in d) || d.cancelledAt is timestamp)
+          && (!('cancelledByUid' in d) || (d.cancelledByUid is string && d.cancelledByUid.size() <= 128))
+          && (!('cancelledByEmail' in d) || (d.cancelledByEmail is string && d.cancelledByEmail.size() <= 160))
+          && (!('cancelReason' in d) || (d.cancelReason is string && d.cancelReason.size() <= 400))
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if shipmentId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('landedCosts', 'view'));
+      allow list: if isOwner() || hasDirPerm('landedCosts', 'view');
+      allow create: if shipmentId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('landedCosts', 'create'))
+        && isValidLandedCostShipment(request.resource.data)
+        && request.resource.data.revision == 1
+        && request.resource.data.status != 'cancelled'
+        && (request.resource.data.status != 'finalized' || isOwner() || hasDirPerm('landedCosts', 'approve'))
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if shipmentId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && isValidLandedCostShipment(request.resource.data)
+        && resource.data.status != 'finalized'
+        && resource.data.status != 'cancelled'
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.shipmentReference == resource.data.shipmentReference
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdByEmail == resource.data.createdByEmail
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.updatedAt == request.time
+        && (
+          isOwner()
+          || (request.resource.data.status == 'finalized' && hasDirPerm('landedCosts', 'approve'))
+          || (request.resource.data.status != 'finalized' && hasDirPerm('landedCosts', 'edit'))
+        );
+      allow delete: if false;
+    }
+
+    match /courierProviders/{providerId} {
+      function isValidCourierProvider(d) {
+        return d.keys().hasAll([
+            'id', 'name', 'code', 'trackingUrlVerified', 'active',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'name', 'code', 'contactPerson', 'phone', 'email',
+            'websiteUrl', 'trackingUrlTemplate', 'trackingUrlVerified',
+            'notes', 'active', 'createdByUid', 'createdByEmail',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == providerId
+          && d.name is string && d.name.size() >= 2 && d.name.size() <= 100
+          && d.code is string && d.code.size() >= 2 && d.code.size() <= 30
+          && (!('contactPerson' in d) || (d.contactPerson is string && d.contactPerson.size() <= 100))
+          && (!('phone' in d) || (d.phone is string && d.phone.size() <= 40))
+          && (!('email' in d) || (d.email is string && d.email.size() <= 160))
+          && (!('websiteUrl' in d) || (d.websiteUrl is string && d.websiteUrl.size() <= 300 && (d.websiteUrl.matches('^https://.*') || d.websiteUrl.matches('^http://.*'))))
+          && (!('trackingUrlTemplate' in d) || (d.trackingUrlTemplate is string && d.trackingUrlTemplate.size() <= 400 && (d.trackingUrlTemplate.matches('^https://.*') || d.trackingUrlTemplate.matches('^http://.*'))))
+          && d.trackingUrlVerified is bool
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 600))
+          && d.active is bool
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if providerId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('courierTracking', 'view'));
+      allow list: if isOwner() || hasDirPerm('courierTracking', 'view');
+      allow create: if providerId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('courierTracking', 'create'))
+        && isValidCourierProvider(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if providerId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('courierTracking', 'edit'))
+        && isValidCourierProvider(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdByEmail == resource.data.createdByEmail
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /courierShipments/{shipmentId} {
+      function isValidCourierShipmentStatus(s) {
+        return s == 'pending_dispatch'
+          || s == 'ready_for_dispatch'
+          || s == 'handed_over'
+          || s == 'in_transit'
+          || s == 'out_for_delivery'
+          || s == 'delivered'
+          || s == 'delivery_failed'
+          || s == 'returned'
+          || s == 'cancelled';
+      }
+
+      function isValidCourierShipment(d) {
+        return d.keys().hasAll([
+            'id', 'shipmentNumber', 'orderId', 'orderReference', 'parcelLabel', 'parcelKey',
+            'customerId', 'customerName', 'customerPhone', 'deliveryAddress', 'city', 'district',
+            'courierProviderId', 'courierProviderName', 'trackingUrlSource', 'dispatchDate',
+            'status', 'lastEventSummary', 'lastEventAt', 'eventCount', 'revision',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'shipmentNumber', 'requestKey', 'orderId', 'orderReference', 'parcelLabel', 'parcelKey',
+            'customerId', 'customerName', 'customerPhone', 'customerEmail',
+            'deliveryAddress', 'city', 'district', 'postalCode',
+            'courierProviderId', 'courierProviderName',
+            'trackingNumber', 'trackingUrl', 'trackingUrlSource',
+            'dispatchDate', 'expectedDeliveryDate', 'actualDeliveryDate',
+            'status', 'notes', 'lastEventSummary', 'lastEventAt', 'eventCount', 'revision',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == shipmentId
+          && d.shipmentNumber is string && d.shipmentNumber.size() >= 4 && d.shipmentNumber.size() <= 40
+          && (!('requestKey' in d) || (d.requestKey is string && d.requestKey.size() <= 128))
+          && d.orderId is string && d.orderId.size() >= 1 && d.orderId.size() <= 128
+          && d.orderReference is string && d.orderReference.size() >= 1 && d.orderReference.size() <= 80
+          && d.parcelLabel is string && d.parcelLabel.size() >= 1 && d.parcelLabel.size() <= 60
+          && d.parcelKey is string && d.parcelKey.size() >= 3 && d.parcelKey.size() <= 200
+          && d.customerId is string && d.customerId.size() >= 1 && d.customerId.size() <= 128
+          && d.customerName is string && d.customerName.size() >= 1 && d.customerName.size() <= 120
+          && d.customerPhone is string && d.customerPhone.size() >= 5 && d.customerPhone.size() <= 40
+          && (!('customerEmail' in d) || (d.customerEmail is string && d.customerEmail.size() <= 160))
+          && d.deliveryAddress is string && d.deliveryAddress.size() >= 2 && d.deliveryAddress.size() <= 300
+          && d.city is string && d.city.size() >= 1 && d.city.size() <= 80
+          && d.district is string && d.district.size() >= 1 && d.district.size() <= 60
+          && (!('postalCode' in d) || (d.postalCode is string && d.postalCode.size() <= 20))
+          && d.courierProviderId is string && d.courierProviderId.size() >= 1 && d.courierProviderId.size() <= 128
+          && d.courierProviderName is string && d.courierProviderName.size() >= 2 && d.courierProviderName.size() <= 100
+          && (!('trackingNumber' in d) || (d.trackingNumber is string && d.trackingNumber.size() >= 3 && d.trackingNumber.size() <= 80))
+          && (!('trackingUrl' in d) || (d.trackingUrl is string && d.trackingUrl.size() <= 500 && (d.trackingUrl.matches('^https://.*') || d.trackingUrl.matches('^http://.*'))))
+          && (d.trackingUrlSource == 'template' || d.trackingUrlSource == 'manual' || d.trackingUrlSource == 'none')
+          && d.dispatchDate is string && d.dispatchDate.size() >= 8 && d.dispatchDate.size() <= 20
+          && (!('expectedDeliveryDate' in d) || (d.expectedDeliveryDate is string && d.expectedDeliveryDate.size() <= 20))
+          && (!('actualDeliveryDate' in d) || (d.actualDeliveryDate is string && d.actualDeliveryDate.size() <= 20))
+          && isValidCourierShipmentStatus(d.status)
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 1000))
+          && d.lastEventSummary is string && d.lastEventSummary.size() >= 2 && d.lastEventSummary.size() <= 400
+          && d.lastEventAt is timestamp
+          && d.eventCount is int && d.eventCount >= 1 && d.eventCount <= 5000
+          && d.revision is int && d.revision >= 1 && d.revision <= 100000
+          && d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128
+          && d.createdByEmail is string && d.createdByEmail.size() >= 3 && d.createdByEmail.size() <= 160
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if shipmentId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('courierTracking', 'view'));
+      allow list: if isOwner() || hasDirPerm('courierTracking', 'view');
+      allow create: if shipmentId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('courierTracking', 'create'))
+        && isValidCourierShipment(request.resource.data)
+        && request.resource.data.revision == 1
+        && request.resource.data.eventCount == 1
+        && request.resource.data.status != 'delivered'
+        && request.resource.data.status != 'returned'
+        && request.resource.data.status != 'cancelled'
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.lastEventAt == request.time;
+      allow update: if shipmentId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('courierTracking', 'edit'))
+        && isValidCourierShipment(request.resource.data)
+        && resource.data.status != 'returned'
+        && resource.data.status != 'cancelled'
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.shipmentNumber == resource.data.shipmentNumber
+        && request.resource.data.orderId == resource.data.orderId
+        && request.resource.data.orderReference == resource.data.orderReference
+        && request.resource.data.customerId == resource.data.customerId
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && request.resource.data.createdByEmail == resource.data.createdByEmail
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.eventCount == resource.data.eventCount + 1
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.lastEventAt == request.time;
+      allow delete: if false;
+    }
+
+    match /courierTrackingEvents/{eventId} {
+      function isValidCourierTrackingEvent(d) {
+        return d.keys().hasAll([
+            'id', 'shipmentId', 'shipmentNumber', 'orderId', 'orderReference',
+            'status', 'eventType', 'updatedByUid', 'updatedByEmail', 'updatedByRole',
+            'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'shipmentId', 'shipmentNumber', 'orderId', 'orderReference',
+            'status', 'previousStatus', 'eventType', 'trackingNumber',
+            'location', 'notes', 'updatedByUid', 'updatedByEmail', 'updatedByRole',
+            'createdAt'
+          ])
+          && d.id == eventId
+          && d.shipmentId is string && d.shipmentId.size() >= 1 && d.shipmentId.size() <= 128
+          && d.shipmentNumber is string && d.shipmentNumber.size() >= 4 && d.shipmentNumber.size() <= 40
+          && d.orderId is string && d.orderId.size() >= 1 && d.orderId.size() <= 128
+          && d.orderReference is string && d.orderReference.size() >= 1 && d.orderReference.size() <= 80
+          && (d.status == 'pending_dispatch' || d.status == 'ready_for_dispatch' || d.status == 'handed_over' || d.status == 'in_transit' || d.status == 'out_for_delivery' || d.status == 'delivered' || d.status == 'delivery_failed' || d.status == 'returned' || d.status == 'cancelled')
+          && (!('previousStatus' in d) || (d.previousStatus == 'pending_dispatch' || d.previousStatus == 'ready_for_dispatch' || d.previousStatus == 'handed_over' || d.previousStatus == 'in_transit' || d.previousStatus == 'out_for_delivery' || d.previousStatus == 'delivered' || d.previousStatus == 'delivery_failed' || d.previousStatus == 'returned' || d.previousStatus == 'cancelled'))
+          && (d.eventType == 'created' || d.eventType == 'details_updated' || d.eventType == 'status_changed')
+          && (!('trackingNumber' in d) || (d.trackingNumber is string && d.trackingNumber.size() >= 3 && d.trackingNumber.size() <= 80))
+          && (!('location' in d) || (d.location is string && d.location.size() <= 120))
+          && (!('notes' in d) || (d.notes is string && d.notes.size() <= 600))
+          && d.updatedByUid == request.auth.uid
+          && d.updatedByEmail is string && d.updatedByEmail.size() >= 3 && d.updatedByEmail.size() <= 160
+          && (d.updatedByRole == 'owner' || d.updatedByRole == 'director')
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if eventId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('courierTracking', 'view'));
+      allow list: if isOwner() || hasDirPerm('courierTracking', 'view');
+      allow create: if eventId.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && (isOwner() || hasDirPerm('courierTracking', 'create') || hasDirPerm('courierTracking', 'edit'))
+        && isValidCourierTrackingEvent(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (
+          (isOwner() && request.resource.data.updatedByRole == 'owner')
+          || (!isOwner() && request.resource.data.updatedByRole == 'director')
+        );
       allow update, delete: if false;
     }
   }

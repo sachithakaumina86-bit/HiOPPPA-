@@ -4,11 +4,14 @@ import React, { useEffect, useState } from 'react';
 import { PermissionGuard } from '@/components/admin/AdminGuard';
 import { CatalogOperationsModule } from '@/components/management/CatalogOperationsModule';
 import { ContentCoordinationModule } from '@/components/management/ContentCoordinationModule';
+import { CourierTrackingModule } from '@/components/management/CourierTrackingModule';
 import { CustomersModule } from '@/components/management/CustomersModule';
+import { DataProtectionModule } from '@/components/management/DataProtectionModule';
 import { DirectorActivityView } from '@/components/management/DirectorActivityView';
 import { ExpenseManagementModule } from '@/components/management/ExpenseManagementModule';
 import { InventoryModule } from '@/components/management/InventoryModule';
 import { InvoicesModule } from '@/components/management/InvoicesModule';
+import { LandedCostModule } from '@/components/management/LandedCostModule';
 import { LetterheadGeneratorModule } from '@/components/management/letterhead/LetterheadGeneratorModule';
 import { NewsletterSubscribersModule } from '@/components/management/NewsletterSubscribersModule';
 import { OrdersModule } from '@/components/management/OrdersModule';
@@ -69,6 +72,7 @@ import {
   BusinessSettings,
   ContentChangeRequest,
   CouponRecord,
+  CourierShipment,
   CustomerRecord,
   DirectorModuleKey,
   ExpenseAttachmentRecord,
@@ -115,6 +119,11 @@ const SECTION_META: Record<
     title: 'Orders Management',
     subtitle: 'Process checkout & WhatsApp orders, update fulfillment, and sync stock.',
   },
+  'courier-tracking': {
+    moduleKey: 'courierTracking',
+    title: 'Courier & Tracking Management',
+    subtitle: 'Manage courier partners, prepare order-linked dispatches, record tracking updates, and export reports.',
+  },
   'walk-in-sales': {
     moduleKey: 'walkInSales',
     title: 'Walk-in Office Sales (POS)',
@@ -149,6 +158,11 @@ const SECTION_META: Record<
     moduleKey: 'purchaseOrders',
     title: 'Purchase Orders & Inbound Stock',
     subtitle: 'Create inbound shipments and receive inventory into shared SKUs.',
+  },
+  'landed-cost': {
+    moduleKey: 'landedCosts',
+    title: 'Landed Cost & Shipment Cost Calculator',
+    subtitle: 'Calculate multi-product import costs, allocate freight/duty, preserve rate snapshots, and export reports.',
   },
   customers: {
     moduleKey: 'customers',
@@ -255,6 +269,11 @@ const SECTION_META: Record<
     title: 'Complete Cross-Workspace Audit Logs',
     subtitle: 'Immutable accountability trail of Owner and Director operations.',
   },
+  'data-protection': {
+    moduleKey: 'dataProtection',
+    title: 'Data Protection & Deletion Control',
+    subtitle: 'Archive, restore, verify backups, and execute Owner-only permanent deletion safely.',
+  },
 };
 
 export function ManagementWorkspacePage({
@@ -308,6 +327,7 @@ export function ManagementWorkspacePage({
   const [packagingPhase2Error, setPackagingPhase2Error] = useState<string | null>(null);
   const [packagingConsumptions, setPackagingConsumptions] = useState<PackagingConsumptionRecord[]>([]);
   const [packagingReversals, setPackagingReversals] = useState<PackagingConsumptionReversalRecord[]>([]);
+  const [courierShipments, setCourierShipments] = useState<CourierShipment[]>([]);
 
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -317,6 +337,16 @@ export function ManagementWorkspacePage({
         subscribeManagementCollection<OrderRecord>('orders', setOrders, {
           orderByField: 'createdAt',
           direction: 'desc',
+        })
+      );
+    }
+
+    if (role === 'owner' || hasPermission('courierTracking', 'view')) {
+      unsubs.push(
+        subscribeManagementCollection<CourierShipment>('courierShipments', setCourierShipments, {
+          orderByField: 'updatedAt',
+          direction: 'desc',
+          maxItems: 300,
         })
       );
     }
@@ -549,6 +579,9 @@ export function ManagementWorkspacePage({
   const canViewFinance = role === 'owner' || hasPermission('finance', 'view');
   const canViewExpenses = role === 'owner' || hasPermission('expenses', 'view');
 
+  const canViewCourier = role === 'owner' || hasPermission('courierTracking', 'view');
+  const canCreateCourier = role === 'owner' || (canViewCourier && hasPermission('courierTracking', 'create'));
+
   const canViewPackaging = role === 'owner' || hasPermission('packagingMaterials', 'view');
   const packagingBundle: PackagingIntegrationBundle | undefined = canViewPackaging
     ? {
@@ -591,6 +624,16 @@ export function ManagementWorkspacePage({
             specialQuotations={specialQuotations}
             invoices={canViewInvoices ? invoices : []}
             packagingBundle={packagingBundle}
+            courierShipments={canViewCourier ? courierShipments : []}
+            canViewCourier={canViewCourier}
+            canCreateCourier={canCreateCourier}
+          />
+        );
+      case 'courier-tracking':
+        return (
+          <CourierTrackingModule
+            orders={canViewOrders ? orders : []}
+            canReadOrders={canViewOrders}
           />
         );
       case 'walk-in-sales':
@@ -662,6 +705,14 @@ export function ManagementWorkspacePage({
         return (
           <SuppliersPurchasesModule
             initialTab="purchaseOrders"
+            suppliers={suppliers}
+            purchaseOrders={purchaseOrders}
+            inventory={inventory}
+          />
+        );
+      case 'landed-cost':
+        return (
+          <LandedCostModule
             suppliers={suppliers}
             purchaseOrders={purchaseOrders}
             inventory={inventory}
@@ -792,6 +843,8 @@ export function ManagementWorkspacePage({
             activityLogs={role === 'owner' ? activityLogs : []}
           />
         );
+      case 'data-protection':
+        return <DataProtectionModule />;
       default:
         return (
           <OverviewDashboardView

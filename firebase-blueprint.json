@@ -1852,6 +1852,387 @@
         "reversedByRole",
         "createdAt"
       ]
+    },
+    "DataProtectionRecord": {
+      "title": "DataProtectionRecord",
+      "description": "Canonical archive, restore, and Owner-only permanent deletion lifecycle registry record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 200 },
+        "moduleKey": { "type": "string", "maxLength": 60 },
+        "moduleLabel": { "type": "string", "maxLength": 80 },
+        "collectionName": { "type": "string", "maxLength": 80 },
+        "recordId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 200 },
+        "recordCode": { "type": "string", "maxLength": 80 },
+        "status": {
+          "type": "string",
+          "enum": ["archived", "restored", "permanently_deleted"]
+        },
+        "protectionTier": {
+          "type": "string",
+          "enum": ["eligible", "protected", "deletion_restricted"]
+        },
+        "archived": { "type": "boolean" },
+        "originalStatus": { "type": "string", "maxLength": 60 },
+        "archiveReason": { "type": "string", "maxLength": 400 },
+        "archivedAt": { "type": "string", "format": "date-time" },
+        "archivedByUid": { "type": "string", "maxLength": 128 },
+        "archivedByEmail": { "type": "string", "maxLength": 160 },
+        "archivedByRole": { "type": "string", "enum": ["owner", "director"] },
+        "restoredAt": { "type": "string", "format": "date-time" },
+        "restoredByUid": { "type": "string", "maxLength": 128 },
+        "restoredByEmail": { "type": "string", "maxLength": 160 },
+        "restoredByRole": { "type": "string", "enum": ["owner", "director"] },
+        "restoreNotes": { "type": "string", "maxLength": 400 },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedByUid": { "type": "string", "maxLength": 128 },
+        "deletedByEmail": { "type": "string", "maxLength": 160 },
+        "deletionReason": { "type": "string", "maxLength": 400 },
+        "backupExportVerified": { "type": "boolean" },
+        "backupExportId": { "type": "string", "maxLength": 128 },
+        "recordCreatedAt": { "type": "string", "maxLength": 80 },
+        "recordSnapshotJson": { "type": "string", "maxLength": 32000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "moduleKey",
+        "moduleLabel",
+        "collectionName",
+        "recordId",
+        "displayName",
+        "status",
+        "protectionTier",
+        "archived",
+        "originalStatus",
+        "archiveReason",
+        "archivedAt",
+        "archivedByUid",
+        "archivedByEmail",
+        "archivedByRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DataProtectionExport": {
+      "title": "DataProtectionExport",
+      "description": "Immutable verified JSON or CSV point-in-time module export metadata record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "moduleKey": { "type": "string", "maxLength": 60 },
+        "moduleLabel": { "type": "string", "maxLength": 80 },
+        "format": { "type": "string", "enum": ["json", "csv"] },
+        "includeArchived": { "type": "boolean" },
+        "recordCount": { "type": "number" },
+        "checksumSha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "purpose": {
+          "type": "string",
+          "enum": ["scheduled_backup", "pre_deletion_safeguard"]
+        },
+        "targetRecordKey": { "type": "string", "maxLength": 200 },
+        "exportedByUid": { "type": "string", "maxLength": 128 },
+        "exportedByEmail": { "type": "string", "maxLength": 160 },
+        "exportedByRole": { "type": "string", "enum": ["owner", "director"] },
+        "status": { "type": "string", "enum": ["verified"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "moduleKey",
+        "moduleLabel",
+        "format",
+        "includeArchived",
+        "recordCount",
+        "checksumSha256",
+        "purpose",
+        "exportedByUid",
+        "exportedByEmail",
+        "exportedByRole",
+        "status",
+        "createdAt"
+      ]
+    },
+    "LandedCostCategory": {
+      "title": "LandedCostCategory",
+      "description": "Custom shipment cost category defined by Owner or authorized Directors",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "group": { "type": "string", "enum": ["international", "import", "local", "custom"] },
+        "label": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "defaultAllocationMethod": { "type": "string", "enum": ["quantity", "value", "weight", "volume"] },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "group",
+        "label",
+        "defaultAllocationMethod",
+        "active",
+        "createdByUid",
+        "createdByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LandedCostShipment": {
+      "title": "LandedCostShipment",
+      "description": "Import shipment landed cost record with server-verified allocations and historical snapshot",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "shipmentReference": { "type": "string", "maxLength": 80 },
+        "requestKey": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 160 },
+        "purchaseOrderId": { "type": "string", "maxLength": 128 },
+        "purchaseOrderNumber": { "type": "string", "maxLength": 80 },
+        "originCountry": { "type": "string", "maxLength": 80 },
+        "destinationWarehouse": { "type": "string", "maxLength": 120 },
+        "shippingMethod": { "type": "string", "enum": ["sea_freight", "air_freight", "courier", "local"] },
+        "currency": { "type": "string", "maxLength": 10 },
+        "exchangeRateToLkr": { "type": "number" },
+        "shipmentDate": { "type": "string", "maxLength": 20 },
+        "estimatedArrivalDate": { "type": "string", "maxLength": 20 },
+        "actualArrivalDate": { "type": "string", "maxLength": 20 },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "in_transit", "customs_clearance", "received", "finalized", "cancelled"]
+        },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "documents": { "type": "array", "maxItems": 20, "items": { "type": "object" } },
+        "items": { "type": "array", "maxItems": 200, "items": { "type": "object" } },
+        "expenses": { "type": "array", "maxItems": 100, "items": { "type": "object" } },
+        "calculationSnapshot": { "type": "object" },
+        "revision": { "type": "number" },
+        "finalizedAt": { "type": "string", "format": "date-time" },
+        "finalizedByUid": { "type": "string", "maxLength": 128 },
+        "finalizedByEmail": { "type": "string", "maxLength": 160 },
+        "cancelledAt": { "type": "string", "format": "date-time" },
+        "cancelledByUid": { "type": "string", "maxLength": 128 },
+        "cancelledByEmail": { "type": "string", "maxLength": 160 },
+        "cancelReason": { "type": "string", "maxLength": 400 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 160 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "shipmentReference",
+        "supplierId",
+        "supplierName",
+        "originCountry",
+        "destinationWarehouse",
+        "shippingMethod",
+        "currency",
+        "exchangeRateToLkr",
+        "shipmentDate",
+        "status",
+        "documents",
+        "items",
+        "expenses",
+        "calculationSnapshot",
+        "revision",
+        "createdByUid",
+        "createdByEmail",
+        "updatedByUid",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourierProvider": {
+      "title": "CourierProvider",
+      "description": "Courier service provider with optional verified tracking URL template and active flag.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 30 },
+        "contactPerson": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "websiteUrl": { "type": "string", "maxLength": 300 },
+        "trackingUrlTemplate": { "type": "string", "maxLength": 400 },
+        "trackingUrlVerified": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 600 },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": [
+        "id",
+        "name",
+        "code",
+        "trackingUrlVerified",
+        "active",
+        "createdByUid",
+        "createdByEmail",
+        "updatedByUid",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourierShipment": {
+      "title": "CourierShipment",
+      "description": "Courier dispatch and tracking record referencing an existing ERP order.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "shipmentNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "requestKey": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderReference": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "parcelLabel": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "parcelKey": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "customerPhone": { "type": "string", "minLength": 5, "maxLength": 40 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "deliveryAddress": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "postalCode": { "type": "string", "maxLength": 20 },
+        "courierProviderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "courierProviderName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "trackingNumber": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "trackingUrl": { "type": "string", "maxLength": 500 },
+        "trackingUrlSource": { "type": "string", "enum": ["template", "manual", "none"] },
+        "dispatchDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "expectedDeliveryDate": { "type": "string", "maxLength": 20 },
+        "actualDeliveryDate": { "type": "string", "maxLength": 20 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending_dispatch",
+            "ready_for_dispatch",
+            "handed_over",
+            "in_transit",
+            "out_for_delivery",
+            "delivered",
+            "delivery_failed",
+            "returned",
+            "cancelled"
+          ]
+        },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "lastEventSummary": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "lastEventAt": { "type": "string" },
+        "eventCount": { "type": "integer", "minimum": 1, "maximum": 5000 },
+        "revision": { "type": "integer", "minimum": 1, "maximum": 100000 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": [
+        "id",
+        "shipmentNumber",
+        "orderId",
+        "orderReference",
+        "parcelLabel",
+        "parcelKey",
+        "customerId",
+        "customerName",
+        "customerPhone",
+        "deliveryAddress",
+        "city",
+        "district",
+        "courierProviderId",
+        "courierProviderName",
+        "trackingUrlSource",
+        "dispatchDate",
+        "status",
+        "lastEventSummary",
+        "lastEventAt",
+        "eventCount",
+        "revision",
+        "createdByUid",
+        "createdByEmail",
+        "updatedByUid",
+        "updatedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourierTrackingEvent": {
+      "title": "CourierTrackingEvent",
+      "description": "Immutable append-only tracking event history entry for a courier shipment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "shipmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "shipmentNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "orderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderReference": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending_dispatch",
+            "ready_for_dispatch",
+            "handed_over",
+            "in_transit",
+            "out_for_delivery",
+            "delivered",
+            "delivery_failed",
+            "returned",
+            "cancelled"
+          ]
+        },
+        "previousStatus": {
+          "type": "string",
+          "enum": [
+            "pending_dispatch",
+            "ready_for_dispatch",
+            "handed_over",
+            "in_transit",
+            "out_for_delivery",
+            "delivered",
+            "delivery_failed",
+            "returned",
+            "cancelled"
+          ]
+        },
+        "eventType": { "type": "string", "enum": ["created", "details_updated", "status_changed"] },
+        "trackingNumber": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "updatedByRole": { "type": "string", "enum": ["owner", "director"] },
+        "createdAt": { "type": "string" }
+      },
+      "required": [
+        "id",
+        "shipmentId",
+        "shipmentNumber",
+        "orderId",
+        "orderReference",
+        "status",
+        "eventType",
+        "updatedByUid",
+        "updatedByEmail",
+        "updatedByRole",
+        "createdAt"
+      ]
     }
   },
   "auth": {
@@ -2081,6 +2462,34 @@
     "/packagingConsumptionReversals/{reversalId}": {
       "schema": "PackagingConsumptionReversal",
       "description": "Immutable single-use recovery/reversal record referencing a packaging consumption"
+    },
+    "/dataProtectionRecords/{dpKey}": {
+      "schema": "DataProtectionRecord",
+      "description": "Canonical archive, restore, and Owner-only permanent deletion lifecycle registry keyed by collectionName__recordId"
+    },
+    "/dataProtectionExports/{exportId}": {
+      "schema": "DataProtectionExport",
+      "description": "Immutable verified JSON/CSV backup export log with SHA-256 checksums"
+    },
+    "/landedCostCategories/{categoryId}": {
+      "schema": "LandedCostCategory",
+      "description": "Custom landed cost expense categories with default allocation method"
+    },
+    "/landedCostShipments/{shipmentId}": {
+      "schema": "LandedCostShipment",
+      "description": "Multi-product import shipment landed cost records and immutable finalized calculation snapshots"
+    },
+    "/courierProviders/{providerId}": {
+      "schema": "CourierProvider",
+      "description": "Courier service providers, contact info, active state, and optional verified tracking URL templates"
+    },
+    "/courierShipments/{shipmentId}": {
+      "schema": "CourierShipment",
+      "description": "Dispatch and tracking records linked to existing customer orders without duplicating orders or payment records"
+    },
+    "/courierTrackingEvents/{eventId}": {
+      "schema": "CourierTrackingEvent",
+      "description": "Immutable append-only chronological tracking status and update history for courier shipments"
     }
   }
 }
