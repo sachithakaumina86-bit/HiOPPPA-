@@ -146,12 +146,20 @@ export function toSafeUserMessage(
   const code =
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code || '')
-      : '';
+      : typeof err === 'object' && err !== null && 'firestoreStatus' in err
+        ? String((err as { firestoreStatus?: unknown }).firestoreStatus || '')
+        : '';
+  const httpStatus =
+    typeof err === 'object' && err !== null && 'status' in err
+      ? Number((err as { status?: unknown }).status)
+      : NaN;
   const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   const lower = `${code} ${msg}`.toLowerCase();
 
   if (
+    httpStatus === 403 ||
     lower.includes('permission-denied') ||
+    lower.includes('permission_denied') ||
     lower.includes('missing or insufficient permissions') ||
     lower.includes('storage/unauthorized')
   ) {

@@ -194,9 +194,10 @@ export function decodeFirestoreFields(
 
 async function parseErrorResponse(res: Response): Promise<FirestoreRestError> {
   try {
-    const body = (await res.json()) as {
-      error?: { message?: string; status?: string; code?: number };
-    };
+    const raw = (await res.json()) as unknown;
+    const body = (Array.isArray(raw) ? raw[0] : raw) as
+      | { error?: { message?: string; status?: string; code?: number } }
+      | undefined;
     const msg = body?.error?.message || `Firestore REST request failed (${res.status}).`;
     const fsStatus = body?.error?.status;
     return new FirestoreRestError(msg, res.status, fsStatus);
