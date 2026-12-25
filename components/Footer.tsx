@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight, CheckCircle2, Mail, MessageCircle, Phone } from 'lucide-react';
 import { toTelHref, toWhatsAppHref } from '@/lib/cms-service';
@@ -245,6 +246,24 @@ export function Footer() {
                 {badge}
               </span>
             ))}
+          </div>
+        </div>
+
+        {/* Subtle Developer Credit Badge */}
+        <div className="mt-4 mb-2 flex justify-center">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1.5 text-[11px] leading-none opacity-80 transition-all duration-200 hover:border-white/30 hover:bg-white/10 hover:opacity-100">
+            <span className="text-white/70 whitespace-nowrap">Designed &amp; Developed by</span>
+            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white ring-1 ring-white/20">
+              <Image
+                src="/assets/aistudio/laknexus_logo_9751174c.jpg"
+                alt="LakNexus logo"
+                width={20}
+                height={20}
+                referrerPolicy="no-referrer"
+                className="h-full w-full scale-[1.28] object-cover object-center"
+              />
+            </span>
+            <span className="font-semibold tracking-wide text-white whitespace-nowrap">LakNexus</span>
           </div>
         </div>
       </div>
