@@ -75,6 +75,12 @@ export interface Product {
   subcategory: string;
   shortDescription: string;
   description: string;
+  howToUse?: string;
+  keyIngredientsText?: string;
+  ingredientScience?: string;
+  importedIngredients?: string;
+  shippingInformation?: string;
+  importantInformation?: string;
   benefits: string[];
   specifications?: ProductSpecification[];
   usageSteps: { step: number; title: string; detail: string }[];

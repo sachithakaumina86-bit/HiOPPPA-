@@ -21,6 +21,7 @@ import { useCms } from '@/components/CmsContext';
 import { AdminGuard } from '@/components/admin/AdminGuard';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
+import { ProductContentFieldsEditor } from '@/components/management/ProductContentFieldsEditor';
 import { ProductVariationsEditor } from '@/components/management/ProductVariationsEditor';
 import { useAdminAuth } from '@/lib/admin-auth';
 import { formatLkr } from '@/lib/catalog';
@@ -85,6 +86,12 @@ function createEmptyProduct(): Product {
     subcategory: 'Clinical Skincare',
     shortDescription: '',
     description: '',
+    howToUse: '',
+    keyIngredientsText: '',
+    ingredientScience: '',
+    importedIngredients: '',
+    shippingInformation: '',
+    importantInformation: '',
     benefits: ['100% Genuine South Korean Import'],
     specifications: [
       { label: 'Pack Size', value: 'Standard' },
@@ -243,6 +250,12 @@ function ProductsManagementContent() {
     }
     setEditing({
       ...p,
+      howToUse: p.howToUse || '',
+      keyIngredientsText: p.keyIngredientsText || '',
+      ingredientScience: p.ingredientScience || '',
+      importedIngredients: p.importedIngredients || '',
+      shippingInformation: p.shippingInformation || '',
+      importantInformation: p.importantInformation || '',
       variationsEnabled: Boolean(p.variationsEnabled),
       galleryMeta,
       specifications: p.specifications || [],
@@ -405,6 +418,12 @@ function ProductsManagementContent() {
         name: editing.name.trim(),
         shortDescription: editing.shortDescription.trim(),
         description: editing.description.trim() || editing.shortDescription.trim(),
+        howToUse: (editing.howToUse || '').trim() || undefined,
+        keyIngredientsText: (editing.keyIngredientsText || '').trim() || undefined,
+        ingredientScience: (editing.ingredientScience || '').trim() || undefined,
+        importedIngredients: (editing.importedIngredients || '').trim() || undefined,
+        shippingInformation: (editing.shippingInformation || '').trim() || undefined,
+        importantInformation: (editing.importantInformation || '').trim() || undefined,
         originTag: editing.originTag.trim() || 'Seoul Direct',
         lotCode: editing.lotCode.trim() || 'SEOUL-2026',
         packSummary: editing.packSummary.trim() || 'Standard',
@@ -983,29 +1002,25 @@ function ProductsManagementContent() {
                 </div>
               </div>
 
-              {/* Descriptions */}
-              <div className="space-y-3">
-                <div>
-                  <label className="font-bold text-[#171c18] block mb-1">Short Description *</label>
-                  <input
-                    type="text"
-                    value={editing.shortDescription}
-                    onChange={(e) =>
-                      setEditing({ ...editing, shortDescription: e.target.value })
-                    }
-                    className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 focus:outline-none focus:border-[#1b5e20]"
-                  />
-                </div>
-                <div>
-                  <label className="font-bold text-[#171c18] block mb-1">Full Description</label>
-                  <textarea
-                    rows={3}
-                    value={editing.description}
-                    onChange={(e) => setEditing({ ...editing, description: e.target.value })}
-                    className="w-full bg-[#f5f7f5] border border-[#e6ebe6] rounded-lg px-3 py-2 focus:outline-none focus:border-[#1b5e20]"
-                  />
-                </div>
-              </div>
+              {/* Product Content & Information */}
+              <ProductContentFieldsEditor
+                values={{
+                  shortDescription: editing.shortDescription || '',
+                  description: editing.description || '',
+                  howToUse: editing.howToUse || '',
+                  keyIngredientsText: editing.keyIngredientsText || '',
+                  ingredientScience: editing.ingredientScience || '',
+                  importedIngredients: editing.importedIngredients || '',
+                  shippingInformation: editing.shippingInformation || '',
+                  importantInformation: editing.importantInformation || '',
+                }}
+                onChange={(field, val) =>
+                  setEditing({
+                    ...editing,
+                    [field]: val,
+                  })
+                }
+              />
 
               {/* Merchandising Labels & Collections */}
               <div className="p-4 rounded-xl bg-[#f5f7f5] border border-[#e6ebe6] space-y-3">

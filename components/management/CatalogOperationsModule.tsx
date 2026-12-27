@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { MediaPickerModal } from '@/components/admin/MediaPickerModal';
 import { useCms } from '@/components/CmsContext';
+import { ProductContentFieldsEditor } from '@/components/management/ProductContentFieldsEditor';
 import { ProductVariationsEditor } from '@/components/management/ProductVariationsEditor';
 import { StoreImage } from '@/components/StoreImage';
 import { useAdminAuth } from '@/lib/admin-auth';
@@ -42,6 +43,7 @@ import {
   saveProductVariantCosts,
   writeAuditLog,
 } from '@/lib/management-service';
+import { ProductContentDraftValues } from '@/lib/product-content';
 import { toSafeUserMessage } from '@/lib/security';
 import {
   computeAggregateStockFromVariants,
@@ -133,6 +135,12 @@ export function CatalogOperationsModule({
   const [pImage, setPImage] = useState('');
   const [pShortDesc, setPShortDesc] = useState('');
   const [pDesc, setPDesc] = useState('');
+  const [pHowToUse, setPHowToUse] = useState('');
+  const [pKeyIngredientsText, setPKeyIngredientsText] = useState('');
+  const [pIngredientScience, setPIngredientScience] = useState('');
+  const [pImportedIngredients, setPImportedIngredients] = useState('');
+  const [pShippingInfo, setPShippingInfo] = useState('');
+  const [pImportantInfo, setPImportantInfo] = useState('');
   const [pVariationsEnabled, setPVariationsEnabled] = useState(false);
   const [pVariants, setPVariants] = useState<ProductVariant[]>([]);
   const [pVariantCosts, setPVariantCosts] = useState<Record<string, number>>({});
@@ -242,6 +250,12 @@ export function CatalogOperationsModule({
     setPImage(p?.image || '');
     setPShortDesc(p?.shortDescription || '');
     setPDesc(p?.description || '');
+    setPHowToUse(p?.howToUse || '');
+    setPKeyIngredientsText(p?.keyIngredientsText || '');
+    setPIngredientScience(p?.ingredientScience || '');
+    setPImportedIngredients(p?.importedIngredients || '');
+    setPShippingInfo(p?.shippingInformation || '');
+    setPImportantInfo(p?.importantInformation || '');
     setPVariationsEnabled(Boolean(p?.variationsEnabled));
     setPVariants(Array.isArray(p?.variants) ? p.variants : []);
     setPVariantCosts({});
@@ -307,6 +321,12 @@ export function CatalogOperationsModule({
           subcategory: pSubcategory.trim() || 'General',
           shortDescription: cleanShort,
           description: cleanDesc,
+          howToUse: pHowToUse.trim() || undefined,
+          keyIngredientsText: pKeyIngredientsText.trim() || undefined,
+          ingredientScience: pIngredientScience.trim() || undefined,
+          importedIngredients: pImportedIngredients.trim() || undefined,
+          shippingInformation: pShippingInfo.trim() || undefined,
+          importantInformation: pImportantInfo.trim() || undefined,
           benefits: [],
           usageSteps: [],
           keyIngredients: [],
@@ -341,6 +361,12 @@ export function CatalogOperationsModule({
         subcategory: pSubcategory.trim() || 'General',
         shortDescription: cleanShort,
         description: cleanDesc,
+        howToUse: pHowToUse.trim() || undefined,
+        keyIngredientsText: pKeyIngredientsText.trim() || undefined,
+        ingredientScience: pIngredientScience.trim() || undefined,
+        importedIngredients: pImportedIngredients.trim() || undefined,
+        shippingInformation: pShippingInfo.trim() || undefined,
+        importantInformation: pImportantInfo.trim() || undefined,
         priceLkr: nextPrice,
         ...(pOriginalPrice > nextPrice ? { originalPriceLkr: Math.round(pOriginalPrice) } : { originalPriceLkr: undefined }),
         stockQuantity: nextStock,
@@ -1465,26 +1491,30 @@ export function CatalogOperationsModule({
                   </button>
                 </div>
               </div>
-              <div className="sm:col-span-2">
-                <label className="font-bold block mb-1">Short Description *</label>
-                <input
-                  required
-                  value={pShortDesc}
-                  onChange={(e) => setPShortDesc(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="font-bold block mb-1">Full Description *</label>
-                <textarea
-                  required
-                  rows={3}
-                  value={pDesc}
-                  onChange={(e) => setPDesc(e.target.value)}
-                  className="w-full p-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
-                />
-              </div>
             </div>
+
+            <ProductContentFieldsEditor
+              values={{
+                shortDescription: pShortDesc,
+                description: pDesc,
+                howToUse: pHowToUse,
+                keyIngredientsText: pKeyIngredientsText,
+                ingredientScience: pIngredientScience,
+                importedIngredients: pImportedIngredients,
+                shippingInformation: pShippingInfo,
+                importantInformation: pImportantInfo,
+              }}
+              onChange={(field: keyof ProductContentDraftValues, val: string) => {
+                if (field === 'shortDescription') setPShortDesc(val);
+                else if (field === 'description') setPDesc(val);
+                else if (field === 'howToUse') setPHowToUse(val);
+                else if (field === 'keyIngredientsText') setPKeyIngredientsText(val);
+                else if (field === 'ingredientScience') setPIngredientScience(val);
+                else if (field === 'importedIngredients') setPImportedIngredients(val);
+                else if (field === 'shippingInformation') setPShippingInfo(val);
+                else if (field === 'importantInformation') setPImportantInfo(val);
+              }}
+            />
 
             <ProductVariationsEditor
               variationsEnabled={pVariationsEnabled}

@@ -45,6 +45,7 @@ import {
   normalizeExternalImageUrl,
   optimizeImageFile,
 } from './image-utils';
+import { PRODUCT_CONTENT_FIELD_LIMITS, sanitizeProductContentFields } from './product-content';
 import { sanitizeSkinConcerns, sanitizeSkinTypes } from './skincare';
 import {
   computeAggregateStockFromVariants,
@@ -491,6 +492,14 @@ export async function saveProduct(
   delete safeProductBase.unitCostLkr;
   delete safeProductBase.variantCosts;
 
+  const sanitizedContentFields = sanitizeProductContentFields(product);
+  const safeShortDescription =
+    (product.shortDescription || safeName).trim().slice(0, PRODUCT_CONTENT_FIELD_LIMITS.shortDescription) || safeName;
+  const safeDescription =
+    (product.description || product.shortDescription || safeName)
+      .trim()
+      .slice(0, PRODUCT_CONTENT_FIELD_LIMITS.description) || safeName;
+
   const normalizedProduct: Product = {
     ...(safeProductBase as Product),
     id: safeId,
@@ -502,8 +511,14 @@ export async function saveProduct(
     mainCategory: safeMainCategory,
     mainCategoryLabel: safeMainCategoryLabel,
     subcategory: (product.subcategory || safeMainCategoryLabel).trim().slice(0, 120) || safeMainCategoryLabel,
-    shortDescription: (product.shortDescription || safeName).trim().slice(0, 500) || safeName,
-    description: (product.description || product.shortDescription || safeName).trim().slice(0, 6000) || safeName,
+    shortDescription: safeShortDescription,
+    description: safeDescription,
+    howToUse: sanitizedContentFields.howToUse,
+    keyIngredientsText: sanitizedContentFields.keyIngredientsText,
+    ingredientScience: sanitizedContentFields.ingredientScience,
+    importedIngredients: sanitizedContentFields.importedIngredients,
+    shippingInformation: sanitizedContentFields.shippingInformation,
+    importantInformation: sanitizedContentFields.importantInformation,
     priceLkr: baseSellingPrice,
     originTag: (product.originTag || 'Seoul, South Korea').trim().slice(0, 80) || 'Seoul, South Korea',
     stockQuantity: resolvedStockQuantity,

@@ -29,6 +29,10 @@ import {
 } from 'lucide-react';
 import { formatLkr } from '@/lib/catalog';
 import {
+  ProductDetailTabId,
+  resolveProductDisplayContent,
+} from '@/lib/product-content';
+import {
   formatVariantAttributesLabel,
   getEffectiveVariantsForStorefront,
   getVariantOriginalPriceLkr,
@@ -84,11 +88,14 @@ export function ProductDetailClient({
     initialDefaultVariant?.id || ''
   );
   const [quantity, setQuantity] = useState(1);
-  const [activeTab, setActiveTab] = useState<'details' | 'usage' | 'ingredients' | 'shipping'>(
-    'details'
-  );
+  const [activeTab, setActiveTab] = useState<ProductDetailTabId>('details');
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
+
+  const displayContent = useMemo(
+    () => (product ? resolveProductDisplayContent(product) : null),
+    [product]
+  );
 
   useEffect(() => {
     if (product?.id) {
@@ -404,7 +411,11 @@ export function ProductDetailClient({
                 <span className="text-xs font-bold">{availabilityBannerText}</span>
               </div>
 
-              <p className="text-sm text-[#4a554a] leading-relaxed">{product.description}</p>
+              {displayContent?.topShortDescription && (
+                <p className="text-sm text-[#4a554a] leading-relaxed whitespace-pre-line">
+                  {displayContent.topShortDescription}
+                </p>
+              )}
 
               {/* Specifications summary if present */}
               {product.specifications && product.specifications.length > 0 && (
@@ -704,176 +715,199 @@ export function ProductDetailClient({
         </section>
       )}
 
-      {/* Detailed Clinical & Product Information Tabs */}
-      <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-12">
-        <div className="bg-white rounded-2xl border border-[#e2e8e2] shadow-xs overflow-hidden">
-          <div className="flex flex-wrap bg-[#f0f5ee] px-4 pt-2 gap-1 border-b border-[#e2e8e2]">
-            {(
-              [
-                { id: 'details', label: 'Product Details & Benefits' },
-                { id: 'usage', label: 'How to Use' },
-                { id: 'ingredients', label: 'Key Ingredients & Science' },
-                { id: 'shipping', label: 'Import Integrity & Shipping' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-5 py-3.5 text-xs uppercase tracking-wider font-bold rounded-t-lg transition-all ${
-                  activeTab === tab.id
-                    ? 'bg-white text-[#1b5e20] shadow-xs'
-                    : 'text-[#4a554a] hover:text-[#171c18]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+      {/* Detailed Product Information Tabs (empty sections hidden automatically) */}
+      {displayContent && displayContent.tabs.length > 0 && (() => {
+        const currentTab: ProductDetailTabId = displayContent.tabs.some((t) => t.id === activeTab)
+          ? activeTab
+          : displayContent.tabs[0].id;
 
-          <div className="p-6 md:p-10">
-            {activeTab === 'details' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-                <div className="space-y-4">
-                  <span className="text-xs uppercase tracking-wider text-[#388e3c] font-bold">
-                    Authentic Korean Specification
-                  </span>
-                  <h3 className="text-2xl font-extrabold text-[#171c18]">{product.name}</h3>
-                  <p className="text-sm text-[#4a554a] leading-relaxed">{product.description}</p>
-                  {product.benefits && product.benefits.length > 0 && (
-                    <div className="space-y-2.5 text-sm text-[#171c18]">
-                      {product.benefits.map((benefit, idx) => (
-                        <div key={idx} className="flex items-start gap-2.5">
-                          <CheckCircle2 className="w-4 h-4 text-[#388e3c] shrink-0 mt-1" />
-                          <span>{benefit}</span>
-                        </div>
-                      ))}
+        return (
+          <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-12">
+            <div className="bg-white rounded-2xl border border-[#e2e8e2] shadow-xs overflow-hidden">
+              <div className="flex flex-wrap bg-[#f0f5ee] px-4 pt-2 gap-1 border-b border-[#e2e8e2]">
+                {displayContent.tabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`px-5 py-3.5 text-xs uppercase tracking-wider font-bold rounded-t-lg transition-all ${
+                      currentTab === tab.id
+                        ? 'bg-white text-[#1b5e20] shadow-xs'
+                        : 'text-[#4a554a] hover:text-[#171c18]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="p-6 md:p-10">
+                {currentTab === 'details' && (
+                  <div className="space-y-5 max-w-4xl">
+                    <div>
+                      <span className="text-xs uppercase tracking-wider text-[#388e3c] font-bold">
+                        Authentic Korean Specification
+                      </span>
+                      <h3 className="text-2xl font-extrabold text-[#171c18] mt-1">
+                        {product.name}
+                      </h3>
                     </div>
-                  )}
-                </div>
+                    {displayContent.detailsText && (
+                      <p className="text-sm text-[#4a554a] leading-relaxed whitespace-pre-line">
+                        {displayContent.detailsText}
+                      </p>
+                    )}
+                    {displayContent.benefits.length > 0 && (
+                      <div className="space-y-2.5 text-sm text-[#171c18] pt-1">
+                        {displayContent.benefits.map((benefit, idx) => (
+                          <div key={idx} className="flex items-start gap-2.5">
+                            <CheckCircle2 className="w-4 h-4 text-[#388e3c] shrink-0 mt-1" />
+                            <span>{benefit}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
-                <div className="bg-[#f0f5ee] rounded-xl p-6 border border-[#e2e8e2] space-y-4">
-                  <h4 className="text-base font-bold text-[#171c18]">
-                    {product.clinicalMetrics && product.clinicalMetrics.length > 0
-                      ? 'Clinical & Spec Highlights'
-                      : 'Quality & Packaging Highlights'}
-                  </h4>
-                  {product.clinicalMetrics && product.clinicalMetrics.length > 0 ? (
-                    <div className="space-y-4">
-                      {product.clinicalMetrics.map((metric) => (
-                        <div key={metric.label}>
-                          <div className="flex justify-between text-xs font-semibold mb-1">
-                            <span>{metric.label}</span>
-                            <span className="font-bold text-[#1b5e20] tabular-nums">
-                              {metric.value}
+                {currentTab === 'usage' && (
+                  <div className="space-y-5">
+                    <h3 className="text-xl font-bold text-[#171c18]">How to Use</h3>
+                    {displayContent.howToUseText && (
+                      <p className="text-sm text-[#4a554a] leading-relaxed whitespace-pre-line max-w-4xl">
+                        {displayContent.howToUseText}
+                      </p>
+                    )}
+                    {displayContent.usageSteps.length > 0 && (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        {displayContent.usageSteps.map((step) => (
+                          <div
+                            key={step.step}
+                            className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
+                          >
+                            <span className="w-8 h-8 rounded-full bg-[#1b5e20] text-white flex items-center justify-center text-sm font-bold">
+                              {step.step}
                             </span>
+                            <h4 className="text-sm font-bold text-[#171c18]">{step.title}</h4>
+                            <p className="text-xs text-[#4a554a] leading-relaxed">{step.detail}</p>
                           </div>
-                          <div className="w-full bg-[#dfe4dd] h-2.5 rounded-full overflow-hidden">
-                            <div
-                              className="bg-[#388e3c] h-full rounded-full"
-                              style={{ width: `${metric.percent}%` }}
-                            />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {currentTab === 'ingredients' && (
+                  <div className="space-y-5">
+                    <h3 className="text-xl font-bold text-[#171c18]">Key Ingredients</h3>
+                    {displayContent.keyIngredientsText && (
+                      <p className="text-sm text-[#4a554a] leading-relaxed whitespace-pre-line max-w-4xl">
+                        {displayContent.keyIngredientsText}
+                      </p>
+                    )}
+                    {displayContent.keyIngredients.length > 0 && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {displayContent.keyIngredients.map((ing) => (
+                          <div
+                            key={ing.name}
+                            className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
+                          >
+                            <div className="flex items-center gap-2 text-[#1b5e20] font-bold text-sm">
+                              <FlaskConical className="w-4 h-4" />
+                              <span>{ing.name}</span>
+                            </div>
+                            <p className="text-xs text-[#4a554a] leading-relaxed">{ing.role}</p>
                           </div>
-                        </div>
-                      ))}
-                      {product.clinicalNote && (
-                        <p className="text-xs text-[#4a554a] italic pt-1">{product.clinicalNote}</p>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="space-y-2 text-xs text-[#4a554a] leading-relaxed">
-                      <p>• Direct Seoul export lot verification ({product.lotCode}).</p>
-                      <p>• Stored in temperature-shielded Matara Headquarters fulfillment facility.</p>
-                      <p>• Packed in recyclable protective cartons for Sri Lanka courier transit.</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'usage' && (
-              <div className="space-y-5">
-                <h3 className="text-xl font-bold text-[#171c18]">Recommended Usage Steps</h3>
-                {product.usageSteps && product.usageSteps.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {product.usageSteps.map((step) => (
-                      <div
-                        key={step.step}
-                        className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
-                      >
-                        <span className="w-8 h-8 rounded-full bg-[#1b5e20] text-white flex items-center justify-center text-sm font-bold">
-                          {step.step}
-                        </span>
-                        <h4 className="text-sm font-bold text-[#171c18]">{step.title}</h4>
-                        <p className="text-xs text-[#4a554a] leading-relaxed">{step.detail}</p>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-[#4a554a]">
-                    Follow the original Korean manufacturer packaging guidance. Contact our team on
-                    WhatsApp for personalized routine support.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'ingredients' && (
-              <div className="space-y-5">
-                <h3 className="text-xl font-bold text-[#171c18]">Key Ingredients &amp; Formulation</h3>
-                {product.keyIngredients && product.keyIngredients.length > 0 ? (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {product.keyIngredients.map((ing) => (
-                      <div
-                        key={ing.name}
-                        className="p-5 bg-[#f0f5ee] rounded-xl border border-[#e2e8e2] space-y-2"
-                      >
-                        <div className="flex items-center gap-2 text-[#1b5e20] font-bold text-sm">
-                          <FlaskConical className="w-4 h-4" />
-                          <span>{ing.name}</span>
-                        </div>
-                        <p className="text-xs text-[#4a554a] leading-relaxed">{ing.role}</p>
+                    )}
+                    {displayContent.inciFormula && (
+                      <div className="p-4 bg-[#f5f7f5] rounded-lg border border-[#e2e8e2] text-xs text-[#4a554a]">
+                        <strong className="text-[#171c18]">INCI / Ingredients List: </strong>
+                        {displayContent.inciFormula}
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-sm text-[#4a554a]">
-                    100% original South Korean manufacturer formulation imported under compliance.
-                  </p>
-                )}
-                {product.inciFormula && (
-                  <div className="p-4 bg-[#f5f7f5] rounded-lg border border-[#e2e8e2] text-xs text-[#4a554a]">
-                    <strong className="text-[#171c18]">INCI / Ingredients List: </strong>
-                    {product.inciFormula}
+                    )}
                   </div>
                 )}
-              </div>
-            )}
 
-            {activeTab === 'shipping' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-xs text-[#4a554a] leading-relaxed">
-                <div className="space-y-2">
-                  <h4 className="text-sm font-bold text-[#171c18] uppercase">
-                    Islandwide Sri Lanka Delivery
-                  </h4>
-                  <p>• Express Courier Dispatch across all 25 Sri Lankan districts.</p>
-                  <p>• Delivery Fees: Determined based on the weight of the products in your order.</p>
-                </div>
-                <div className="space-y-2">
-                  <h4 className="text-sm font-bold text-[#171c18] uppercase">
-                    100% Genuine Direct Import Guarantee
-                  </h4>
-                  <p>
-                    Imported directly from Seoul, South Korea under trading compliance by{' '}
-                    {footerSettings.legalEntity} ({footerSettings.registrationNo}). Every product
-                    includes factory seals and batch identifiers.
-                  </p>
-                </div>
+                {currentTab === 'science' && (
+                  <div className="space-y-5 max-w-4xl">
+                    <h3 className="text-xl font-bold text-[#171c18]">
+                      Science &amp; Ingredient Science
+                    </h3>
+                    {displayContent.ingredientScienceText && (
+                      <p className="text-sm text-[#4a554a] leading-relaxed whitespace-pre-line">
+                        {displayContent.ingredientScienceText}
+                      </p>
+                    )}
+                    {displayContent.clinicalMetrics.length > 0 && (
+                      <div className="bg-[#f0f5ee] rounded-xl p-6 border border-[#e2e8e2] space-y-4">
+                        <h4 className="text-sm font-bold text-[#171c18]">
+                          Clinical &amp; Formulation Highlights
+                        </h4>
+                        <div className="space-y-4">
+                          {displayContent.clinicalMetrics.map((metric) => (
+                            <div key={metric.label}>
+                              <div className="flex justify-between text-xs font-semibold mb-1">
+                                <span>{metric.label}</span>
+                                <span className="font-bold text-[#1b5e20] tabular-nums">
+                                  {metric.value}
+                                </span>
+                              </div>
+                              <div className="w-full bg-[#dfe4dd] h-2.5 rounded-full overflow-hidden">
+                                <div
+                                  className="bg-[#388e3c] h-full rounded-full"
+                                  style={{ width: `${metric.percent}%` }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {displayContent.clinicalNote && (
+                      <p className="text-xs text-[#4a554a] italic leading-relaxed">
+                        {displayContent.clinicalNote}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {currentTab === 'importedIngredients' && (
+                  <div className="space-y-4 max-w-4xl">
+                    <h3 className="text-xl font-bold text-[#171c18]">Imported Ingredients</h3>
+                    <p className="text-sm text-[#4a554a] leading-relaxed whitespace-pre-line">
+                      {displayContent.importedIngredientsText}
+                    </p>
+                  </div>
+                )}
+
+                {currentTab === 'shipping' && (
+                  <div className="space-y-4 max-w-4xl">
+                    <h3 className="text-xl font-bold text-[#171c18]">Shipping Information</h3>
+                    <p className="text-sm text-[#4a554a] leading-relaxed whitespace-pre-line">
+                      {displayContent.shippingInformationText}
+                    </p>
+                  </div>
+                )}
+
+                {currentTab === 'important' && (
+                  <div className="space-y-4 max-w-4xl">
+                    <h3 className="text-xl font-bold text-[#171c18]">
+                      Important Information &amp; Warnings
+                    </h3>
+                    <div className="p-5 bg-[#f5f7f5] rounded-xl border border-[#dfe4dd]">
+                      <p className="text-sm text-[#4a554a] leading-relaxed whitespace-pre-line">
+                        {displayContent.importantInformationText}
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
-      </section>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Related Products */}
       {relatedProducts.length > 0 && (
