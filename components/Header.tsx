@@ -143,14 +143,14 @@ export function Header() {
       {/* Primary Header & Search */}
       <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-[#e2e8e2] shadow-xs">
         <div className="max-w-[1440px] mx-auto px-4 md:px-8">
-          <div className="h-20 flex items-center justify-between gap-3 md:gap-8">
+          <div className="h-16 sm:h-20 flex items-center justify-between gap-1.5 sm:gap-3 md:gap-8">
             {/* Mobile Toggle + Official HI OPPA Logo */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 min-w-0">
               <button
                 type="button"
                 aria-label="Open menu"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 rounded-lg border border-[#e2e8e2] text-[#171c18] hover:border-[#1b5e20]"
+                className="lg:hidden p-1.5 sm:p-2 rounded-lg border border-[#e2e8e2] text-[#171c18] hover:border-[#1b5e20] shrink-0"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -159,7 +159,7 @@ export function Header() {
                   src={websiteSettings.logoUrl}
                   alt={`${websiteSettings.websiteName} Official Logo`}
                   priority
-                  className="h-10 md:h-12 w-auto object-contain transition-transform group-hover:scale-105"
+                  className="h-8 sm:h-10 md:h-12 w-auto object-contain transition-transform group-hover:scale-105"
                 />
                 <div className="hidden xl:flex flex-col border-l border-[#e2e8e2] pl-3">
                   <span className="text-[10px] uppercase font-bold tracking-widest text-[#388e3c]">
@@ -257,7 +257,7 @@ export function Header() {
             </div>
 
             {/* Right Header Actions */}
-            <div className="flex items-center gap-2.5 md:gap-4 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 md:gap-4 shrink-0">
               {skincareAdvice.configured && skincareAdvice.url ? (
                 <a
                   href={skincareAdvice.url}
@@ -308,7 +308,7 @@ export function Header() {
               <button
                 type="button"
                 onClick={() => setCartDrawerOpen(true)}
-                className="flex items-center gap-2 bg-[#1b5e20] text-white px-3.5 py-2 rounded-lg hover:bg-[#388e3c] transition-colors shadow-xs"
+                className="flex items-center gap-1.5 sm:gap-2 bg-[#1b5e20] text-white px-2.5 sm:px-3.5 py-2 rounded-lg hover:bg-[#388e3c] transition-colors shadow-xs"
               >
                 <ShoppingBag className="w-4 h-4" />
                 <span className="text-xs font-bold uppercase tracking-wider hidden sm:inline">

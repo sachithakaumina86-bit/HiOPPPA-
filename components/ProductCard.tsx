@@ -186,7 +186,7 @@ export function ProductCard({
         </Link>
         <div className="flex-1 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-2 mb-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#388e3c]">
                 {product.brand}
               </span>
@@ -301,7 +301,7 @@ export function ProductCard({
       </div>
 
       <div className="mt-4 pt-3 border-t border-[#e2e8e2]">
-        <div className="flex items-baseline justify-between gap-2 mb-2.5 tabular-nums">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 mb-2.5 tabular-nums">
           <div className="flex items-baseline gap-1.5 flex-wrap">
             <span className="text-sm sm:text-base font-extrabold text-[#1b5e20]">
               {priceSummary.hasPriceRange

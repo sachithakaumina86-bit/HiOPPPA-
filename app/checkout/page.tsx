@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -56,7 +56,58 @@ export default function CheckoutPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmedOrder, setConfirmedOrder] = useState<OrderRecord | null>(null);
   const [copiedWhatsappMsg, setCopiedWhatsappMsg] = useState(false);
-  const [submissionEpoch, setSubmissionEpoch] = useState(0);
+  const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
+
+  const createAttemptNonce = () => {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return `chk_${crypto.randomUUID().replace(/-/g, '')}`;
+    }
+    return `chk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  };
+
+  const hasInvalidCartItems = useMemo(
+    () => hydratedCart.some((line) => line.hasInvalidVariant),
+    [hydratedCart]
+  );
+
+  const checkoutSignature = useMemo(
+    () =>
+      JSON.stringify({
+        customerName,
+        customerEmail,
+        customerPhone,
+        district,
+        city,
+        addressLine,
+        postalCode,
+        deliveryNotes,
+        paymentMethod,
+        coupon: appliedCoupon?.code || '',
+        items: hydratedCart.map((l) => `${l.product.id}:${l.item.variantId}:${l.item.quantity}`),
+      }),
+    [
+      addressLine,
+      appliedCoupon?.code,
+      city,
+      customerEmail,
+      customerName,
+      customerPhone,
+      deliveryNotes,
+      district,
+      hydratedCart,
+      paymentMethod,
+      postalCode,
+    ]
+  );
+
+  const getIdempotencyKey = () => {
+    if (idempotencyRef.current && idempotencyRef.current.signature === checkoutSignature) {
+      return idempotencyRef.current.key;
+    }
+    const nextKey = createAttemptNonce();
+    idempotencyRef.current = { signature: checkoutSignature, key: nextKey };
+    return nextKey;
+  };
 
   const shippingFee = calculateShipping(cartSubtotal, district);
   const activeDiscount = Math.min(cartSubtotal, appliedCoupon?.discount || 0);
@@ -99,7 +150,7 @@ export default function CheckoutPage() {
         description: data.couponDescription,
       });
       setPromoInput(data.couponCode);
-      setSubmissionEpoch((prev) => prev + 1);
+      idempotencyRef.current = null;
       showToast(`Promo code ${data.couponCode} applied (-${formatLkr(Number(data.discount || 0))}).`);
     } catch {
       setCouponError('Unable to verify promo code right now.');
@@ -112,7 +163,7 @@ export default function CheckoutPage() {
     setAppliedCoupon(null);
     setPromoInput('');
     setCouponError(null);
-    setSubmissionEpoch((prev) => prev + 1);
+    idempotencyRef.current = null;
   };
 
   const makeWhatsAppUrlForOrder = (order: OrderRecord) => {
@@ -124,6 +175,12 @@ export default function CheckoutPage() {
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || hydratedCart.length === 0) return;
+    if (hasInvalidCartItems) {
+      setFormError(
+        'One or more items in your cart use an unavailable variation. Please remove them and re-select an active option.'
+      );
+      return;
+    }
     setFormError(null);
     setSubmitting(true);
 
@@ -132,7 +189,7 @@ export default function CheckoutPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          idempotencyKey: `chk_${submissionEpoch}_${hydratedCart.length}_${Math.round(cartSubtotal)}_${appliedCoupon?.code || 'none'}`,
+          idempotencyKey: getIdempotencyKey(),
           customerName,
           customerEmail,
           customerPhone,
@@ -204,6 +261,7 @@ export default function CheckoutPage() {
       await savePublicOrder(created);
       saveGuestOrderLocal(created);
 
+      idempotencyRef.current = null;
       await emptyCart();
       setConfirmedOrder(created);
 
@@ -228,7 +286,7 @@ export default function CheckoutPage() {
           : `Order ${created.orderId} saved & dashboard notified! Use the Send via WhatsApp button below to send your order.`
       );
     } catch (err: unknown) {
-      setSubmissionEpoch((prev) => prev + 1);
+      idempotencyRef.current = null;
       setFormError(
         toSafeUserMessage(
           err,
@@ -257,22 +315,22 @@ export default function CheckoutPage() {
 
     return (
       <div className="bg-[#f0f5ee] min-h-screen py-12 px-4 lg:px-8">
-        <div className="max-w-3xl mx-auto bg-white border border-[#e2e8e2] rounded-2xl p-6 sm:p-10 shadow-sm space-y-6">
-          <div className="flex items-start gap-4 pb-6 border-b border-[#e2e8e2]">
-            <div className="w-12 h-12 rounded-full bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center shrink-0">
-              <CheckCircle2 className="w-7 h-7" />
+        <div className="max-w-3xl mx-auto bg-white border border-[#e2e8e2] rounded-2xl p-5 sm:p-10 shadow-sm space-y-6">
+          <div className="flex items-start gap-3 sm:gap-4 pb-6 border-b border-[#e2e8e2]">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-6 h-6 sm:w-7 sm:h-7" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <span className="text-[11px] font-bold uppercase tracking-widest text-[#388e3c]">
                 Order Received • Hanguk Eco Trade Lanka
               </span>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-[#171c18] mt-1">
+              <h1 className="text-xl sm:text-3xl font-extrabold text-[#171c18] mt-1 break-words">
                 Thank you, {confirmedOrder.customerName}!
               </h1>
-              <p className="text-xs sm:text-sm text-[#4a554a] mt-1">
+              <p className="text-xs sm:text-sm text-[#4a554a] mt-1 break-words">
                 Order Reference:{' '}
-                <strong className="font-mono text-[#1b5e20]">{confirmedOrder.orderId}</strong>
-                <span className="ml-2 text-[11px] text-[#717a6d]">
+                <strong className="font-mono text-[#1b5e20] break-all">{confirmedOrder.orderId}</strong>
+                <span className="block sm:inline sm:ml-2 text-[11px] text-[#717a6d]">
                   (Saved in store system &amp; this browser session)
                 </span>
               </p>
@@ -464,15 +522,15 @@ export default function CheckoutPage() {
                 {confirmedOrder.items.map((item) => (
                   <div
                     key={item.id}
-                    className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
+                    className="px-4 py-3 flex items-start sm:items-center justify-between gap-3 text-xs"
                   >
-                    <div>
-                      <p className="font-bold text-[#171c18]">{item.productName}</p>
-                      <p className="text-[#717a6d]">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-[#171c18] break-words">{item.productName}</p>
+                      <p className="text-[#717a6d] break-words">
                         {item.variantLabel} &times; {item.quantity}
                       </p>
                     </div>
-                    <span className="font-bold tabular-nums text-[#171c18]">
+                    <span className="font-bold tabular-nums text-[#171c18] shrink-0">
                       {formatLkr(item.lineTotal)}
                     </span>
                   </div>
@@ -552,10 +610,24 @@ export default function CheckoutPage() {
             {/* Left Form Column */}
             <div className="lg:col-span-7 space-y-6">
               {/* Recipient & Address Fields */}
-              <div className="bg-white border border-[#e2e8e2] rounded-2xl p-6 shadow-xs space-y-4">
+              <div className="bg-white border border-[#e2e8e2] rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
                 <h2 className="text-base font-extrabold text-[#171c18] pb-3 border-b border-[#e2e8e2]">
                   1. Recipient &amp; Sri Lanka Delivery Address
                 </h2>
+
+                {hasInvalidCartItems && (
+                  <div className="bg-[#fff5f5] border border-[#f5c2c7] text-[#93000a] rounded-lg p-3 text-xs font-semibold flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      One or more items in your cart use an unavailable variation. Please return to
+                      your{' '}
+                      <Link href="/cart" className="underline font-bold">
+                        cart
+                      </Link>{' '}
+                      to remove them and re-select an active option.
+                    </span>
+                  </div>
+                )}
 
                 {formError && (
                   <div className="bg-[#fff5f5] border border-[#f5c2c7] text-[#93000a] rounded-lg p-3 text-xs font-semibold flex items-start gap-2">
@@ -714,7 +786,7 @@ export default function CheckoutPage() {
               </div>
 
               {/* Payment Method Selector */}
-              <div className="bg-white border border-[#e2e8e2] rounded-2xl p-6 shadow-xs space-y-4">
+              <div className="bg-white border border-[#e2e8e2] rounded-2xl p-4 sm:p-6 shadow-xs space-y-4">
                 <h2 className="text-base font-extrabold text-[#171c18] pb-3 border-b border-[#e2e8e2]">
                   2. Payment Method
                 </h2>
@@ -736,8 +808,8 @@ export default function CheckoutPage() {
                       onChange={() => setPaymentMethod('cod')}
                       className="mt-1 accent-[#1b5e20]"
                     />
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm font-bold text-[#171c18] flex items-center gap-2">
                           <Truck className="w-4 h-4 text-[#1b5e20]" />
                           Cash on Delivery (COD)
@@ -769,8 +841,8 @@ export default function CheckoutPage() {
                       onChange={() => setPaymentMethod('bank_transfer')}
                       className="mt-1 accent-[#1b5e20]"
                     />
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm font-bold text-[#171c18] flex items-center gap-2">
                           <Building2 className="w-4 h-4 text-[#1b5e20]" />
                           Bank Transfer
@@ -843,7 +915,7 @@ export default function CheckoutPage() {
             </div>
 
             {/* Right Summary Column */}
-            <aside className="lg:col-span-5 bg-white border border-[#e2e8e2] rounded-2xl p-6 shadow-xs sticky top-28 space-y-5">
+            <aside className="lg:col-span-5 bg-white border border-[#e2e8e2] rounded-2xl p-4 sm:p-6 shadow-xs lg:sticky lg:top-28 space-y-5">
               <h2 className="text-base font-extrabold text-[#171c18] pb-3 border-b border-[#e2e8e2]">
                 Order Review ({cartCount} items)
               </h2>
@@ -871,11 +943,11 @@ export default function CheckoutPage() {
                       <p className="text-xs font-bold text-[#171c18] line-clamp-1">
                         {line.product.name}
                       </p>
-                      <p className="text-[11px] text-[#717a6d]">
+                      <p className={`text-[11px] break-words ${line.hasInvalidVariant ? 'text-[#93000a] font-semibold' : 'text-[#717a6d]'}`}>
                         {line.variantLabel} &times; {line.item.quantity}
                       </p>
                     </div>
-                    <span className="text-xs font-extrabold tabular-nums text-[#171c18]">
+                    <span className="text-xs font-extrabold tabular-nums text-[#171c18] shrink-0">
                       {formatLkr(line.lineTotal)}
                     </span>
                   </div>
@@ -919,13 +991,13 @@ export default function CheckoutPage() {
                       value={promoInput}
                       onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
                       placeholder="Enter promo code"
-                      className="flex-1 h-10 px-3 rounded-lg border border-[#e2e8e2] text-xs font-mono uppercase focus:outline-none focus:border-[#1b5e20]"
+                      className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-[#e2e8e2] text-xs font-mono uppercase focus:outline-none focus:border-[#1b5e20]"
                     />
                     <button
                       type="button"
                       disabled={couponChecking}
                       onClick={() => void handleApplyCoupon()}
-                      className="h-10 px-4 rounded-lg border border-[#1b5e20] bg-[#e8f5e9] hover:bg-[#1b5e20] hover:text-white text-[#1b5e20] text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
+                      className="h-10 px-4 shrink-0 rounded-lg border border-[#1b5e20] bg-[#e8f5e9] hover:bg-[#1b5e20] hover:text-white text-[#1b5e20] text-xs font-bold uppercase tracking-wider transition-colors disabled:opacity-50"
                     >
                       {couponChecking ? 'Checking...' : 'Apply'}
                     </button>
@@ -976,7 +1048,7 @@ export default function CheckoutPage() {
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || hasInvalidCartItems}
                 className="w-full py-4 rounded-xl bg-[#1b5e20] hover:bg-[#388e3c] text-white font-bold text-xs uppercase tracking-wider transition-colors flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
               >
                 <Lock className="w-4 h-4" />

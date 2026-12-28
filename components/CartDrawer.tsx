@@ -33,16 +33,16 @@ export function CartDrawer() {
         aria-label="Shopping Cart Drawer"
         className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-white shadow-2xl z-10 flex flex-col"
       >
-        <div className="px-6 py-4 border-b border-[#e2e8e2] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#e2e8e2] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#e8f5e9] text-[#1b5e20] flex items-center justify-center shrink-0">
               <ShoppingBag className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-sm font-extrabold text-[#171c18] uppercase tracking-wider">
+            <div className="min-w-0">
+              <h2 className="text-sm font-extrabold text-[#171c18] uppercase tracking-wider truncate">
                 Your {websiteSettings.websiteName} Cart ({cartCount})
               </h2>
-              <p className="text-[11px] text-[#4a554a]">
+              <p className="text-[11px] text-[#4a554a] truncate">
                 Direct Korean Imports • {websiteSettings.currencyCode || 'LKR'}
               </p>
             </div>
@@ -57,7 +57,7 @@ export function CartDrawer() {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-3 sm:space-y-4">
           {hydratedCart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center py-12">
               <div className="w-16 h-16 rounded-2xl bg-[#f5f7f5] text-[#388e3c] flex items-center justify-center mb-4">
@@ -81,12 +81,12 @@ export function CartDrawer() {
             hydratedCart.map((line) => (
               <div
                 key={line.item.id}
-                className="flex gap-3.5 p-3 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2]"
+                className="flex gap-2.5 sm:gap-3.5 p-2.5 sm:p-3 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2]"
               >
                 <Link
                   href={`/product/${line.product.slug}`}
                   onClick={() => setCartDrawerOpen(false)}
-                  className="w-20 h-20 rounded-lg bg-white p-1.5 flex items-center justify-center shrink-0 border border-[#e2e8e2]"
+                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg bg-white p-1.5 flex items-center justify-center shrink-0 border border-[#e2e8e2]"
                 >
                   {line.product.image ? (
                     <StoreImage
@@ -117,9 +117,13 @@ export function CartDrawer() {
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    <p className="text-[11px] text-[#4a554a] mt-0.5">
+                    <p
+                      className={`text-[11px] mt-0.5 break-words ${
+                        line.hasInvalidVariant ? 'text-[#93000a] font-semibold' : 'text-[#4a554a]'
+                      }`}
+                    >
                       {line.variantLabel}
-                      {line.variantSku ? (
+                      {line.variantSku && !line.hasInvalidVariant ? (
                         <span className="ml-1.5 font-mono text-[10px] text-[#717a6d]">
                           ({line.variantSku})
                         </span>
@@ -162,7 +166,7 @@ export function CartDrawer() {
         </div>
 
         {hydratedCart.length > 0 && (
-          <div className="p-6 border-t border-[#e2e8e2] bg-white space-y-3">
+          <div className="p-4 sm:p-6 border-t border-[#e2e8e2] bg-white space-y-3">
             <div className="flex items-center justify-between text-sm">
               <span className="text-[#4a554a] font-medium">Subtotal</span>
               <span className="text-lg font-extrabold text-[#1b5e20] tabular-nums">
@@ -173,21 +177,21 @@ export function CartDrawer() {
               Sri Lankan islandwide shipping calculated by district at checkout. Prices displayed in{' '}
               {websiteSettings.currencyCode || 'LKR'}.
             </p>
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 pt-1">
               <Link
                 href="/cart"
                 onClick={() => setCartDrawerOpen(false)}
-                className="py-3 text-center rounded-lg border-2 border-[#1b5e20] text-[#1b5e20] hover:bg-[#e8f5e9] text-xs font-bold uppercase tracking-wider transition-colors"
+                className="min-h-[44px] py-3 px-2 text-center rounded-lg border-2 border-[#1b5e20] text-[#1b5e20] hover:bg-[#e8f5e9] text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center"
               >
                 View Cart
               </Link>
               <Link
                 href="/checkout"
                 onClick={() => setCartDrawerOpen(false)}
-                className="py-3 text-center rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5"
+                className="min-h-[44px] py-3 px-2 text-center rounded-lg bg-[#1b5e20] hover:bg-[#388e3c] text-white text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5"
               >
                 <span>Checkout</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
               </Link>
             </div>
           </div>

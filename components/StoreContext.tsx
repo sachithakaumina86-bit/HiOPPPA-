@@ -35,6 +35,7 @@ export interface HydratedCartLine {
   unitPrice: number;
   lineTotal: number;
   maxStock: number;
+  hasInvalidVariant?: boolean;
 }
 
 interface StoreContextValue {
@@ -122,12 +123,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           { variantId: item.variantId },
           { activeOnly: varMode }
         ) || (!varMode ? activePool[0] : undefined);
-      const unitPrice = getVariantSellingPriceLkr(product, variant);
-      const maxQty = Math.max(1, resolveCartMaxStock(product, variant));
+      const hasInvalidVariant = Boolean(varMode && !variant);
+      const unitPrice = hasInvalidVariant ? 0 : getVariantSellingPriceLkr(product, variant);
+      const maxQty = hasInvalidVariant ? 0 : Math.max(1, resolveCartMaxStock(product, variant));
       lines.push({
         item,
         product,
-        variantLabel: variant
+        variantLabel: hasInvalidVariant
+          ? 'Unavailable Option (Re-select)'
+          : variant
           ? getVariantDisplayLabel(variant, product.packSummary)
           : product.packSummary || 'Standard',
         variantSku: variant?.sku || product.sku,
@@ -135,6 +139,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         unitPrice,
         lineTotal: unitPrice * item.quantity,
         maxStock: maxQty,
+        ...(hasInvalidVariant ? { hasInvalidVariant: true } : {}),
       });
     }
     return lines;

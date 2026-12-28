@@ -634,7 +634,7 @@ export function CatalogBrowser({
               <ChevronRight className="w-3.5 h-3.5 text-[#717a6d]" />
               <span className="text-[#1b5e20] font-bold">{breadcrumbLabel}</span>
             </nav>
-            <div className="flex items-center gap-2 text-[11px] font-semibold text-[#4a554a]">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-[#4a554a] min-w-0">
               <span className="flex items-center gap-1.5 text-[#388e3c]">
                 <span className="w-2 h-2 rounded-full bg-[#388e3c] animate-pulse" />
                 Direct Air Freight Inbound
@@ -672,7 +672,7 @@ export function CatalogBrowser({
       </section>
 
       {/* Sticky Controls Bar */}
-      <section className="sticky top-[80px] z-30 bg-white/95 backdrop-blur border-b border-[#e2e8e2] shadow-xs">
+      <section className="sticky top-[64px] sm:top-[80px] z-30 bg-white/95 backdrop-blur border-b border-[#e2e8e2] shadow-xs">
         <div className="max-w-[1440px] mx-auto px-4 md:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -773,7 +773,7 @@ export function CatalogBrowser({
               </button>
             </div>
 
-            <div className="flex items-center gap-2 bg-[#f5f7f5] border border-[#e2e8e2] px-3 py-1.5 rounded-lg">
+            <div className="flex items-center gap-2 bg-[#f5f7f5] border border-[#e2e8e2] px-3 py-1.5 rounded-lg max-w-full min-w-0">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#4a554a] hidden sm:inline">
                 Sort By:
               </span>
@@ -781,7 +781,7 @@ export function CatalogBrowser({
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as SortOption)}
                 aria-label="Sort products"
-                className="bg-transparent text-xs font-bold text-[#171c18] focus:outline-none cursor-pointer"
+                className="bg-transparent text-xs font-bold text-[#171c18] focus:outline-none cursor-pointer max-w-full"
               >
                 <option value="featured">Featured Curation</option>
                 <option value="newest">New Arrivals</option>
@@ -881,7 +881,7 @@ export function CatalogBrowser({
                   of <strong className="text-[#171c18]">{filteredProducts.length}</strong> Korean
                   imports
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
                   <button
                     type="button"
                     disabled={safePage <= 1}

@@ -169,6 +169,14 @@ export function ProductDetailClient({
   const companionProduct = product.companionProductId
     ? getProductById(product.companionProductId)
     : undefined;
+  const companionVariants = companionProduct
+    ? getEffectiveVariantsForStorefront(companionProduct)
+    : [];
+  const companionDefaultVariant =
+    companionVariants.find((v) => (v.stockQuantity || 0) > 0) || companionVariants[0];
+  const companionDisplayPrice = companionProduct
+    ? getVariantSellingPriceLkr(companionProduct, companionDefaultVariant)
+    : 0;
 
   const relatedProducts = products
     .filter((p) => p.id !== product.id && p.mainCategory === product.mainCategory)
@@ -194,10 +202,7 @@ export function ProductDetailClient({
   const handleAddBundle = async () => {
     if (!companionProduct || outOfStock) return;
     await addToCart(product.id, activeVariant?.id, 1, false);
-    const companionVariants = getEffectiveVariantsForStorefront(companionProduct);
-    const companionVar =
-      companionVariants.find((v) => (v.stockQuantity || 0) > 0) || companionVariants[0];
-    await addToCart(companionProduct.id, companionVar?.id, 1, true);
+    await addToCart(companionProduct.id, companionDefaultVariant?.id, 1, true);
     showToast('Added Korean duo to your cart.');
   };
 
@@ -246,7 +251,7 @@ export function ProductDetailClient({
           <ChevronRight className="w-3.5 h-3.5" />
           <span className="text-[#4a554a]">{product.subcategory}</span>
           <ChevronRight className="w-3.5 h-3.5" />
-          <span className="text-[#1b5e20] font-bold truncate">{product.name}</span>
+          <span className="text-[#1b5e20] font-bold truncate min-w-0 max-w-full">{product.name}</span>
         </div>
       </div>
 
@@ -324,37 +329,37 @@ export function ProductDetailClient({
             )}
 
             {/* 3 Clinical / Quality Highlight Cards */}
-            <div className="grid grid-cols-3 gap-3 bg-white p-4 rounded-xl border border-[#e2e8e2] shadow-xs">
-              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg">
-                <ShieldCheck className="w-5 h-5 text-[#1b5e20]" />
-                <span className="text-xs font-bold text-[#1b5e20]">Verified Origin</span>
-                <span className="text-[11px] text-[#4a554a]">Seoul Direct</span>
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2.5 sm:gap-3 bg-white p-3 sm:p-4 rounded-xl border border-[#e2e8e2] shadow-xs">
+              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg min-w-0">
+                <ShieldCheck className="w-5 h-5 text-[#1b5e20] shrink-0" />
+                <span className="text-xs font-bold text-[#1b5e20] break-words w-full">Verified Origin</span>
+                <span className="text-[11px] text-[#4a554a] break-words w-full">Seoul Direct</span>
               </div>
-              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg">
-                <Target className="w-5 h-5 text-[#388e3c]" />
-                <span className="text-xs font-bold text-[#388e3c]">{product.originTag}</span>
-                <span className="text-[11px] text-[#4a554a]">{product.packSummary}</span>
+              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg min-w-0">
+                <Target className="w-5 h-5 text-[#388e3c] shrink-0" />
+                <span className="text-xs font-bold text-[#388e3c] break-words w-full">{product.originTag}</span>
+                <span className="text-[11px] text-[#4a554a] break-words w-full">{product.packSummary}</span>
               </div>
-              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg">
-                <Droplets className="w-5 h-5 text-[#1b5e20]" />
-                <span className="text-xs font-bold text-[#1b5e20]">Batch Tracked</span>
-                <span className="text-[11px] text-[#4a554a]">{product.lotCode}</span>
+              <div className="flex flex-col items-center text-center gap-1 p-2.5 bg-[#f0f5ee] rounded-lg min-w-0">
+                <Droplets className="w-5 h-5 text-[#1b5e20] shrink-0" />
+                <span className="text-xs font-bold text-[#1b5e20] break-words w-full">Batch Tracked</span>
+                <span className="text-[11px] text-[#4a554a] break-words w-full">{product.lotCode}</span>
               </div>
             </div>
           </div>
 
           {/* Right Column: Commercial Overview & Purchase Flow */}
           <div className="lg:col-span-6 flex flex-col gap-5">
-            <div className="bg-white p-6 md:p-8 rounded-2xl border border-[#e2e8e2] shadow-xs flex flex-col gap-4">
-              <div className="flex items-center justify-between gap-2">
+            <div className="bg-white p-4 sm:p-6 md:p-8 rounded-2xl border border-[#e2e8e2] shadow-xs flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <Link
                   href={`/brand/${product.brandSlug}`}
-                  className="text-xs uppercase tracking-wider text-[#388e3c] font-extrabold hover:underline flex items-center gap-1.5"
+                  className="text-xs uppercase tracking-wider text-[#388e3c] font-extrabold hover:underline flex items-center gap-1.5 min-w-0"
                 >
-                  <Sparkles className="w-4 h-4" />
-                  <span>{product.brand}</span>
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{product.brand}</span>
                 </Link>
-                <span className="bg-[#f0f5ee] text-[#4a554a] text-[11px] font-bold px-2.5 py-1 rounded border border-[#e2e8e2] font-mono">
+                <span className="bg-[#f0f5ee] text-[#4a554a] text-[11px] font-bold px-2.5 py-1 rounded border border-[#e2e8e2] font-mono break-all">
                   SKU: {activeSku}
                 </span>
               </div>
@@ -511,8 +516,8 @@ export function ProductDetailClient({
 
               {/* Quantity & Action CTAs */}
               <div className="flex flex-col gap-3 pt-2">
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center bg-[#f0f5ee] border border-[#e2e8e2] rounded-lg p-1">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3">
+                  <div className="flex items-center bg-[#f0f5ee] border border-[#e2e8e2] rounded-lg p-1 shrink-0">
                     <button
                       type="button"
                       aria-label="Decrease quantity"
@@ -541,9 +546,9 @@ export function ProductDetailClient({
                     type="button"
                     disabled={outOfStock}
                     onClick={handleAddSingle}
-                    className="flex-1 h-12 bg-[#388e3c] hover:bg-[#1b5e20] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
+                    className="flex-1 min-w-[140px] h-12 bg-[#388e3c] hover:bg-[#1b5e20] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 shadow-sm transition-colors disabled:opacity-50"
                   >
-                    <ShoppingCart className="w-4 h-4" />
+                    <ShoppingCart className="w-4 h-4 shrink-0" />
                     <span>{outOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
                   </button>
 
@@ -551,7 +556,7 @@ export function ProductDetailClient({
                     type="button"
                     aria-label="Toggle wishlist"
                     onClick={() => toggleWishlist(product.id)}
-                    className={`w-12 h-12 rounded-lg border flex items-center justify-center transition-colors ${
+                    className={`w-12 h-12 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${
                       wishlisted
                         ? 'bg-[#e8f5e9] border-[#1b5e20] text-[#1b5e20]'
                         : 'bg-[#f5f7f5] border-[#e2e8e2] text-[#4a554a] hover:text-[#1b5e20]'
@@ -646,7 +651,7 @@ export function ProductDetailClient({
                         <Sparkles className="w-6 h-6 text-[#1b5e20]" />
                       )}
                     </div>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <span className="text-[10px] uppercase font-bold text-[#717a6d]">
                         This Item
                       </span>
@@ -665,7 +670,7 @@ export function ProductDetailClient({
 
                   <Link
                     href={`/product/${companionProduct.slug}`}
-                    className="flex items-center gap-3 p-3 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2] hover:border-[#1b5e20] w-full sm:w-auto flex-1 transition-colors"
+                    className="flex items-center gap-3 p-3 rounded-xl bg-[#f5f7f5] border border-[#e2e8e2] hover:border-[#1b5e20] w-full sm:w-auto flex-1 min-w-0 transition-colors"
                   >
                     <div className="w-16 h-16 bg-white rounded-lg p-1 flex items-center justify-center shrink-0">
                       {companionProduct.image ? (
@@ -678,7 +683,7 @@ export function ProductDetailClient({
                         <Sparkles className="w-6 h-6 text-[#1b5e20]" />
                       )}
                     </div>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <span className="text-[10px] uppercase font-bold text-[#388e3c]">
                         Recommended Companion
                       </span>
@@ -686,7 +691,7 @@ export function ProductDetailClient({
                         {companionProduct.name}
                       </div>
                       <div className="text-xs font-extrabold text-[#1b5e20] tabular-nums">
-                        {formatLkr(companionProduct.priceLkr)}
+                        {formatLkr(companionDisplayPrice)}
                       </div>
                     </div>
                   </Link>
@@ -696,7 +701,7 @@ export function ProductDetailClient({
                   <div className="text-left lg:text-right">
                     <div className="text-xs text-[#4a554a]">Combined Duo Total:</div>
                     <div className="text-2xl font-extrabold text-[#1b5e20] tabular-nums">
-                      {formatLkr(currentPrice + companionProduct.priceLkr)}
+                      {formatLkr(currentPrice + companionDisplayPrice)}
                     </div>
                   </div>
                   <button
@@ -724,13 +729,13 @@ export function ProductDetailClient({
         return (
           <section className="max-w-[1440px] mx-auto px-4 md:px-8 py-12">
             <div className="bg-white rounded-2xl border border-[#e2e8e2] shadow-xs overflow-hidden">
-              <div className="flex flex-wrap bg-[#f0f5ee] px-4 pt-2 gap-1 border-b border-[#e2e8e2]">
+              <div className="flex flex-nowrap overflow-x-auto scrollbar-none sm:flex-wrap bg-[#f0f5ee] px-3 sm:px-4 pt-2 gap-1 border-b border-[#e2e8e2]">
                 {displayContent.tabs.map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`px-5 py-3.5 text-xs uppercase tracking-wider font-bold rounded-t-lg transition-all ${
+                    className={`whitespace-nowrap shrink-0 px-3.5 sm:px-5 py-3 sm:py-3.5 text-xs uppercase tracking-wider font-bold rounded-t-lg transition-all ${
                       currentTab === tab.id
                         ? 'bg-white text-[#1b5e20] shadow-xs'
                         : 'text-[#4a554a] hover:text-[#171c18]'
@@ -955,7 +960,7 @@ export function ProductDetailClient({
       <section className="max-w-[1440px] mx-auto px-4 md:px-8 pb-16" id="reviews-section">
         <div className="bg-white rounded-2xl border border-[#e2e8e2] p-6 md:p-8 shadow-xs space-y-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="flex items-center gap-6">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
               <div className="flex flex-col items-center">
                 <span className="text-4xl font-extrabold text-[#1b5e20] tabular-nums">
                   {product.rating.toFixed(1)}
@@ -969,7 +974,7 @@ export function ProductDetailClient({
                   {product.reviewCount} ratings
                 </span>
               </div>
-              <div className="text-xs text-[#4a554a] max-w-md">
+              <div className="text-xs text-[#4a554a] max-w-md min-w-0">
                 <span className="inline-block bg-[#e8f5e9] text-[#1b5e20] font-bold px-2.5 py-0.5 rounded mb-1">
                   Customer Feedback Overview
                 </span>
@@ -986,11 +991,11 @@ export function ProductDetailClient({
               {product.sampleReviews.map((rev) => (
                 <div
                   key={rev.id}
-                  className="bg-[#f0f5ee] p-5 rounded-xl border border-[#e2e8e2] space-y-2"
+                  className="bg-[#f0f5ee] p-4 sm:p-5 rounded-xl border border-[#e2e8e2] space-y-2"
                 >
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap justify-between items-start gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-bold text-[#171c18]">{rev.author}</span>
                         <span className="bg-[#94f990]/50 text-[#002204] text-[10px] px-2 py-0.5 rounded font-bold">
                           Verified Buyer

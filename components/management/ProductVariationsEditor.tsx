@@ -330,9 +330,16 @@ export function ProductVariationsEditor({
                         type="text"
                         value={v.label}
                         onChange={(e) => updateVariantAt(idx, { label: e.target.value })}
-                        placeholder="e.g. 500g Pack / 150ml Bottle"
+                        placeholder="e.g. 500g Pack or 4 Sheets (28g × 4)"
                         className="w-full h-8 px-2.5 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6] focus:outline-none focus:border-[#1b5e20]"
                       />
+                      {v.label.includes(' / ') && (
+                        <p className="mt-1 text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-snug">
+                          Tip: Avoid combining multiple options with &lsquo;/&rsquo; in one label —
+                          create a separate variation row for each selectable option so checkout &amp;
+                          WhatsApp summaries stay unambiguous.
+                        </p>
+                      )}
                     </div>
                     <div className="sm:col-span-4">
                       <label className="text-[10px] font-bold uppercase text-[#4a554a] block mb-1">

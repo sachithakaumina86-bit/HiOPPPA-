@@ -102,29 +102,29 @@ function QuickViewModalContent({
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4">
       <div
         className="fixed inset-0 bg-black/50 backdrop-blur-xs"
         onClick={closeQuickView}
       />
-      <div className="relative z-10 bg-white rounded-2xl border border-[#e2e8e2] shadow-2xl max-w-3xl w-full overflow-hidden grid grid-cols-1 md:grid-cols-12">
+      <div className="relative z-10 bg-white rounded-2xl border border-[#e2e8e2] shadow-2xl max-w-3xl w-full max-h-[90dvh] overflow-y-auto md:overflow-hidden grid grid-cols-1 md:grid-cols-12">
         <button
           type="button"
           aria-label="Close Quick View"
           onClick={closeQuickView}
-          className="absolute top-4 right-4 z-20 w-9 h-9 rounded-full bg-[#f5f7f5] hover:bg-[#e8f5e9] text-[#171c18] flex items-center justify-center"
+          className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 w-9 h-9 rounded-full bg-white/95 sm:bg-[#f5f7f5] hover:bg-[#e8f5e9] border border-[#e2e8e2] sm:border-transparent text-[#171c18] flex items-center justify-center shadow-xs"
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Visual Left */}
-        <div className="md:col-span-5 bg-[#f5f7f5] p-6 flex flex-col items-center justify-center relative">
+        <div className="md:col-span-5 bg-[#f5f7f5] p-4 sm:p-6 flex flex-col items-center justify-center relative">
           {quickViewProduct.badge && (
-            <span className="absolute top-4 left-4 bg-[#1b5e20] text-white text-[10px] font-bold uppercase px-2.5 py-1 rounded">
+            <span className="absolute top-3 left-3 sm:top-4 sm:left-4 bg-[#1b5e20] text-white text-[10px] font-bold uppercase px-2.5 py-1 rounded z-10">
               {quickViewProduct.badge}
             </span>
           )}
-          <div className="w-full aspect-square flex items-center justify-center">
+          <div className="w-full aspect-square max-h-[220px] sm:max-h-[280px] md:max-h-none flex items-center justify-center">
             {quickViewProduct.image ? (
               <StoreImage
                 src={quickViewProduct.image}
@@ -144,13 +144,13 @@ function QuickViewModalContent({
         </div>
 
         {/* Details Right */}
-        <div className="md:col-span-7 p-6 md:p-8 flex flex-col justify-between gap-4">
+        <div className="md:col-span-7 p-4 sm:p-6 md:p-8 flex flex-col justify-between gap-4 md:overflow-y-auto md:max-h-[90dvh]">
           <div>
-            <div className="flex items-center gap-2 text-xs font-bold text-[#388e3c] uppercase tracking-wider">
-              <BadgeCheck className="w-4 h-4" />
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold text-[#388e3c] uppercase tracking-wider pr-8 md:pr-0">
+              <BadgeCheck className="w-4 h-4 shrink-0" />
               <span>{quickViewProduct.brand}</span>
               <span className="text-[#c0c9bb]">•</span>
-              <span className="text-[#4a554a] font-mono">SKU: {activeSku}</span>
+              <span className="text-[#4a554a] font-mono break-all">SKU: {activeSku}</span>
             </div>
 
             <h3 className="text-xl font-extrabold text-[#171c18] mt-1.5 leading-snug">
@@ -179,9 +179,11 @@ function QuickViewModalContent({
               )}
             </div>
 
-            <p className="text-xs text-[#4a554a] mt-3 leading-relaxed">
-              {quickViewProduct.description}
-            </p>
+            {quickViewProduct.shortDescription?.trim() && (
+              <p className="text-xs text-[#4a554a] mt-3 leading-relaxed">
+                {quickViewProduct.shortDescription.trim()}
+              </p>
+            )}
 
             {/* Variants */}
             {variants.length > 0 && (
@@ -235,8 +237,8 @@ function QuickViewModalContent({
           </div>
 
           <div className="space-y-3 pt-4 border-t border-[#e2e8e2]">
-            <div className="flex items-center gap-3">
-              <div className="flex items-center bg-[#f5f7f5] border border-[#e2e8e2] rounded-lg p-0.5">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3">
+              <div className="flex items-center bg-[#f5f7f5] border border-[#e2e8e2] rounded-lg p-0.5 shrink-0">
                 <button
                   type="button"
                   aria-label="Decrease quantity"
@@ -263,9 +265,9 @@ function QuickViewModalContent({
                 type="button"
                 disabled={outOfStock}
                 onClick={handleAdd}
-                className="flex-1 h-11 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+                className="flex-1 min-w-[140px] h-11 bg-[#1b5e20] hover:bg-[#388e3c] text-white rounded-lg text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
               >
-                <ShoppingCart className="w-4 h-4" />
+                <ShoppingCart className="w-4 h-4 shrink-0" />
                 <span>{outOfStock ? 'Out of Stock' : 'Add to Cart'}</span>
               </button>
 

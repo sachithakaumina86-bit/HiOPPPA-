@@ -222,10 +222,6 @@ export async function POST(req: NextRequest) {
         ? body.idempotencyKey.trim()
         : '';
 
-    if (idempotencyKey && recentIdempotencyCache.has(idempotencyKey)) {
-      return NextResponse.json(recentIdempotencyCache.get(idempotencyKey)!.payload);
-    }
-
     const name = sanitizeSingleLine(body.customerName || '', 120);
     const email = sanitizeSingleLine(body.customerEmail || '', 254).toLowerCase();
     const phone = sanitizePhone(body.customerPhone || '');
@@ -240,6 +236,40 @@ export async function POST(req: NextRequest) {
     const postalCode = sanitizeSingleLine(body.postalCode || '', 20);
     const deliveryNotes = sanitizePlainText(body.deliveryNotes || '', 500);
     const couponCode = sanitizeSingleLine(body.couponCode || '', 32).toUpperCase();
+
+    const normalizedItemsForHash = Array.isArray(body.items)
+      ? body.items.map((item) => ({
+          productId: typeof item?.productId === 'string' ? item.productId.trim() : '',
+          variantId: typeof item?.variantId === 'string' ? item.variantId.trim() : '',
+          quantity: Math.round(Number(item?.quantity) || 0),
+        }))
+      : [];
+    const requestHash = crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify({
+          name,
+          email,
+          phone,
+          district,
+          city,
+          addressLine,
+          postalCode,
+          deliveryNotes,
+          couponCode,
+          paymentMethod: body.paymentMethod || '',
+          items: normalizedItemsForHash,
+        })
+      )
+      .digest('hex')
+      .slice(0, 24);
+    const idempotencyCacheKey = idempotencyKey ? `${idempotencyKey}::${requestHash}` : '';
+
+    if (idempotencyCacheKey && recentIdempotencyCache.has(idempotencyCacheKey)) {
+      return NextResponse.json(recentIdempotencyCache.get(idempotencyCacheKey)!.payload);
+    }
+
+    // (Normalized customer & address fields extracted above for payload-bound idempotency)
 
     if (!previewCouponOnly) {
       if (name.length < 2 || name.length > 120) {
@@ -561,8 +591,8 @@ export async function POST(req: NextRequest) {
       items: validatedItems,
     };
 
-    if (idempotencyKey) {
-      recentIdempotencyCache.set(idempotencyKey, {
+    if (idempotencyCacheKey) {
+      recentIdempotencyCache.set(idempotencyCacheKey, {
         timestamp: Date.now(),
         payload: responsePayload,
       });

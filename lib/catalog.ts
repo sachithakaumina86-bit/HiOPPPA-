@@ -81,6 +81,7 @@ export interface WhatsAppOrderPayload {
   items?: Array<{
     productName: string;
     variantLabel: string;
+    sku?: string;
     unitPrice?: number;
     quantity: number;
     lineTotal: number;
@@ -96,7 +97,10 @@ export function buildWhatsAppOrderMessage(order: WhatsAppOrderPayload): string {
             typeof item.unitPrice === 'number' && item.unitPrice >= 0
               ? item.unitPrice
               : Math.round((Number(item.lineTotal) || 0) / qty);
-          return `${idx + 1}. ${item.productName} (${item.variantLabel}) x ${qty} @ ${formatLkr(resolvedUnit)} each = ${formatLkr(item.lineTotal)}`;
+          const cleanLabel = String(item.variantLabel || '').trim() || 'Standard';
+          const cleanSku = String(item.sku || '').trim();
+          const skuPart = cleanSku ? ` [SKU: ${cleanSku}]` : '';
+          return `${idx + 1}. ${item.productName} – ${cleanLabel}${skuPart} x ${qty} @ ${formatLkr(resolvedUnit)} = ${formatLkr(item.lineTotal)}`;
         })
       : ['(Order items attached)'];
 

@@ -145,9 +145,21 @@ export default function CartPage() {
                           {line.product.name}
                         </h2>
                       </Link>
-                      <p className="text-xs text-[#4a554a] mt-0.5">
-                        Option: <span className="font-semibold">{line.variantLabel}</span> • Unit:{' '}
-                        <span className="tabular-nums font-semibold">{formatLkr(line.unitPrice)}</span>
+                      <p
+                        className={`text-xs mt-0.5 break-words ${
+                          line.hasInvalidVariant ? 'text-[#93000a] font-semibold' : 'text-[#4a554a]'
+                        }`}
+                      >
+                        Option: <span className="font-semibold">{line.variantLabel}</span>
+                        {!line.hasInvalidVariant && (
+                          <>
+                            {' '}
+                            • Unit:{' '}
+                            <span className="tabular-nums font-semibold">
+                              {formatLkr(line.unitPrice)}
+                            </span>
+                          </>
+                        )}
                       </p>
 
                       <div className="flex flex-wrap items-center justify-between gap-4 mt-4">
@@ -213,7 +225,7 @@ export default function CartPage() {
             </div>
 
             {/* Order Summary Sidebar */}
-            <aside className="lg:col-span-4 bg-white border border-[#e2e8e2] rounded-2xl p-6 shadow-xs sticky top-28 space-y-5">
+            <aside className="lg:col-span-4 bg-white border border-[#e2e8e2] rounded-2xl p-4 sm:p-6 shadow-xs lg:sticky lg:top-28 space-y-5">
               <h2 className="text-lg font-extrabold text-[#171c18] pb-3 border-b border-[#e2e8e2]">
                 Order Summary
               </h2>
@@ -306,7 +318,7 @@ export default function CartPage() {
                 Browse All &rarr;
               </Link>
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-6">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 lg:gap-6">
               {companionSuggestions.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}

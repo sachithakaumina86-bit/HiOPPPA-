@@ -44,6 +44,7 @@
     background-color: #f5f7f5;
     color: #171c18;
     overscroll-behavior-y: none;
+    overflow-x: clip;
   }
 
   .tabular-nums {

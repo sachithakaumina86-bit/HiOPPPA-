@@ -225,7 +225,7 @@ export function HomeShowcase() {
             {/* Compact Pillar Selector Bar */}
             <div className="border-b border-[#e2e8e2] bg-white">
               <div className="max-w-[1440px] mx-auto px-4 md:px-8 py-2 flex items-center justify-between gap-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 w-full sm:w-auto sm:min-w-[540px] bg-[#f5f7f5] p-1 rounded-lg border border-[#e2e8e2] text-xs font-bold gap-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 w-full sm:w-auto sm:max-w-full lg:min-w-[540px] bg-[#f5f7f5] p-1 rounded-lg border border-[#e2e8e2] text-xs font-bold gap-1">
                   {slides.map((slide, idx) => {
                     const active = idx === safeIndex;
                     return (
@@ -309,10 +309,10 @@ export function HomeShowcase() {
                     </span>
                   </div>
 
-                  <h1 className="text-4xl md:text-5xl lg:text-[58px] font-extrabold tracking-tight text-white leading-[1.06] mb-4 drop-shadow-sm">
+                  <h1 className="text-[28px] min-[375px]:text-4xl md:text-5xl lg:text-[58px] font-extrabold tracking-tight text-white leading-[1.08] mb-4 drop-shadow-sm">
                     {currentSlide.headlineLine1}
                     <br />
-                    <span className="text-[#94f990] underline decoration-[#4caf50] decoration-4 underline-offset-8">
+                    <span className="text-[#94f990] underline decoration-[#4caf50] decoration-4 underline-offset-4 sm:underline-offset-8">
                       {currentSlide.headlineHighlight}
                     </span>
                   </h1>
