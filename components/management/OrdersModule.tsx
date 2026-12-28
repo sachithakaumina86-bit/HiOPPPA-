@@ -684,7 +684,7 @@ export function OrdersModule({
             <ShoppingBag className="w-8 h-8 text-[#81c784] mx-auto" />
             <p className="text-sm font-bold text-[#171c18]">No orders match this filter</p>
             <p className="text-xs text-[#4a554a]">
-              Storefront checkouts and manual WhatsApp desk orders appear here automatically.
+              Website orders are saved here automatically; direct WhatsApp orders appear once entered via New Order.
             </p>
           </div>
         ) : (
@@ -846,7 +846,10 @@ export function OrdersModule({
                   {selectedOrder.orderId}
                 </h3>
                 <p className="text-[11px] text-[#717a6d]">
-                  Placed: {selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toLocaleString() : 'Recorded'}
+                  Placed: {selectedOrder.createdAt ? new Date(selectedOrder.createdAt).toLocaleString() : 'Recorded'} &bull; Source:{' '}
+                  <span className="font-bold uppercase text-[#1b5e20]">
+                    {selectedOrder.source || 'website'}
+                  </span>
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1288,14 +1291,14 @@ export function OrdersModule({
                 />
               </div>
               <div>
-                <label className="font-bold block mb-1">Order Channel</label>
+                <label className="font-bold block mb-1">Order Source</label>
                 <select
                   value={newSource}
                   onChange={(e) => setNewSource(e.target.value as 'manual' | 'whatsapp')}
                   className="w-full h-9 px-3 rounded-lg bg-[#f5f7f5] border border-[#e6ebe6]"
                 >
-                  <option value="whatsapp">WhatsApp Order Desk</option>
-                  <option value="manual">Direct / Walk-In / Phone</option>
+                  <option value="whatsapp">WhatsApp</option>
+                  <option value="manual">Manual (Direct / Walk-In / Phone)</option>
                 </select>
               </div>
               <div>

@@ -1,0 +1,2928 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isOwner() {
+      return request.auth != null
+        && request.auth.uid == 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3'
+        && request.auth.token.email == 'hioppa.lk@gmail.com';
+    }
+
+    function hasActiveDirector() {
+      let dp = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+      return request.auth != null
+        && exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+        && dp.active == true
+        && dp.role == 'director'
+        && dp.email == request.auth.token.email;
+    }
+
+    function hasDirPerm(moduleKey, action) {
+      let dp = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+      return request.auth != null
+        && moduleKey != 'users'
+        && moduleKey != 'newsletterSubscribers'
+        && exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+        && dp.active == true
+        && dp.role == 'director'
+        && dp.email == request.auth.token.email
+        && (moduleKey in dp.permissions)
+        && dp.permissions[moduleKey].view == true
+        && dp.permissions[moduleKey][action] == true;
+    }
+
+    function isValidId(id) {
+      return id.matches('^[a-zA-Z0-9_-]{1,128}$');
+    }
+
+    function isStr(v, mn, mx) {
+      return v is string && v.size() >= mn && v.size() <= mx;
+    }
+
+    function isStrMax(v, mx) {
+      return v is string && v.size() <= mx;
+    }
+
+    function isNum(v, mn, mx) {
+      return v is number && v >= mn && v <= mx;
+    }
+
+    function isInt(v, mn, mx) {
+      return v is int && v >= mn && v <= mx;
+    }
+
+    function isListMax(v, mx) {
+      return v is list && v.size() <= mx;
+    }
+
+    function optStr(d, k, mx) {
+      return !(k in d) || (d[k] is string && d[k].size() <= mx);
+    }
+
+    function optStrR(d, k, mn, mx) {
+      return !(k in d) || (d[k] is string && d[k].size() >= mn && d[k].size() <= mx);
+    }
+
+    function optNum(d, k, mn, mx) {
+      return !(k in d) || (d[k] is number && d[k] >= mn && d[k] <= mx);
+    }
+
+    function optInt(d, k, mn, mx) {
+      return !(k in d) || (d[k] is int && d[k] >= mn && d[k] <= mx);
+    }
+
+    function optBool(d, k) {
+      return !(k in d) || d[k] is bool;
+    }
+
+    function optTs(d, k) {
+      return !(k in d) || d[k] is timestamp;
+    }
+
+    function optList(d, k, mx) {
+      return !(k in d) || (d[k] is list && d[k].size() <= mx);
+    }
+
+    function can(moduleKey, action) {
+      return isOwner() || hasDirPerm(moduleKey, action);
+    }
+
+    function freshTime(d) {
+      return d.createdAt == request.time && d.updatedAt == request.time;
+    }
+
+    function keepTime(n, o) {
+      return n.createdAt == o.createdAt && n.updatedAt == request.time;
+    }
+
+    function keepCreator(n, o) {
+      return n.createdByUid == o.createdByUid && n.createdByEmail == o.createdByEmail;
+    }
+
+    match /products/{productId} {
+      function isValidProduct(d) {
+        return d.keys().hasAll([
+            'id', 'slug', 'sku', 'name', 'brand', 'brandSlug', 'mainCategory',
+            'mainCategoryLabel', 'subcategory', 'shortDescription', 'description',
+            'priceLkr', 'originTag', 'stockQuantity', 'availabilityStatus',
+            'rating', 'reviewCount', 'lotCode', 'packSummary', 'benefits',
+            'usageSteps', 'keyIngredients', 'variants', 'status', 'createdAt', 'updatedAt'
+          ])
+          && d.id == productId
+          && isStr(d.slug, 1, 160)
+          && isStr(d.sku, 1, 64)
+          && isStr(d.name, 1, 200)
+          && isStr(d.brand, 1, 120)
+          && isStr(d.brandSlug, 1, 120)
+          && isStr(d.mainCategory, 1, 120)
+          && isStr(d.mainCategoryLabel, 1, 120)
+          && isStr(d.subcategory, 1, 120)
+          && isStr(d.shortDescription, 1, 500)
+          && isStr(d.description, 1, 6000)
+          && isNum(d.priceLkr, 0, 100000000)
+          && isStr(d.originTag, 1, 80)
+          && isNum(d.stockQuantity, 0, 100000000)
+          && (d.availabilityStatus in ['in_stock', 'low_stock', 'out_of_stock', 'preorder'])
+          && isNum(d.rating, 0, 5)
+          && isNum(d.reviewCount, 0, 100000000)
+          && isStr(d.lotCode, 1, 80)
+          && isStr(d.packSummary, 1, 120)
+          && isListMax(d.benefits, 40)
+          && isListMax(d.usageSteps, 20)
+          && isListMax(d.keyIngredients, 40)
+          && isListMax(d.variants, 30)
+          && optBool(d, 'variationsEnabled')
+          && !('costPriceLkr' in d)
+          && !('unitCostLkr' in d)
+          && !('variantCosts' in d)
+          && optList(d, 'skinTypes', 10)
+          && optList(d, 'skinConcerns', 15)
+          && (d.status in ['draft', 'published', 'archived'])
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      function canDirReadProduct() {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return hasActiveDirector() && (
+          (('products' in p.permissions) && p.permissions.products.view == true)
+          || (('inventory' in p.permissions) && p.permissions.inventory.view == true)
+          || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true)
+          || (('invoices' in p.permissions) && p.permissions.invoices.view == true)
+          || (('orders' in p.permissions) && p.permissions.orders.view == true && (p.permissions.orders.edit == true || p.permissions.orders.approve == true))
+          || (('purchaseOrders' in p.permissions) && p.permissions.purchaseOrders.view == true && p.permissions.purchaseOrders.approve == true)
+          || (('returns' in p.permissions) && p.permissions.returns.view == true && p.permissions.returns.approve == true)
+          || (('packagingMaterials' in p.permissions) && p.permissions.packagingMaterials.view == true)
+        );
+      }
+
+      function canDirAdjustStock() {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return hasActiveDirector() && (
+          (('inventory' in p.permissions) && p.permissions.inventory.view == true && p.permissions.inventory.edit == true)
+          || (('orders' in p.permissions) && p.permissions.orders.view == true && (p.permissions.orders.create == true || p.permissions.orders.edit == true || p.permissions.orders.approve == true))
+          || (('purchaseOrders' in p.permissions) && p.permissions.purchaseOrders.view == true && p.permissions.purchaseOrders.approve == true)
+          || (('returns' in p.permissions) && p.permissions.returns.view == true && p.permissions.returns.approve == true)
+          || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && (p.permissions.walkInSales.create == true || p.permissions.walkInSales.edit == true))
+        );
+      }
+
+      allow get: if isValidId(productId)
+        && (resource.data.status == 'published' || isOwner() || canDirReadProduct());
+      allow list: if resource.data.status == 'published'
+        || isOwner()
+        || hasDirPerm('products', 'view')
+        || hasDirPerm('invoices', 'view')
+        || hasDirPerm('packagingMaterials', 'view');
+      allow create: if isValidId(productId)
+        && (can('products', 'create'))
+        && isValidProduct(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(productId)
+        && isValidProduct(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (
+          isOwner()
+          || hasDirPerm('products', 'edit')
+          || (canDirAdjustStock()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockQuantity', 'availabilityStatus', 'variants', 'updatedAt']))
+        );
+      allow delete: if isValidId(productId) && isOwner();
+    }
+
+    match /productPricing/{productId} {
+      function isValidProductPricing(d) {
+        return d.keys().hasAll([
+            'id', 'productId', 'productSku', 'productName',
+            'wholesaleEnabled', 'wholesalePriceLkr', 'wholesaleMinQty',
+            'bulkEnabled', 'bulkTiers', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'productId', 'productSku', 'productName',
+            'wholesaleEnabled', 'wholesalePriceLkr', 'wholesaleMinQty',
+            'bulkEnabled', 'bulkTiers',
+            'specialPriceEnabled', 'specialPriceLkr', 'specialPriceStartDate', 'specialPriceEndDate', 'specialPriceLabel',
+            'quotationEnabled', 'quotationPriceLkr', 'quotationNotes',
+            'variantOverrides', 'notes',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == productId
+          && d.productId == productId
+          && isStr(d.productSku, 1, 64)
+          && isStr(d.productName, 1, 200)
+          && d.wholesaleEnabled is bool
+          && isNum(d.wholesalePriceLkr, 0, 100000000)
+          && (!d.wholesaleEnabled || d.wholesalePriceLkr > 0)
+          && isNum(d.wholesaleMinQty, 1, 100000)
+          && d.bulkEnabled is bool
+          && isListMax(d.bulkTiers, 20)
+          && (!d.bulkEnabled || d.bulkTiers.size() >= 1)
+          && optBool(d, 'specialPriceEnabled')
+          && optNum(d, 'specialPriceLkr', 0, 100000000)
+          && (!('specialPriceEnabled' in d) || !d.specialPriceEnabled || (('specialPriceLkr' in d) && d.specialPriceLkr > 0))
+          && optStr(d, 'specialPriceStartDate', 20)
+          && optStr(d, 'specialPriceEndDate', 20)
+          && optStr(d, 'specialPriceLabel', 80)
+          && optBool(d, 'quotationEnabled')
+          && optNum(d, 'quotationPriceLkr', 0, 100000000)
+          && (!('quotationEnabled' in d) || !d.quotationEnabled || (('quotationPriceLkr' in d) && d.quotationPriceLkr > 0))
+          && optStr(d, 'quotationNotes', 400)
+          && (!('variantOverrides' in d) || (d.variantOverrides is map && d.variantOverrides.size() <= 40))
+          && optStr(d, 'notes', 500)
+          && optStrR(d, 'updatedByUid', 1, 128)
+          && optStrR(d, 'updatedByEmail', 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(productId) && (can('pricing', 'view'));
+      allow list: if can('pricing', 'view');
+      allow create: if isValidId(productId)
+        && isValidProductPricing(request.resource.data)
+        && freshTime(request.resource.data)
+        && (can('pricing', 'create') || hasDirPerm('pricing', 'edit'));
+      allow update: if isValidId(productId)
+        && isValidProductPricing(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (can('pricing', 'edit'));
+      allow delete: if isValidId(productId) && isOwner();
+    }
+
+    match /specialQuotations/{quoteId} {
+      function isValidSpecialQuotation(d) {
+        return d.keys().hasAll([
+            'id', 'productId', 'productSku', 'productName',
+            'customerName', 'arrangementLabel', 'unitPriceLkr', 'minQty',
+            'active', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'productId', 'productSku', 'productName', 'variantId', 'variantLabel',
+            'customerId', 'customerName', 'customerEmail', 'customerPhone',
+            'arrangementLabel', 'unitPriceLkr', 'minQty',
+            'validFrom', 'validUntil', 'active', 'notes',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == quoteId
+          && d.productId is string && isValidId(d.productId)
+          && isStr(d.productSku, 1, 64)
+          && isStr(d.productName, 1, 200)
+          && optStr(d, 'variantId', 80)
+          && optStr(d, 'variantLabel', 120)
+          && optStr(d, 'customerId', 128)
+          && isStr(d.customerName, 2, 120)
+          && optStr(d, 'customerEmail', 160)
+          && optStr(d, 'customerPhone', 40)
+          && isStr(d.arrangementLabel, 2, 120)
+          && d.unitPriceLkr is number && d.unitPriceLkr > 0 && d.unitPriceLkr <= 100000000
+          && isNum(d.minQty, 1, 100000)
+          && optStr(d, 'validFrom', 20)
+          && optStr(d, 'validUntil', 20)
+          && d.active is bool
+          && optStr(d, 'notes', 400)
+          && optStrR(d, 'createdByUid', 1, 128)
+          && optStrR(d, 'createdByEmail', 3, 160)
+          && optStrR(d, 'updatedByUid', 1, 128)
+          && optStrR(d, 'updatedByEmail', 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(quoteId) && (can('pricing', 'view'));
+      allow list: if can('pricing', 'view');
+      allow create: if isValidId(quoteId)
+        && isValidSpecialQuotation(request.resource.data)
+        && freshTime(request.resource.data)
+        && (can('pricing', 'create'));
+      allow update: if isValidId(quoteId)
+        && isValidSpecialQuotation(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (can('pricing', 'edit'));
+      allow delete: if isValidId(quoteId) && isOwner();
+    }
+
+    match /categories/{categoryId} {
+      function isValidCategory(d) {
+        return d.keys().hasAll([
+            'id', 'slug', 'name', 'subtitle', 'description', 'itemCountLabel',
+            'ctaLabel', 'displayOrder', 'enabled', 'showOnHomepage', 'status',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == categoryId
+          && isStr(d.slug, 1, 128)
+          && isStr(d.name, 1, 120)
+          && isStrMax(d.subtitle, 160)
+          && isStrMax(d.description, 1000)
+          && isStrMax(d.itemCountLabel, 80)
+          && isStrMax(d.ctaLabel, 80)
+          && isNum(d.displayOrder, 0, 100000000)
+          && d.enabled is bool
+          && d.showOnHomepage is bool
+          && (d.status in ['draft', 'published', 'archived'])
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(categoryId) && (resource.data.status == 'published' || can('categories', 'view'));
+      allow list: if resource.data.status == 'published' || can('categories', 'view');
+      allow create: if isValidId(categoryId)
+        && (can('categories', 'create'))
+        && isValidCategory(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(categoryId)
+        && (can('categories', 'edit'))
+        && isValidCategory(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(categoryId) && isOwner();
+    }
+
+    match /brands/{brandId} {
+      function isValidBrand(d) {
+        return d.keys().hasAll([
+            'id', 'slug', 'name', 'tagline', 'specialty', 'description',
+            'countryOrigin', 'primaryCategory', 'featured', 'enabled',
+            'displayOrder', 'status', 'createdAt', 'updatedAt'
+          ])
+          && d.id == brandId
+          && isStr(d.slug, 1, 128)
+          && isStr(d.name, 1, 120)
+          && isStrMax(d.tagline, 160)
+          && isStrMax(d.specialty, 200)
+          && isStrMax(d.description, 2000)
+          && isStrMax(d.countryOrigin, 120)
+          && isStr(d.primaryCategory, 1, 120)
+          && d.featured is bool
+          && d.enabled is bool
+          && isNum(d.displayOrder, 0, 100000000)
+          && (d.status in ['draft', 'published', 'archived'])
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(brandId) && (resource.data.status == 'published' || can('brands', 'view'));
+      allow list: if resource.data.status == 'published' || can('brands', 'view');
+      allow create: if isValidId(brandId)
+        && (can('brands', 'create'))
+        && isValidBrand(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(brandId)
+        && (can('brands', 'edit'))
+        && isValidBrand(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(brandId) && isOwner();
+    }
+
+    match /collections/{collectionId} {
+      function isValidCollection(d) {
+        return d.keys().hasAll([
+            'id', 'slug', 'title', 'description', 'productIds', 'featured',
+            'displayOrder', 'status', 'createdAt', 'updatedAt'
+          ])
+          && d.id == collectionId
+          && isStr(d.slug, 1, 128)
+          && isStr(d.title, 1, 160)
+          && isStrMax(d.description, 2000)
+          && isListMax(d.productIds, 200)
+          && d.featured is bool
+          && isNum(d.displayOrder, 0, 100000000)
+          && (d.status in ['draft', 'published', 'archived'])
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(collectionId) && (resource.data.status == 'published' || can('collections', 'view'));
+      allow list: if resource.data.status == 'published' || can('collections', 'view');
+      allow create: if isValidId(collectionId)
+        && (can('collections', 'create'))
+        && isValidCollection(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(collectionId)
+        && (can('collections', 'edit'))
+        && isValidCollection(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(collectionId) && isOwner();
+    }
+
+    match /offers/{offerId} {
+      function isValidOffer(d) {
+        return d.keys().hasAll([
+            'id', 'slug', 'title', 'discountType', 'discountValue', 'targetType',
+            'targetIds', 'startDate', 'endDate', 'showOnHomepage', 'active',
+            'status', 'createdAt', 'updatedAt'
+          ])
+          && d.id == offerId
+          && isStr(d.slug, 1, 128)
+          && isStr(d.title, 1, 160)
+          && (d.discountType in ['percentage', 'fixed'])
+          && isNum(d.discountValue, 0, 100000000)
+          && (d.targetType in ['products', 'categories', 'brands'])
+          && isListMax(d.targetIds, 200)
+          && isStr(d.startDate, 4, 40)
+          && isStr(d.endDate, 4, 40)
+          && d.showOnHomepage is bool
+          && d.active is bool
+          && (d.status in ['draft', 'published', 'archived'])
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(offerId) && (resource.data.status == 'published' || can('offers', 'view'));
+      allow list: if resource.data.status == 'published' || can('offers', 'view');
+      allow create: if isValidId(offerId)
+        && (can('offers', 'create'))
+        && isValidOffer(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(offerId)
+        && (can('offers', 'edit'))
+        && isValidOffer(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(offerId) && isOwner();
+    }
+
+    match /homepageSections/{sectionId} {
+      function isValidHomepageSection(d) {
+        return d.keys().hasAll(['id', 'sectionKey', 'title', 'enabled', 'order', 'status', 'config', 'createdAt', 'updatedAt'])
+          && d.id == sectionId
+          && isStr(d.sectionKey, 1, 80)
+          && isStr(d.title, 1, 200)
+          && d.enabled is bool
+          && isNum(d.order, 0, 100000)
+          && (d.status in ['draft', 'published', 'archived'])
+          && d.config is map
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(sectionId) && (resource.data.status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+      allow create: if isValidId(sectionId) && isOwner()
+        && isValidHomepageSection(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(sectionId) && isOwner()
+        && isValidHomepageSection(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(sectionId) && isOwner();
+    }
+
+    match /websitePolicies/{policyId} {
+      function isValidPolicy(d) {
+        return d.keys().hasAll(['id', 'slug', 'title', 'content', 'displayOrder', 'status', 'createdAt', 'updatedAt'])
+          && d.id == policyId
+          && isStr(d.slug, 1, 128)
+          && isStr(d.title, 1, 160)
+          && isStrMax(d.content, 40000)
+          && isNum(d.displayOrder, 0, 100000)
+          && (d.status in ['draft', 'published', 'archived'])
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(policyId) && (resource.data.status == 'published' || isOwner());
+      allow list: if resource.data.status == 'published' || isOwner();
+      allow create: if isValidId(policyId) && isOwner()
+        && isValidPolicy(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(policyId) && isOwner()
+        && isValidPolicy(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(policyId) && isOwner();
+    }
+
+    match /socialLinks/{linkId} {
+      function isValidSocialLink(d) {
+        return d.keys().hasAll(['id', 'platform', 'label', 'url', 'enabled', 'order', 'createdAt', 'updatedAt'])
+          && d.id == linkId
+          && isStr(d.platform, 1, 60)
+          && isStr(d.label, 1, 80)
+          && isStr(d.url, 4, 500)
+          && d.enabled is bool
+          && isNum(d.order, 0, 100000)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(linkId) && (resource.data.enabled == true || isOwner());
+      allow list: if resource.data.enabled == true || isOwner();
+      allow create: if isValidId(linkId) && isOwner()
+        && isValidSocialLink(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(linkId) && isOwner()
+        && isValidSocialLink(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(linkId) && isOwner();
+    }
+
+    match /navigation/{docId} {
+      function isValidNavigation(d) {
+        return d.keys().hasAll(['id', 'headerItems', 'footerGroups', 'updatedAt'])
+          && d.id == 'main'
+          && isListMax(d.headerItems, 30)
+          && isListMax(d.footerGroups, 10)
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(docId) && (docId == 'main' || isOwner());
+      allow list: if isOwner();
+      allow create, update: if isValidId(docId) && isOwner()
+        && isValidNavigation(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwner();
+    }
+
+    match /contactSettings/{docId} {
+      function isValidContactSettings(d) {
+        return d.keys().hasAll([
+            'id', 'whatsappNumber', 'whatsappDisplay', 'email', 'supportEmail',
+            'officeAddress', 'city', 'province', 'country', 'businessHours',
+            'primaryBank', 'secondaryBank', 'updatedAt'
+          ])
+          && d.id == 'main'
+          && isStr(d.whatsappNumber, 5, 30)
+          && isStr(d.whatsappDisplay, 5, 40)
+          && optStr(d, 'companyHotline', 40)
+          && optStr(d, 'koreanOwnerPhone', 40)
+          && optStr(d, 'primaryPhone', 40)
+          && optStr(d, 'secondaryPhone', 40)
+          && optList(d, 'contactNumbers', 20)
+          && isStr(d.email, 5, 120)
+          && isStr(d.supportEmail, 5, 120)
+          && isStr(d.officeAddress, 2, 400)
+          && isStr(d.city, 1, 100)
+          && isStr(d.province, 1, 100)
+          && isStr(d.country, 1, 100)
+          && isStr(d.businessHours, 2, 200)
+          && d.primaryBank is map
+          && d.secondaryBank is map
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(docId) && (docId == 'main' || isOwner());
+      allow list: if isOwner();
+      allow create, update: if docId == 'main' && isOwner()
+        && isValidContactSettings(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwner();
+    }
+
+    match /footerSettings/{docId} {
+      function isValidFooterSettings(d) {
+        return d.keys().hasAll(['id', 'companyDescription', 'legalEntity', 'registrationNo', 'copyrightText', 'paymentBadges', 'updatedAt'])
+          && d.id == 'main'
+          && isStr(d.companyDescription, 1, 1000)
+          && isStr(d.legalEntity, 2, 200)
+          && isStr(d.registrationNo, 1, 80)
+          && isStr(d.copyrightText, 1, 300)
+          && isListMax(d.paymentBadges, 15)
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(docId) && (docId == 'main' || isOwner());
+      allow list: if isOwner();
+      allow create, update: if isValidId(docId) && isOwner()
+        && isValidFooterSettings(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwner();
+    }
+
+    match /websiteSettings/{docId} {
+      function isValidWebsiteSettings(d) {
+        return d.keys().hasAll(['id', 'websiteName', 'logoUrl', 'announcementEnabled', 'announcementText', 'currencyCode', 'currencySymbol', 'sitePublished', 'updatedAt'])
+          && d.id == 'main'
+          && isStr(d.websiteName, 1, 120)
+          && isStr(d.logoUrl, 1, 8000)
+          && d.announcementEnabled is bool
+          && isStrMax(d.announcementText, 300)
+          && isStr(d.currencyCode, 2, 10)
+          && isStr(d.currencySymbol, 1, 10)
+          && d.sitePublished is bool
+          && optBool(d, 'holidaySnowEnabled')
+          && optNum(d, 'holidaySnowIntensity', 1, 100)
+          && optNum(d, 'holidaySnowSpeed', 0.25, 4)
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(docId) && (docId == 'main' || isOwner());
+      allow list: if isOwner();
+      allow create, update: if isValidId(docId) && isOwner()
+        && isValidWebsiteSettings(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwner();
+    }
+
+    match /seoSettings/{docId} {
+      function isValidSeoSettings(d) {
+        return d.keys().hasAll(['id', 'defaultMetaTitle', 'defaultMetaDescription', 'updatedAt'])
+          && d.id == 'main'
+          && isStr(d.defaultMetaTitle, 1, 180)
+          && isStr(d.defaultMetaDescription, 1, 500)
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(docId) && (docId == 'main' || isOwner());
+      allow list: if isOwner();
+      allow create, update: if isValidId(docId) && isOwner()
+        && isValidSeoSettings(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwner();
+    }
+
+    match /mediaLibrary/{mediaId} {
+      function isValidMediaItem(d) {
+        return d.keys().hasAll(['id', 'name', 'altText', 'url', 'mediaType', 'createdAt', 'updatedAt'])
+          && d.id == mediaId
+          && isStr(d.name, 1, 200)
+          && isStrMax(d.altText, 300)
+          && isStr(d.url, 4, 8000)
+          && isStr(d.mediaType, 1, 60)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow read: if isOwner();
+      allow create: if isValidId(mediaId) && isOwner()
+        && isValidMediaItem(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(mediaId) && isOwner()
+        && isValidMediaItem(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(mediaId) && isOwner();
+    }
+
+    match /publicMedia/{mediaId} {
+      function isValidPublicMedia(d) {
+        return d.keys().hasAll(['id', 'contentType', 'dataBase64', 'sizeBytes', 'updatedAt'])
+          && d.keys().hasOnly(['id', 'contentType', 'dataBase64', 'sizeBytes', 'updatedAt'])
+          && d.id == mediaId
+          && d.contentType is string && d.contentType.matches('^image/(webp|jpeg|jpg|png|gif|avif)$')
+          && isStr(d.dataBase64, 16, 900000)
+          && isNum(d.sizeBytes, 0, 1000000)
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(mediaId);
+      allow list: if isOwner();
+      allow create, update: if isValidId(mediaId) && isOwner()
+        && isValidPublicMedia(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(mediaId) && isOwner();
+    }
+
+    match /adminUsers/{uid} {
+      function isValidAdminUser(d) {
+        return d.keys().hasAll(['uid', 'email', 'role', 'active', 'createdAt', 'updatedAt'])
+          && d.uid == uid
+          && isStrMax(d.email, 160)
+          && d.role == 'owner'
+          && d.active is bool
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow read: if isOwner();
+      allow create: if uid == 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3' && isOwner()
+        && isValidAdminUser(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if uid == 'ZQEOjsH02zPEHpF8YHozBbz0QlJ3' && isOwner()
+        && isValidAdminUser(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(uid) && isOwner();
+    }
+
+    match /workspaceAccess/{docId} {
+      function isValidWorkspaceAccess(d) {
+        return d.keys().hasAll(['id', 'role', 'email', 'displayName', 'active', 'updatedAt'])
+          && d.keys().hasOnly(['id', 'role', 'email', 'displayName', 'active', 'updatedAt'])
+          && d.id == docId && docId == 'director'
+          && d.role == 'director'
+          && isStr(d.email, 5, 160)
+          && isStr(d.displayName, 1, 120)
+          && d.active is bool
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(docId) && request.auth != null && (
+        isOwner()
+        || (docId == 'director' && resource.data.active == true && request.auth.token.email == resource.data.email)
+      );
+      allow list: if isOwner();
+      allow create, update: if isValidId(docId) && isOwner()
+        && isValidWorkspaceAccess(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwner();
+    }
+
+    match /directorProfiles/{uid} {
+      function isValidDirectorProfile(d) {
+        return d.keys().hasAll([
+            'uid', 'email', 'displayName', 'role', 'active',
+            'permissions', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'uid', 'email', 'displayName', 'role', 'active', 'phone',
+            'department', 'notes', 'permissions', 'createdByUid', 'createdByEmail',
+            'lastLoginAt', 'createdAt', 'updatedAt'
+          ])
+          && d.uid == uid
+          && isStr(d.email, 5, 160)
+          && isStr(d.displayName, 1, 120)
+          && d.role == 'director'
+          && d.active is bool
+          && optStr(d, 'phone', 40)
+          && optStr(d, 'department', 80)
+          && optStr(d, 'notes', 500)
+          && d.permissions is map
+          && d.permissions.users.view == false
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 5, 160)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(uid) && (isOwner() || (request.auth != null && request.auth.uid == uid));
+      allow list: if isOwner();
+      allow create: if isValidId(uid) && isOwner()
+        && isValidDirectorProfile(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(uid) && isOwner()
+        && isValidDirectorProfile(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(uid) && isOwner();
+    }
+
+    match /orders/{orderId} {
+      function isValidOrderRecord(d) {
+        return d.keys().hasAll([
+            'orderId', 'customerId', 'customerName', 'customerEmail', 'customerPhone',
+            'district', 'city', 'addressLine', 'subtotal', 'shippingFee', 'discount',
+            'total', 'paymentMethod', 'paymentStatus', 'orderStatus', 'itemCount',
+            'items', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'orderId', 'customerId', 'customerName', 'customerEmail', 'customerPhone',
+            'district', 'city', 'addressLine', 'postalCode', 'deliveryNotes', 'couponCode',
+            'subtotal', 'shippingFee', 'discount', 'total', 'paymentMethod', 'paymentStatus',
+            'orderStatus', 'stockDeducted', 'itemCount', 'source', 'internalNotes', 'assignedToUid',
+            'assignedToName', 'items', 'createdAt', 'updatedAt'
+          ])
+          && d.orderId == orderId
+          && isStr(d.customerId, 1, 128)
+          && isStr(d.customerName, 2, 120)
+          && isStr(d.customerEmail, 3, 160)
+          && isStr(d.customerPhone, 5, 40)
+          && isStr(d.district, 1, 60)
+          && isStr(d.city, 1, 80)
+          && isStr(d.addressLine, 2, 300)
+          && optStr(d, 'postalCode', 20)
+          && optStr(d, 'deliveryNotes', 500)
+          && optStr(d, 'couponCode', 32)
+          && optBool(d, 'stockDeducted')
+          && optStr(d, 'internalNotes', 600)
+          && (!('source' in d) || (d.source in ['website', 'manual', 'whatsapp']))
+          && isNum(d.subtotal, 0, 100000000)
+          && isNum(d.shippingFee, 0, 10000000)
+          && isNum(d.discount, 0, 100000000)
+          && isNum(d.total, 0, 100000000)
+          && (d.paymentMethod in ['cod', 'bank_transfer'])
+          && (d.paymentStatus in ['pending', 'cash_on_delivery', 'awaiting_transfer'])
+          && (d.orderStatus in ['pending', 'confirmed', 'processing', 'ready_for_dispatch', 'shipped', 'delivered', 'cancelled'])
+          && isNum(d.itemCount, 1, 500)
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(orderId) && (can('orders', 'view'));
+      allow list: if can('orders', 'view');
+      allow create: if isValidId(orderId)
+        && isValidOrderRecord(request.resource.data)
+        && freshTime(request.resource.data)
+        && (
+          (request.resource.data.orderStatus == 'pending' && request.resource.data.source == 'website')
+          || isOwner()
+          || hasDirPerm('orders', 'create')
+        );
+      allow update: if isValidId(orderId)
+        && isValidOrderRecord(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (
+          isOwner()
+          || hasDirPerm('orders', 'approve')
+          || (hasDirPerm('orders', 'edit') && request.resource.data.paymentStatus == resource.data.paymentStatus)
+        );
+      allow delete: if isValidId(orderId) && isOwner();
+    }
+
+    match /inventory/{invId} {
+      function isValidInventoryItem(d) {
+        return d.keys().hasAll(['id', 'productId', 'sku', 'productName', 'currentStock', 'reorderLevel', 'warehouseLocation', 'status', 'createdAt', 'updatedAt'])
+          && d.id == invId
+          && isStr(d.productId, 1, 128)
+          && isStr(d.sku, 1, 64)
+          && isStr(d.productName, 1, 200)
+          && isNum(d.currentStock, 0, 100000000)
+          && isNum(d.reorderLevel, 0, 100000000)
+          && isStr(d.warehouseLocation, 1, 120)
+          && (d.status in ['healthy', 'low_stock', 'out_of_stock'])
+          && (!('variantCosts' in d) || d.variantCosts is map)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      function canDirWriteInventory(isCreate) {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return hasActiveDirector() && (
+          (('inventory' in p.permissions) && p.permissions.inventory.view == true && ((isCreate && p.permissions.inventory.create == true) || p.permissions.inventory.edit == true))
+          || (('orders' in p.permissions) && p.permissions.orders.view == true && (p.permissions.orders.create == true || p.permissions.orders.edit == true || p.permissions.orders.approve == true))
+          || (('purchaseOrders' in p.permissions) && p.permissions.purchaseOrders.view == true && p.permissions.purchaseOrders.approve == true)
+          || (('returns' in p.permissions) && p.permissions.returns.view == true && p.permissions.returns.approve == true)
+          || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && (p.permissions.walkInSales.create == true || p.permissions.walkInSales.edit == true))
+        );
+      }
+
+      function canDirReadInvGet() {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return hasActiveDirector() && (
+          (('inventory' in p.permissions) && p.permissions.inventory.view == true)
+          || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true)
+          || (('finance' in p.permissions) && p.permissions.finance.view == true)
+          || (('orders' in p.permissions) && p.permissions.orders.view == true && (p.permissions.orders.edit == true || p.permissions.orders.approve == true))
+          || (('purchaseOrders' in p.permissions) && p.permissions.purchaseOrders.view == true && p.permissions.purchaseOrders.approve == true)
+          || (('returns' in p.permissions) && p.permissions.returns.view == true && p.permissions.returns.approve == true)
+        );
+      }
+
+      allow get: if isValidId(invId) && (isOwner() || canDirReadInvGet());
+      allow list: if can('inventory', 'view') || hasDirPerm('walkInSales', 'view') || hasDirPerm('finance', 'view');
+      allow create: if isValidId(invId)
+        && isValidInventoryItem(request.resource.data)
+        && freshTime(request.resource.data)
+        && (
+          isOwner()
+          || (canDirWriteInventory(true)
+            && (!('unitCostLkr' in request.resource.data) || request.resource.data.unitCostLkr == 0)
+            && (!('variantCosts' in request.resource.data) || request.resource.data.variantCosts.size() == 0))
+        );
+      allow update: if isValidId(invId)
+        && isValidInventoryItem(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (
+          isOwner()
+          || (canDirWriteInventory(false)
+            && ((!('unitCostLkr' in resource.data) && (!('unitCostLkr' in request.resource.data) || request.resource.data.unitCostLkr == 0))
+              || ('unitCostLkr' in request.resource.data && 'unitCostLkr' in resource.data && request.resource.data.unitCostLkr == resource.data.unitCostLkr))
+            && ((!('variantCosts' in resource.data) && (!('variantCosts' in request.resource.data) || request.resource.data.variantCosts.size() == 0))
+              || ('variantCosts' in request.resource.data && 'variantCosts' in resource.data && request.resource.data.variantCosts == resource.data.variantCosts)))
+        );
+      allow delete: if isValidId(invId) && isOwner();
+    }
+
+    match /stockMovements/{movId} {
+      function isValidStockMovement(d) {
+        return d.keys().hasAll([
+            'id', 'productId', 'productName', 'sku', 'movementType',
+            'quantityDelta', 'previousStock', 'newStock', 'reason',
+            'actorUid', 'actorEmail', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'productId', 'productName', 'sku', 'movementType',
+            'quantityDelta', 'previousStock', 'newStock', 'reason',
+            'referenceId', 'actorUid', 'actorEmail', 'createdAt'
+          ])
+          && d.id == movId
+          && isStr(d.productId, 1, 128)
+          && isStr(d.productName, 1, 200)
+          && isStr(d.sku, 1, 64)
+          && (d.movementType in ['stock_in', 'stock_out', 'adjustment', 'order_deduction', 'return_restock'])
+          && isNum(d.quantityDelta, -100000, 100000) && d.quantityDelta != 0
+          && isNum(d.previousStock, 0, 100000000)
+          && isNum(d.newStock, 0, 100000000)
+          && isStr(d.reason, 1, 300)
+          && optStr(d, 'referenceId', 128)
+          && d.actorUid == request.auth.uid
+          && isStr(d.actorEmail, 3, 160)
+          && d.createdAt is timestamp;
+      }
+
+      function canDirCreateMovement() {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return hasActiveDirector() && (
+          (('inventory' in p.permissions) && p.permissions.inventory.view == true && p.permissions.inventory.edit == true)
+          || (('orders' in p.permissions) && p.permissions.orders.view == true && (p.permissions.orders.create == true || p.permissions.orders.edit == true || p.permissions.orders.approve == true))
+          || (('purchaseOrders' in p.permissions) && p.permissions.purchaseOrders.view == true && p.permissions.purchaseOrders.approve == true)
+          || (('returns' in p.permissions) && p.permissions.returns.view == true && p.permissions.returns.approve == true)
+          || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && (p.permissions.walkInSales.create == true || p.permissions.walkInSales.edit == true))
+        );
+      }
+
+      allow get: if isValidId(movId) && (can('inventory', 'view'));
+      allow list: if can('inventory', 'view');
+      allow create: if isValidId(movId)
+        && request.auth != null
+        && isValidStockMovement(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (isOwner() || canDirCreateMovement());
+      allow update, delete: if false;
+    }
+
+    match /suppliers/{supId} {
+      function isValidSupplier(d) {
+        return d.keys().hasAll(['id', 'companyName', 'country', 'status', 'createdAt', 'updatedAt'])
+          && d.id == supId
+          && isStr(d.companyName, 2, 160)
+          && isStr(d.country, 1, 80)
+          && (d.status in ['active', 'paused'])
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(supId) && (can('suppliers', 'view') || hasDirPerm('packagingMaterials', 'view'));
+      allow list: if can('suppliers', 'view') || hasDirPerm('packagingMaterials', 'view');
+      allow create: if isValidId(supId)
+        && isValidSupplier(request.resource.data)
+        && freshTime(request.resource.data)
+        && (can('suppliers', 'create'));
+      allow update: if isValidId(supId)
+        && isValidSupplier(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (can('suppliers', 'edit'));
+      allow delete: if isValidId(supId) && isOwner();
+    }
+
+    match /purchaseOrders/{poId} {
+      function isValidPurchaseOrder(d) {
+        return d.keys().hasAll([
+            'id', 'poNumber', 'supplierId', 'supplierName', 'status', 'freightMethod',
+            'subtotalLkr', 'shippingCostLkr', 'totalLkr', 'items',
+            'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == poId
+          && isStr(d.poNumber, 1, 60)
+          && isStr(d.supplierId, 1, 128)
+          && isStr(d.supplierName, 1, 160)
+          && (d.status in ['draft', 'ordered', 'partially_received', 'received', 'cancelled'])
+          && (d.freightMethod in ['air_freight', 'sea_freight', 'local'])
+          && isNum(d.subtotalLkr, 0, 100000000)
+          && isNum(d.shippingCostLkr, 0, 100000000)
+          && isNum(d.totalLkr, 0, 100000000)
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(poId) && (can('purchaseOrders', 'view'));
+      allow list: if can('purchaseOrders', 'view');
+      allow create: if isValidId(poId) && request.auth != null
+        && isValidPurchaseOrder(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data)
+        && (can('purchaseOrders', 'create'));
+      allow update: if isValidId(poId)
+        && isValidPurchaseOrder(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data)
+        && (can('purchaseOrders', 'edit') || hasDirPerm('purchaseOrders', 'approve'));
+      allow delete: if isValidId(poId) && isOwner();
+    }
+
+    match /customers/{custId} {
+      function isValidCustomerRecord(d) {
+        return d.keys().hasAll([
+            'id', 'name', 'phone', 'district', 'city', 'totalOrders',
+            'totalSpentLkr', 'loyaltyTier', 'createdAt', 'updatedAt'
+          ])
+          && d.id == custId
+          && isStr(d.name, 2, 120)
+          && isStr(d.phone, 5, 40)
+          && optStr(d, 'normalizedMobile', 40)
+          && isStr(d.district, 1, 60)
+          && isStr(d.city, 1, 80)
+          && isNum(d.totalOrders, 0, 1000000)
+          && isNum(d.totalSpentLkr, 0, 100000000)
+          && optNum(d, 'walkInOrders', 0, 1000000)
+          && optNum(d, 'walkInSpentLkr', 0, 100000000)
+          && optNum(d, 'outstandingBalanceLkr', 0, 100000000)
+          && (!('customerSource' in d) || (d.customerSource in ['website', 'walk_in', 'omnichannel']))
+          && (!('customerClassification' in d) || (d.customerClassification in ['retail', 'wholesale']))
+          && (d.loyaltyTier in ['standard', 'silver', 'vip'])
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      function canDirCustomer(act) {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return hasActiveDirector() && (
+          (('customers' in p.permissions) && p.permissions.customers.view == true && (act == 'view' || p.permissions.customers[act] == true))
+          || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && (act == 'view' || p.permissions.walkInSales.create == true || p.permissions.walkInSales.edit == true))
+          || (act == 'view' && ('invoices' in p.permissions) && p.permissions.invoices.view == true)
+          || (('orders' in p.permissions) && p.permissions.orders.view == true && (p.permissions.orders.create == true || p.permissions.orders.edit == true || p.permissions.orders.approve == true))
+        );
+      }
+
+      allow get: if isValidId(custId) && (isOwner() || canDirCustomer('view'));
+      allow list: if can('customers', 'view') || hasDirPerm('walkInSales', 'view') || hasDirPerm('invoices', 'view');
+      allow create: if isValidId(custId)
+        && isValidCustomerRecord(request.resource.data)
+        && freshTime(request.resource.data)
+        && (isOwner() || canDirCustomer('create'));
+      allow update: if isValidId(custId)
+        && isValidCustomerRecord(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (isOwner() || canDirCustomer('edit'));
+      allow delete: if isValidId(custId) && isOwner();
+    }
+
+    match /returns/{retId} {
+      function isValidReturnRecord(d) {
+        return d.keys().hasAll(['id', 'orderId', 'customerName', 'productId', 'productName', 'quantity', 'refundAmountLkr', 'reason', 'restockInventory', 'status', 'createdAt', 'updatedAt'])
+          && d.id == retId
+          && isStr(d.orderId, 1, 80)
+          && isStr(d.customerName, 1, 120)
+          && isStr(d.productId, 1, 128)
+          && optStr(d, 'sku', 64)
+          && isStr(d.productName, 1, 200)
+          && optStr(d, 'variantId', 128)
+          && optStr(d, 'variantLabel', 160)
+          && isNum(d.quantity, 1, 500)
+          && isNum(d.refundAmountLkr, 0, 100000000)
+          && isStr(d.reason, 2, 300)
+          && d.restockInventory is bool
+          && (d.status in ['requested', 'approved', 'rejected', 'refunded'])
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(retId) && (can('returns', 'view'));
+      allow list: if can('returns', 'view');
+      allow create: if isValidId(retId)
+        && isValidReturnRecord(request.resource.data)
+        && freshTime(request.resource.data)
+        && (can('returns', 'create'));
+      allow update: if isValidId(retId)
+        && isValidReturnRecord(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (
+          isOwner()
+          || hasDirPerm('returns', 'approve')
+          || (hasDirPerm('returns', 'edit')
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.refundAmountLkr == resource.data.refundAmountLkr
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['operationalRecommendation', 'operationalNotes', 'resolutionNotes', 'handledByEmail', 'updatedAt']))
+        );
+      allow delete: if isValidId(retId) && isOwner();
+    }
+
+    match /coupons/{couponId} {
+      function isValidCouponRecord(d) {
+        return d.keys().hasAll(['id', 'code', 'discountType', 'discountValue', 'active', 'createdAt', 'updatedAt'])
+          && d.id == couponId && d.code == couponId
+          && isStr(d.code, 3, 32)
+          && (d.discountType in ['percentage', 'fixed'])
+          && isNum(d.discountValue, 0, 100000000)
+          && d.active is bool
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(couponId);
+      allow list: if can('coupons', 'view');
+      allow create: if isValidId(couponId)
+        && isValidCouponRecord(request.resource.data)
+        && freshTime(request.resource.data)
+        && (can('coupons', 'create'));
+      allow update: if isValidId(couponId)
+        && isValidCouponRecord(request.resource.data)
+        && keepTime(request.resource.data, resource.data)
+        && (can('coupons', 'edit'));
+      allow delete: if isValidId(couponId) && isOwner();
+    }
+
+    match /notifications/{ntfId} {
+      function isValidNotification(d) {
+        return d.keys().hasAll(['id', 'title', 'message', 'category', 'severity', 'targetRole', 'read', 'createdAt'])
+          && d.keys().hasOnly(['id', 'title', 'message', 'category', 'severity', 'targetRole', 'read', 'linkHref', 'createdAt'])
+          && d.id == ntfId
+          && isStr(d.title, 1, 140)
+          && isStr(d.message, 1, 400)
+          && (d.category in ['order', 'stock', 'return', 'purchase', 'payment', 'security', 'system'])
+          && (d.severity in ['info', 'warning', 'critical'])
+          && (d.targetRole in ['all', 'owner', 'director'])
+          && d.read is bool
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(ntfId) && (can('notifications', 'view'));
+      allow list: if can('notifications', 'view');
+      allow create: if isValidId(ntfId)
+        && isValidNotification(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (
+          isOwner()
+          || hasActiveDirector()
+          || (
+            ntfId.matches('^ord_.+$')
+            && request.resource.data.category == 'order'
+            && request.resource.data.severity == 'info'
+            && request.resource.data.targetRole == 'all'
+            && request.resource.data.read == false
+            && (!('linkHref' in request.resource.data) || request.resource.data.linkHref == '/orders')
+            && existsAfter(/databases/$(database)/documents/orders/$(ntfId.replace('^ord_', '')))
+            && getAfter(/databases/$(database)/documents/orders/$(ntfId.replace('^ord_', ''))).data.source == 'website'
+            && getAfter(/databases/$(database)/documents/orders/$(ntfId.replace('^ord_', ''))).data.orderStatus == 'pending'
+          )
+        );
+      allow update: if isValidId(ntfId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read is bool
+        && (can('notifications', 'edit'));
+      allow delete: if isValidId(ntfId) && isOwner();
+    }
+
+    match /salesTransactions/{txId} {
+      function isValidSalesTransaction(d) {
+        return d.keys().hasAll(['id', 'orderId', 'customerName', 'amountLkr', 'paymentMethod', 'paymentStatus', 'transactionDate', 'createdAt'])
+          && d.id == txId
+          && isStr(d.orderId, 1, 80)
+          && isStr(d.customerName, 1, 120)
+          && isNum(d.amountLkr, 0, 100000000)
+          && isStr(d.paymentMethod, 1, 30)
+          && (d.paymentStatus in ['paid', 'partially_paid', 'unpaid', 'pending', 'refunded'])
+          && (!('channel' in d) || (d.channel in ['website', 'manual', 'whatsapp', 'walk_in_office']))
+          && isStr(d.transactionDate, 4, 30)
+          && d.createdAt is timestamp;
+      }
+
+      function canDirWriteTx(isCreate) {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return hasActiveDirector() && (
+          (('orders' in p.permissions) && p.permissions.orders.view == true && ((isCreate && p.permissions.orders.create == true) || p.permissions.orders.edit == true || p.permissions.orders.approve == true))
+          || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && ((isCreate && p.permissions.walkInSales.create == true) || p.permissions.walkInSales.edit == true))
+          || (('finance' in p.permissions) && p.permissions.finance.view == true && ((isCreate && p.permissions.finance.create == true) || (!isCreate && p.permissions.finance.edit == true)))
+        );
+      }
+
+      allow get: if isValidId(txId) && (can('finance', 'view'));
+      allow list: if can('finance', 'view');
+      allow create: if isValidId(txId)
+        && isValidSalesTransaction(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (isOwner() || canDirWriteTx(true));
+      allow update: if isValidId(txId)
+        && isValidSalesTransaction(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (isOwner() || canDirWriteTx(false));
+      allow delete: if isValidId(txId) && isOwner();
+    }
+
+    match /walkInSales/{saleId} {
+      function isValidWalkInSale(d) {
+        return d.keys().hasAll([
+            'saleId', 'channel', 'customerType', 'customerName', 'customerPhone',
+            'subtotalLkr', 'discountLkr', 'finalPayableLkr', 'amountPaidLkr',
+            'cashTenderedLkr', 'changeDueLkr', 'outstandingBalanceLkr',
+            'paymentMethod', 'paymentStatus', 'paymentHistory', 'saleStatus',
+            'itemCount', 'stockDeducted', 'items', 'recordedByUid',
+            'recordedByEmail', 'saleDate', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'saleId', 'channel', 'customerType', 'customerId', 'customerName',
+            'customerPhone', 'customerEmail', 'subtotalLkr', 'discountLkr',
+            'finalPayableLkr', 'amountPaidLkr', 'cashTenderedLkr', 'changeDueLkr',
+            'outstandingBalanceLkr', 'paymentMethod', 'paymentStatus',
+            'paymentReference', 'paymentNotes', 'paymentHistory', 'saleStatus',
+            'itemCount', 'stockDeducted', 'items', 'recordedByUid',
+            'recordedByEmail', 'saleDate', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && d.saleId == saleId
+          && d.channel == 'walk_in_office'
+          && (d.customerType in ['registered', 'guest'])
+          && optStr(d, 'customerId', 128)
+          && isStr(d.customerName, 1, 120)
+          && isStr(d.customerPhone, 1, 40)
+          && optStr(d, 'customerEmail', 160)
+          && isNum(d.subtotalLkr, 0, 100000000)
+          && isNum(d.discountLkr, 0, 100000000)
+          && isNum(d.finalPayableLkr, 0, 100000000)
+          && d.amountPaidLkr is number && d.amountPaidLkr >= 0 && d.amountPaidLkr <= d.finalPayableLkr
+          && isNum(d.cashTenderedLkr, 0, 100000000)
+          && isNum(d.changeDueLkr, 0, 100000000)
+          && isNum(d.outstandingBalanceLkr, 0, 100000000)
+          && (d.paymentMethod in ['cash', 'bank_transfer', 'card', 'other'])
+          && (d.paymentStatus in ['paid', 'partially_paid', 'unpaid'])
+          && optStr(d, 'paymentReference', 100)
+          && optStr(d, 'paymentNotes', 400)
+          && isListMax(d.paymentHistory, 100)
+          && (d.saleStatus in ['completed', 'voided'])
+          && isNum(d.itemCount, 1, 10000)
+          && d.stockDeducted is bool
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+          && isStr(d.recordedByUid, 1, 128)
+          && isStr(d.recordedByEmail, 3, 160)
+          && isStr(d.saleDate, 4, 20)
+          && optStr(d, 'notes', 400)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(saleId) && (can('walkInSales', 'view') || hasDirPerm('finance', 'view'));
+      allow list: if can('walkInSales', 'view') || hasDirPerm('finance', 'view');
+      allow create: if isValidId(saleId) && request.auth != null
+        && (can('walkInSales', 'create'))
+        && isValidWalkInSale(request.resource.data)
+        && request.resource.data.recordedByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(saleId)
+        && (can('walkInSales', 'edit'))
+        && isValidWalkInSale(request.resource.data)
+        && request.resource.data.recordedByUid == resource.data.recordedByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(saleId) && isOwner();
+    }
+
+    match /invoices/{invoiceId} {
+      function isValidInvoiceCommon(d) {
+        return d.keys().hasAll([
+            'id', 'invoiceNumber', 'isDraftNumber', 'status', 'issueDate', 'dueDate',
+            'paymentTerms', 'currency', 'customerSnapshot', 'items', 'itemCount',
+            'subtotalLkr', 'lineDiscountTotalLkr', 'invoiceDiscountType',
+            'invoiceDiscountValue', 'invoiceDiscountAmountLkr', 'taxRatePercent',
+            'taxAmountLkr', 'additionalChargeLkr', 'grandTotalLkr',
+            'createdByUid', 'createdByEmail', 'createdByRole', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'invoiceNumber', 'isDraftNumber', 'sequenceNumber', 'status',
+            'issueDate', 'dueDate', 'paymentTerms', 'currency', 'referenceCode',
+            'linkedOrderId', 'linkedWalkInSaleId', 'customerSource', 'customerId', 'customerSnapshot',
+            'items', 'itemCount', 'subtotalLkr', 'lineDiscountTotalLkr',
+            'invoiceDiscountType', 'invoiceDiscountValue', 'invoiceDiscountAmountLkr',
+            'taxRatePercent', 'taxAmountLkr', 'additionalChargeLkr', 'grandTotalLkr',
+            'amountPaidLkr', 'outstandingBalanceLkr', 'paymentCount', 'lastPaymentAt',
+            'notes', 'termsAndConditions', 'createdByUid', 'createdByEmail',
+            'createdByRole', 'updatedByUid', 'updatedByEmail',
+            'issuedAt', 'issuedByUid', 'issuedByEmail',
+            'sentAt', 'sentByUid', 'sentByEmail',
+            'cancelledAt', 'cancelledByUid', 'cancelledByEmail', 'cancellationReason',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == invoiceId
+          && isStr(d.invoiceNumber, 4, 48)
+          && d.isDraftNumber is bool
+          && (
+            (d.status == 'draft' && d.isDraftNumber == true && !('sequenceNumber' in d) && !('issuedAt' in d) && (!('amountPaidLkr' in d) || d.amountPaidLkr == 0))
+            || (d.status in ['issued', 'sent', 'partially_paid', 'paid', 'cancelled']
+              && d.isDraftNumber == false
+              && d.sequenceNumber is number && d.sequenceNumber >= 1
+              && d.issuedAt is timestamp
+              && isStr(d.issuedByUid, 1, 128)
+              && isStr(d.issuedByEmail, 3, 160))
+          )
+          && isStr(d.issueDate, 10, 20)
+          && isStr(d.dueDate, 10, 20)
+          && isStr(d.paymentTerms, 1, 120)
+          && isStr(d.currency, 2, 12)
+          && optStr(d, 'referenceCode', 80)
+          && optStr(d, 'linkedOrderId', 128)
+          && optStr(d, 'linkedWalkInSaleId', 128)
+          && (!('customerSource' in d) || d.customerSource in ['Facebook', 'Instagram', 'YouTube', 'WhatsApp', 'OMS'])
+          && optStr(d, 'customerId', 128)
+          && d.customerSnapshot is map
+          && d.customerSnapshot.keys().hasAll(['customerType', 'name', 'phone'])
+          && d.customerSnapshot.keys().hasOnly(['customerId', 'customerType', 'name', 'companyName', 'phone', 'email', 'addressLine', 'city', 'district', 'taxId'])
+          && d.customerSnapshot.customerType in ['registered', 'manual']
+          && d.customerSnapshot.name is string && d.customerSnapshot.name.size() >= 2 && d.customerSnapshot.name.size() <= 140
+          && d.customerSnapshot.phone is string && d.customerSnapshot.phone.size() >= 7 && d.customerSnapshot.phone.size() <= 30
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+          && d.itemCount is number && d.itemCount == d.items.size()
+          && isNum(d.subtotalLkr, 0, 100000000)
+          && isNum(d.lineDiscountTotalLkr, 0, 100000000)
+          && d.invoiceDiscountType in ['fixed', 'percentage']
+          && d.invoiceDiscountValue is number && d.invoiceDiscountValue >= 0
+          && isNum(d.invoiceDiscountAmountLkr, 0, 100000000)
+          && isNum(d.taxRatePercent, 0, 100)
+          && isNum(d.taxAmountLkr, 0, 100000000)
+          && isNum(d.additionalChargeLkr, 0, 100000000)
+          && isNum(d.grandTotalLkr, 0, 100000000)
+          && (!('amountPaidLkr' in d) || (d.amountPaidLkr is number && d.amountPaidLkr >= 0 && d.amountPaidLkr <= d.grandTotalLkr))
+          && (!('outstandingBalanceLkr' in d) || (d.outstandingBalanceLkr is number && d.outstandingBalanceLkr >= 0 && d.outstandingBalanceLkr <= d.grandTotalLkr))
+          && optNum(d, 'paymentCount', 0, 5000)
+          && optTs(d, 'lastPaymentAt')
+          && optTs(d, 'sentAt')
+          && optStr(d, 'sentByUid', 128)
+          && optStr(d, 'sentByEmail', 160)
+          && optTs(d, 'cancelledAt')
+          && optStr(d, 'cancelledByUid', 128)
+          && optStr(d, 'cancelledByEmail', 160)
+          && optStr(d, 'cancellationReason', 400)
+          && optStr(d, 'notes', 2000)
+          && optStr(d, 'termsAndConditions', 2500)
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && d.createdByRole in ['owner', 'director']
+          && optStrR(d, 'updatedByUid', 1, 128)
+          && optStrR(d, 'updatedByEmail', 3, 160)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      function isFinalisingInvoiceWithCounter(d) {
+        return d.status == 'issued'
+          && d.issuedAt == request.time
+          && d.issuedByUid == request.auth.uid
+          && existsAfter(/databases/$(database)/documents/invoiceCounters/main)
+          && getAfter(/databases/$(database)/documents/invoiceCounters/main).data.lastSequence == d.sequenceNumber
+          && getAfter(/databases/$(database)/documents/invoiceCounters/main).data.lastInvoiceId == invoiceId;
+      }
+
+      function canDirInvUpdate() {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        let perms = p.permissions.invoices;
+        let prevStatus = resource.data.status;
+        let nextStatus = request.resource.data.status;
+        let isReversal = ('amountPaidLkr' in resource.data)
+          && ('amountPaidLkr' in request.resource.data)
+          && request.resource.data.amountPaidLkr < resource.data.amountPaidLkr;
+        return exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+          && p.active == true
+          && p.role == 'director'
+          && p.email == request.auth.token.email
+          && ('invoices' in p.permissions)
+          && perms.view == true
+          && (
+            (prevStatus == 'draft' && nextStatus == 'draft' && perms.edit == true)
+            || (prevStatus == 'draft' && nextStatus == 'issued' && (perms.create == true || perms.edit == true))
+            || (prevStatus != 'draft' && prevStatus != 'cancelled' && (
+              ((nextStatus == 'cancelled' || isReversal) && perms.approve == true)
+              || (nextStatus != 'cancelled' && !isReversal && (perms.create == true || perms.edit == true || perms.approve == true))
+            ))
+          );
+      }
+
+      allow get: if isValidId(invoiceId) && (can('invoices', 'view'));
+      allow list: if can('invoices', 'view');
+      allow create: if isValidId(invoiceId)
+        && request.auth != null
+        && (can('invoices', 'create'))
+        && isValidInvoiceCommon(request.resource.data)
+        && (request.resource.data.status == 'draft' || isFinalisingInvoiceWithCounter(request.resource.data))
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(invoiceId)
+        && request.auth != null
+        && isValidInvoiceCommon(request.resource.data)
+        && keepCreator(request.resource.data, resource.data)
+        && request.resource.data.createdByRole == resource.data.createdByRole
+        && keepTime(request.resource.data, resource.data)
+        && (isOwner() || canDirInvUpdate())
+        && (
+          (resource.data.status == 'draft' && (request.resource.data.status == 'draft' || isFinalisingInvoiceWithCounter(request.resource.data)))
+          || (
+            resource.data.status != 'draft'
+            && resource.data.status != 'cancelled'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'amountPaidLkr', 'outstandingBalanceLkr', 'paymentCount', 'lastPaymentAt',
+              'sentAt', 'sentByUid', 'sentByEmail',
+              'cancelledAt', 'cancelledByUid', 'cancelledByEmail', 'cancellationReason',
+              'updatedByUid', 'updatedByEmail', 'updatedAt'
+            ])
+            && (
+              request.resource.data.status != 'cancelled'
+              || (
+                request.resource.data.amountPaidLkr == 0
+                && request.resource.data.outstandingBalanceLkr == 0
+                && request.resource.data.cancelledAt == request.time
+                && request.resource.data.cancelledByUid == request.auth.uid
+                && request.resource.data.cancellationReason is string
+                && request.resource.data.cancellationReason.size() >= 3
+                && request.resource.data.cancellationReason.size() <= 400
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(invoiceId)
+        && resource.data.status == 'draft'
+        && isOwner();
+    }
+
+    match /invoiceCounters/{counterId} {
+      function isValidInvoiceCounter(d) {
+        return counterId == 'main'
+          && d.keys().hasAll(['id', 'prefix', 'lastSequence', 'lastInvoiceId', 'updatedByUid', 'updatedByEmail', 'updatedAt'])
+          && d.keys().hasOnly(['id', 'prefix', 'lastSequence', 'lastInvoiceId', 'updatedByUid', 'updatedByEmail', 'updatedAt'])
+          && d.id == 'main'
+          && isStr(d.prefix, 1, 20)
+          && d.lastSequence is int && d.lastSequence >= 1
+          && d.lastInvoiceId is string && d.lastInvoiceId.matches('^[a-zA-Z0-9_-]{4,128}$')
+          && d.updatedByUid == request.auth.uid
+          && isStr(d.updatedByEmail, 3, 160)
+          && d.updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/invoices/$(d.lastInvoiceId))
+          && getAfter(/databases/$(database)/documents/invoices/$(d.lastInvoiceId)).data.status == 'issued'
+          && getAfter(/databases/$(database)/documents/invoices/$(d.lastInvoiceId)).data.sequenceNumber == d.lastSequence;
+      }
+
+      allow get: if counterId == 'main' && (can('invoices', 'view'));
+      allow list: if false;
+      allow create: if counterId == 'main'
+        && request.auth != null
+        && (can('invoices', 'create') || hasDirPerm('invoices', 'edit'))
+        && isValidInvoiceCounter(request.resource.data)
+        && request.resource.data.lastSequence == 1;
+      allow update: if counterId == 'main'
+        && request.auth != null
+        && (can('invoices', 'create') || hasDirPerm('invoices', 'edit'))
+        && isValidInvoiceCounter(request.resource.data)
+        && request.resource.data.lastSequence == resource.data.lastSequence + 1;
+      allow delete: if false;
+    }
+
+    match /expenses/{expId} {
+      function isValidExpenseRecord(d) {
+        return d.keys().hasAll(['id', 'title', 'category', 'amountLkr', 'expenseDate', 'paymentMethod', 'recordedByUid', 'recordedByEmail', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly([
+            'id', 'expenseNumber', 'title', 'category', 'categoryId', 'categoryName',
+            'description', 'baseAmountLkr', 'additionalChargesLkr', 'taxLkr', 'discountLkr',
+            'finalAmountLkr', 'amountLkr', 'vendor', 'referenceNumber', 'expenseDate',
+            'paymentMethod', 'paymentStatus', 'amountPaidLkr', 'outstandingBalanceLkr',
+            'paymentDate', 'paymentReference', 'paymentNotes', 'attachmentCount',
+            'recurringConfigId', 'recurringDueDate', 'costScope', 'notes',
+            'recordedByUid', 'recordedByEmail', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == expId
+          && optStrR(d, 'expenseNumber', 1, 40)
+          && isStr(d.title, 2, 160)
+          && isStr(d.category, 1, 80)
+          && optStr(d, 'categoryId', 80)
+          && optStr(d, 'categoryName', 100)
+          && optStr(d, 'description', 800)
+          && optNum(d, 'baseAmountLkr', 0, 100000000)
+          && optNum(d, 'additionalChargesLkr', 0, 100000000)
+          && optNum(d, 'taxLkr', 0, 100000000)
+          && optNum(d, 'discountLkr', 0, 100000000)
+          && (!('finalAmountLkr' in d) || (d.finalAmountLkr is number && d.finalAmountLkr >= 0 && d.finalAmountLkr == d.amountLkr))
+          && isNum(d.amountLkr, 0, 100000000)
+          && optStr(d, 'vendor', 120)
+          && optStr(d, 'referenceNumber', 80)
+          && isStr(d.expenseDate, 4, 30)
+          && (d.paymentMethod in ['bank_transfer', 'cash', 'card', 'cheque', 'other'])
+          && (!('paymentStatus' in d) || (d.paymentStatus in ['paid', 'partially_paid', 'unpaid']))
+          && (!('amountPaidLkr' in d) || (d.amountPaidLkr is number && d.amountPaidLkr >= 0 && (!('finalAmountLkr' in d) || d.amountPaidLkr <= d.finalAmountLkr)))
+          && optNum(d, 'outstandingBalanceLkr', 0, 100000000)
+          && optStr(d, 'paymentDate', 30)
+          && optStr(d, 'paymentReference', 100)
+          && optStr(d, 'paymentNotes', 400)
+          && optNum(d, 'attachmentCount', 0, 1000)
+          && optStr(d, 'recurringConfigId', 128)
+          && optStr(d, 'recurringDueDate', 20)
+          && (!('costScope' in d) || (d.costScope in ['operating_overhead', 'landed_import', 'operating']))
+          && optStr(d, 'notes', 400)
+          && isStr(d.recordedByUid, 1, 128)
+          && isStr(d.recordedByEmail, 3, 160)
+          && optStr(d, 'updatedByEmail', 160)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(expId) && (can('expenses', 'view') || hasDirPerm('finance', 'view'));
+      allow list: if can('expenses', 'view') || hasDirPerm('finance', 'view');
+      allow create: if isValidId(expId) && request.auth != null
+        && (can('expenses', 'create') || hasDirPerm('expenses', 'approve'))
+        && isValidExpenseRecord(request.resource.data)
+        && request.resource.data.recordedByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(expId)
+        && (can('expenses', 'edit'))
+        && isValidExpenseRecord(request.resource.data)
+        && request.resource.data.recordedByUid == resource.data.recordedByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(expId) && isOwner();
+    }
+
+    match /expenseCategories/{categoryId} {
+      function isValidExpenseCategory(d) {
+        return d.keys().hasAll(['id', 'name', 'slug', 'active', 'isDefault', 'displayOrder', 'createdByUid', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['id', 'name', 'slug', 'description', 'active', 'isDefault', 'displayOrder', 'createdByUid', 'createdAt', 'updatedAt'])
+          && d.id == categoryId
+          && isStr(d.name, 2, 80)
+          && isStr(d.slug, 1, 80)
+          && optStr(d, 'description', 300)
+          && d.active is bool && d.isDefault is bool
+          && isNum(d.displayOrder, 1, 1000)
+          && isStr(d.createdByUid, 1, 128)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(categoryId) && (can('expenses', 'view') || hasDirPerm('finance', 'view'));
+      allow list: if can('expenses', 'view') || hasDirPerm('finance', 'view');
+      allow create: if isValidId(categoryId) && request.auth != null
+        && (can('expenses', 'create'))
+        && isValidExpenseCategory(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(categoryId)
+        && (can('expenses', 'edit'))
+        && isValidExpenseCategory(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(categoryId) && isOwner();
+    }
+
+    match /expensePayments/{paymentId} {
+      function isValidExpensePayment(d) {
+        return d.keys().hasAll(['id', 'expenseId', 'expenseNumber', 'expenseTitle', 'amountLkr', 'paymentMethod', 'paymentDate', 'recordedByUid', 'recordedByEmail', 'createdAt'])
+          && d.keys().hasOnly(['id', 'expenseId', 'expenseNumber', 'expenseTitle', 'amountLkr', 'paymentMethod', 'paymentDate', 'referenceNumber', 'notes', 'idempotencyKey', 'recordedByUid', 'recordedByEmail', 'createdAt'])
+          && d.id == paymentId
+          && d.expenseId is string && isValidId(d.expenseId)
+          && isStr(d.expenseNumber, 1, 40)
+          && isStr(d.expenseTitle, 1, 160)
+          && d.amountLkr is number && d.amountLkr > 0 && d.amountLkr <= 100000000
+          && (d.paymentMethod in ['bank_transfer', 'cash', 'card', 'cheque', 'other'])
+          && isStr(d.paymentDate, 4, 30)
+          && optStr(d, 'referenceNumber', 100)
+          && optStr(d, 'notes', 400)
+          && optStr(d, 'idempotencyKey', 80)
+          && d.recordedByUid == request.auth.uid
+          && isStr(d.recordedByEmail, 3, 160)
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(paymentId) && (can('expenses', 'view') || hasDirPerm('finance', 'view'));
+      allow list: if can('expenses', 'view') || hasDirPerm('finance', 'view');
+      allow create: if isValidId(paymentId) && request.auth != null
+        && (can('expenses', 'create') || hasDirPerm('expenses', 'edit'))
+        && isValidExpensePayment(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(paymentId) && isOwner();
+    }
+
+    match /expenseAttachments/{attachmentId} {
+      function isValidExpenseAttachment(d) {
+        return d.keys().hasAll(['id', 'expenseId', 'fileName', 'contentType', 'sizeBytes', 'storagePath', 'uploadedByUid', 'uploadedByEmail', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['id', 'expenseId', 'fileName', 'contentType', 'sizeBytes', 'storagePath', 'uploadedByUid', 'uploadedByEmail', 'createdAt', 'updatedAt'])
+          && d.id == attachmentId
+          && d.expenseId is string && isValidId(d.expenseId)
+          && isStr(d.fileName, 1, 160)
+          && (d.contentType in ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'])
+          && d.sizeBytes is number && d.sizeBytes > 0 && d.sizeBytes <= 10485760
+          && isStr(d.storagePath, 5, 300)
+          && (d.storagePath.matches('^expense-receipts/.+') || d.storagePath.matches('^blob:.+'))
+          && isStr(d.uploadedByUid, 1, 128)
+          && isStr(d.uploadedByEmail, 3, 160)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(attachmentId) && (can('expenses', 'view'));
+      allow list: if can('expenses', 'view');
+      allow create: if isValidId(attachmentId) && request.auth != null
+        && (can('expenses', 'create') || hasDirPerm('expenses', 'edit'))
+        && isValidExpenseAttachment(request.resource.data)
+        && request.resource.data.uploadedByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(attachmentId)
+        && (can('expenses', 'edit'))
+        && isValidExpenseAttachment(request.resource.data)
+        && request.resource.data.expenseId == resource.data.expenseId
+        && request.resource.data.uploadedByUid == resource.data.uploadedByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(attachmentId) && (can('expenses', 'delete'));
+    }
+
+    match /expenseReceiptBlobs/{blobId} {
+      function isValidExpenseReceiptBlob(d) {
+        return d.keys().hasAll(['id', 'contentType', 'sizeBytes', 'dataUrl', 'uploadedByUid', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['id', 'contentType', 'sizeBytes', 'dataUrl', 'uploadedByUid', 'createdAt', 'updatedAt'])
+          && d.id == blobId
+          && (d.contentType in ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'])
+          && d.sizeBytes is number && d.sizeBytes > 0 && d.sizeBytes <= 1048576
+          && isStr(d.dataUrl, 10, 1048576)
+          && d.uploadedByUid == request.auth.uid
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(blobId) && (can('expenses', 'view'));
+      allow list: if can('expenses', 'view');
+      allow create: if isValidId(blobId) && request.auth != null
+        && (can('expenses', 'create') || hasDirPerm('expenses', 'edit'))
+        && isValidExpenseReceiptBlob(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if false;
+      allow delete: if isValidId(blobId) && (can('expenses', 'delete'));
+    }
+
+    match /recurringExpenses/{recurringId} {
+      function isValidRecurringExpense(d) {
+        return d.keys().hasAll(['id', 'name', 'categoryId', 'categoryName', 'baseAmountLkr', 'amountLkr', 'costScope', 'frequency', 'startDate', 'nextDueDate', 'active', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['id', 'name', 'categoryId', 'categoryName', 'vendor', 'description', 'baseAmountLkr', 'amountLkr', 'costScope', 'frequency', 'startDate', 'nextDueDate', 'lastGeneratedDate', 'active', 'notes', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'])
+          && d.id == recurringId
+          && isStr(d.name, 2, 140)
+          && isStr(d.categoryId, 1, 80)
+          && isStr(d.categoryName, 1, 100)
+          && optStr(d, 'vendor', 120)
+          && optStr(d, 'description', 400)
+          && d.baseAmountLkr is number && d.baseAmountLkr > 0 && d.baseAmountLkr <= 100000000
+          && d.amountLkr == d.baseAmountLkr
+          && (d.costScope in ['operating_overhead', 'landed_import', 'operating'])
+          && (d.frequency in ['weekly', 'monthly', 'yearly'])
+          && isStr(d.startDate, 4, 20)
+          && isStr(d.nextDueDate, 4, 20)
+          && optStr(d, 'lastGeneratedDate', 20)
+          && d.active is bool
+          && optStr(d, 'notes', 400)
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(recurringId) && (can('expenses', 'view'));
+      allow list: if can('expenses', 'view');
+      allow create: if isValidId(recurringId) && request.auth != null
+        && (can('expenses', 'create'))
+        && isValidRecurringExpense(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(recurringId)
+        && (can('expenses', 'edit') || hasDirPerm('expenses', 'approve'))
+        && isValidRecurringExpense(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(recurringId) && isOwner();
+    }
+
+    match /payments/{payId} {
+      function isValidPaymentRecord(d) {
+        return d.keys().hasAll(['id', 'direction', 'method', 'amountLkr', 'status', 'referenceNumber', 'createdAt', 'updatedAt'])
+          && d.id == payId
+          && optStr(d, 'customerId', 128)
+          && optStrR(d, 'invoiceId', 1, 128)
+          && optStrR(d, 'invoiceNumber', 4, 48)
+          && optStrR(d, 'receiptNumber', 4, 48)
+          && optStrR(d, 'paymentDate', 10, 20)
+          && optStr(d, 'recordedByUid', 128)
+          && optStr(d, 'recordedByEmail', 160)
+          && optStrR(d, 'reversalReason', 3, 400)
+          && optStr(d, 'reversedByUid', 128)
+          && optStr(d, 'reversedByEmail', 160)
+          && optStr(d, 'idempotencyKey', 80)
+          && (d.direction in ['inbound', 'outbound'])
+          && isStr(d.method, 1, 30)
+          && isNum(d.amountLkr, 0, 100000000)
+          && (d.status in ['verified', 'pending', 'failed', 'refunded'])
+          && isStr(d.referenceNumber, 1, 100)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      function canDirPayCreate(hasValidInvId) {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+          && p.active == true && p.role == 'director' && p.email == request.auth.token.email
+          && (
+            (('finance' in p.permissions) && p.permissions.finance.view == true && p.permissions.finance.create == true)
+            || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && (p.permissions.walkInSales.create == true || p.permissions.walkInSales.edit == true))
+            || (hasValidInvId && ('invoices' in p.permissions) && p.permissions.invoices.view == true
+                && (p.permissions.invoices.create == true || p.permissions.invoices.edit == true || p.permissions.invoices.approve == true))
+          );
+      }
+
+      function canDirPayUpdate(isInvReversal) {
+        let p = get(/databases/$(database)/documents/directorProfiles/$(request.auth.uid)).data;
+        return exists(/databases/$(database)/documents/directorProfiles/$(request.auth.uid))
+          && p.active == true && p.role == 'director' && p.email == request.auth.token.email
+          && (
+            (('finance' in p.permissions) && p.permissions.finance.view == true && p.permissions.finance.edit == true)
+            || (('walkInSales' in p.permissions) && p.permissions.walkInSales.view == true && p.permissions.walkInSales.edit == true)
+            || (isInvReversal && ('invoices' in p.permissions) && p.permissions.invoices.view == true && p.permissions.invoices.approve == true)
+          );
+      }
+
+      allow get: if isValidId(payId)
+        && (can('finance', 'view') || hasDirPerm('walkInSales', 'view')
+            || (hasDirPerm('invoices', 'view') && resource.data.invoiceId is string && resource.data.invoiceId > ''));
+      allow list: if can('finance', 'view') || hasDirPerm('walkInSales', 'view')
+        || (hasDirPerm('invoices', 'view') && resource.data.invoiceId is string && resource.data.invoiceId > '');
+      allow create: if isValidId(payId)
+        && (
+          isOwner()
+          || canDirPayCreate(
+            ('invoiceId' in request.resource.data)
+            && request.resource.data.invoiceId is string
+            && isValidId(request.resource.data.invoiceId)
+          )
+        )
+        && isValidPaymentRecord(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(payId)
+        && (
+          isOwner()
+          || canDirPayUpdate(
+            ('invoiceId' in resource.data)
+            && resource.data.invoiceId is string
+            && request.resource.data.invoiceId == resource.data.invoiceId
+            && request.resource.data.amountLkr == resource.data.amountLkr
+            && request.resource.data.status == 'refunded'
+            && request.resource.data.reversalReason is string
+            && request.resource.data.reversalReason.size() >= 3
+          )
+        )
+        && isValidPaymentRecord(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(payId) && isOwner();
+    }
+
+    match /businessSettings/{docId} {
+      function isValidBusinessSettings(d) {
+        return d.keys().hasAll(['id', 'companyName', 'registrationNumber', 'headquartersAddress', 'warehouseAddress', 'defaultCurrency', 'lowStockThreshold', 'updatedAt'])
+          && d.id == 'main' && docId == 'main'
+          && isStr(d.companyName, 2, 160)
+          && isStr(d.registrationNumber, 1, 80)
+          && isStr(d.headquartersAddress, 2, 300)
+          && isStr(d.warehouseAddress, 2, 300)
+          && isStr(d.defaultCurrency, 2, 10)
+          && isNum(d.lowStockThreshold, 1, 5000)
+          && optStrR(d, 'invoicePrefix', 1, 20)
+          && optNum(d, 'defaultTaxRatePercent', 0, 100)
+          && optStr(d, 'defaultPaymentTerms', 120)
+          && optStr(d, 'defaultInvoiceNotes', 800)
+          && optStr(d, 'defaultInvoiceTerms', 1200)
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if docId == 'main' && (can('businessSettings', 'view') || hasDirPerm('invoices', 'view'));
+      allow list: if can('businessSettings', 'view');
+      allow create: if docId == 'main'
+        && (can('businessSettings', 'create') || hasDirPerm('businessSettings', 'edit'))
+        && isValidBusinessSettings(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow update: if docId == 'main'
+        && (can('businessSettings', 'edit'))
+        && isValidBusinessSettings(request.resource.data) && request.resource.data.updatedAt == request.time;
+      allow delete: if isValidId(docId) && isOwner();
+    }
+
+    match /auditLogs/{logId} {
+      function isValidAuditLog(d) {
+        return d.keys().hasAll(['id', 'actorUid', 'actorEmail', 'actorRole', 'module', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+          && d.keys().hasOnly(['id', 'actorUid', 'actorEmail', 'actorRole', 'module', 'action', 'entityType', 'entityId', 'summary', 'previousValues', 'updatedValues', 'createdAt'])
+          && d.id == logId
+          && d.actorUid == request.auth.uid
+          && isStr(d.actorEmail, 3, 160)
+          && (d.actorRole in ['owner', 'director'])
+          && isStr(d.module, 1, 60)
+          && isStr(d.action, 1, 60)
+          && isStr(d.entityType, 1, 60)
+          && isStr(d.entityId, 1, 128)
+          && isStr(d.summary, 1, 500)
+          && optStr(d, 'previousValues', 520)
+          && optStr(d, 'updatedValues', 520)
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(logId) && (
+        isOwner()
+        || hasDirPerm('auditLogs', 'view')
+        || (hasActiveDirector() && resource.data.actorUid == request.auth.uid && resource.data.actorRole == 'director')
+      );
+      allow list: if isOwner()
+        || hasDirPerm('auditLogs', 'view')
+        || (hasActiveDirector() && resource.data.actorUid == request.auth.uid && resource.data.actorRole == 'director');
+      allow create: if isValidId(logId)
+        && request.auth != null
+        && isValidAuditLog(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (
+          (isOwner() && request.resource.data.actorRole == 'owner')
+          || (hasActiveDirector() && request.resource.data.actorRole == 'director' && request.resource.data.module != 'users' && request.resource.data.module != 'newsletterSubscribers')
+        );
+      allow update, delete: if false;
+    }
+
+    match /contentRequests/{reqId} {
+      function isValidContentRequest(d) {
+        return d.keys().hasAll(['id', 'requestType', 'title', 'summary', 'proposedChanges', 'status', 'requestedByUid', 'requestedByEmail', 'requestedByName', 'createdAt', 'updatedAt'])
+          && d.keys().hasOnly(['id', 'requestType', 'targetEntityId', 'title', 'summary', 'proposedChanges', 'status', 'ownerReviewNote', 'requestedByUid', 'requestedByEmail', 'requestedByName', 'reviewedByEmail', 'createdAt', 'updatedAt'])
+          && d.id == reqId
+          && (d.requestType in ['product_update', 'new_product', 'promotion_request', 'website_content'])
+          && optStr(d, 'targetEntityId', 128)
+          && isStr(d.title, 3, 160)
+          && isStr(d.summary, 5, 400)
+          && isStr(d.proposedChanges, 5, 2000)
+          && (d.status in ['pending_owner_approval', 'approved', 'rejected'])
+          && optStr(d, 'ownerReviewNote', 600)
+          && isStr(d.requestedByUid, 1, 128)
+          && isStr(d.requestedByEmail, 3, 160)
+          && isStr(d.requestedByName, 1, 120)
+          && optStr(d, 'reviewedByEmail', 160)
+          && d.createdAt is timestamp && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(reqId) && (isOwner() || (hasActiveDirector() && resource.data.requestedByUid == request.auth.uid));
+      allow list: if isOwner() || (hasActiveDirector() && resource.data.requestedByUid == request.auth.uid);
+      allow create: if isValidId(reqId) && hasActiveDirector()
+        && isValidContentRequest(request.resource.data)
+        && request.resource.data.requestedByUid == request.auth.uid
+        && request.resource.data.status == 'pending_owner_approval'
+        && freshTime(request.resource.data);
+      allow update: if isValidId(reqId) && isOwner()
+        && isValidContentRequest(request.resource.data)
+        && request.resource.data.requestedByUid == resource.data.requestedByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(reqId) && isOwner();
+    }
+
+    match /activityLogs/{logId} {
+      function isValidActivityLog(d) {
+        return d.keys().hasAll(['id', 'actorUid', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+          && d.keys().hasOnly(['id', 'actorUid', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt'])
+          && d.id == logId
+          && d.actorUid == request.auth.uid
+          && isStr(d.actorEmail, 3, 160)
+          && isStr(d.action, 1, 60)
+          && isStr(d.entityType, 1, 60)
+          && isStr(d.entityId, 1, 128)
+          && isStr(d.summary, 1, 500)
+          && d.createdAt is timestamp;
+      }
+
+      allow read: if isOwner();
+      allow create: if isValidId(logId) && isOwner()
+        && isValidActivityLog(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /newsletter_subscribers/{subscriberId} {
+      allow get: if isValidId(subscriberId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(subscriberId)
+        && request.resource.data.keys().hasAll(['email', 'source', 'subscribedAt'])
+        && request.resource.data.keys().hasOnly(['email', 'source', 'subscribedAt'])
+        && request.resource.data.email is string && request.resource.data.email.size() >= 5 && request.resource.data.email.size() <= 160
+        && request.resource.data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && request.resource.data.source is string && request.resource.data.source.size() >= 1 && request.resource.data.source.size() <= 60
+        && request.resource.data.subscribedAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(subscriberId) && isOwner();
+    }
+
+    match /contact_messages/{messageId} {
+      allow get: if isValidId(messageId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(messageId)
+        && request.resource.data.keys().hasAll(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['id', 'name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt'])
+        && request.resource.data.id == messageId
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 120
+        && request.resource.data.email is string && request.resource.data.email.size() >= 5 && request.resource.data.email.size() <= 160
+        && (!('phone' in request.resource.data) || (request.resource.data.phone is string && request.resource.data.phone.size() <= 40))
+        && request.resource.data.subject is string && request.resource.data.subject.size() >= 2 && request.resource.data.subject.size() <= 200
+        && request.resource.data.message is string && request.resource.data.message.size() >= 5 && request.resource.data.message.size() <= 4000
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if isValidId(messageId) && isOwner();
+    }
+
+    match /promotionalCampaigns/{campaignId} {
+      function isValidPromotionalCampaign(d) {
+        return d.keys().hasAll([
+            'id', 'title', 'description', 'status', 'countdownEnabled',
+            'startAt', 'endAt', 'priority', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'title', 'description', 'status', 'countdownEnabled',
+            'startAt', 'endAt', 'ctaLabel', 'ctaHref', 'priority', 'createdAt', 'updatedAt'
+          ])
+          && d.id == campaignId
+          && isStr(d.title, 2, 140)
+          && isStrMax(d.description, 400)
+          && (d.status in ['draft', 'active', 'paused', 'deactivated'])
+          && d.countdownEnabled is bool
+          && d.startAt is timestamp
+          && d.endAt is timestamp
+          && d.endAt > d.startAt
+          && optStr(d, 'ctaLabel', 60)
+          && optStr(d, 'ctaHref', 240)
+          && isNum(d.priority, 1, 999)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(campaignId)
+        && (isOwner() || (resource.data.status == 'active' && resource.data.countdownEnabled == true));
+      allow list: if isOwner()
+        || (resource.data.status == 'active' && resource.data.countdownEnabled == true);
+      allow create: if isValidId(campaignId)
+        && isOwner()
+        && isValidPromotionalCampaign(request.resource.data)
+        && freshTime(request.resource.data);
+      allow update: if isValidId(campaignId)
+        && isOwner()
+        && isValidPromotionalCampaign(request.resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(campaignId)
+        && isOwner();
+    }
+
+    match /companyLetters/{letterId} {
+      function isValidCompanyLetter(d) {
+        return d.keys().hasAll([
+            'id', 'letterDate', 'referenceNumber', 'category', 'recipientSourceType',
+            'recipientName', 'recipientCompany', 'recipientAddress', 'recipientEmail',
+            'subject', 'salutation', 'bodyHtml', 'closingStatement', 'signatoryName',
+            'signatoryDesignation', 'showDateAndRef', 'showRecipientBlock', 'showSignatureBlock',
+            'status', 'letterheadDesign', 'createdByUid', 'createdByEmail', 'createdByRole',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'letterDate', 'referenceNumber', 'category', 'recipientSourceType',
+            'recipientSourceId', 'recipientName', 'recipientCompany', 'recipientAddress',
+            'recipientEmail', 'recipientPhone', 'subject', 'salutation', 'bodyHtml',
+            'closingStatement', 'signatoryName', 'signatoryDesignation', 'signatureImageUrl',
+            'showDateAndRef', 'showRecipientBlock', 'showSignatureBlock', 'paragraphSpacingMm',
+            'status', 'letterheadDesign', 'createdByUid', 'createdByEmail', 'createdByRole',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == letterId
+          && isStr(d.letterDate, 1, 30)
+          && isStr(d.referenceNumber, 1, 80)
+          && (d.category in ['customer', 'supplier', 'partner', 'general', 'request', 'payment', 'confirmation', 'meeting', 'custom'])
+          && (d.recipientSourceType in ['manual', 'customer', 'supplier'])
+          && optStr(d, 'recipientSourceId', 128)
+          && isStrMax(d.recipientName, 140)
+          && isStrMax(d.recipientCompany, 160)
+          && isStrMax(d.recipientAddress, 500)
+          && isStrMax(d.recipientEmail, 160)
+          && optStr(d, 'recipientPhone', 40)
+          && isStr(d.subject, 1, 240)
+          && isStrMax(d.salutation, 140)
+          && isStr(d.bodyHtml, 1, 60000)
+          && isStrMax(d.closingStatement, 140)
+          && isStrMax(d.signatoryName, 140)
+          && isStrMax(d.signatoryDesignation, 140)
+          && optStr(d, 'signatureImageUrl', 250000)
+          && d.showDateAndRef is bool
+          && d.showRecipientBlock is bool
+          && d.showSignatureBlock is bool
+          && optNum(d, 'paragraphSpacingMm', 0, 20)
+          && (d.status in ['draft', 'final'])
+          && d.letterheadDesign is map
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && (d.createdByRole in ['owner', 'director'])
+          && optStr(d, 'updatedByUid', 128)
+          && optStr(d, 'updatedByEmail', 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(letterId)
+        && (can('dashboard', 'view'));
+      allow list: if can('dashboard', 'view');
+      allow create: if isValidId(letterId)
+        && (can('dashboard', 'view'))
+        && isValidCompanyLetter(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(letterId)
+        && (can('dashboard', 'view'))
+        && isValidCompanyLetter(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(letterId)
+        && (isOwner() || (hasDirPerm('dashboard', 'view') && resource.data.createdByUid == request.auth.uid));
+    }
+
+    match /packagingCategories/{catId} {
+      function isValidPackagingCategory(d) {
+        return d.keys().hasAll([
+            'id', 'name', 'slug', 'active', 'isDefault', 'displayOrder',
+            'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'name', 'slug', 'description', 'active', 'isDefault', 'displayOrder',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == catId
+          && isStr(d.name, 2, 80)
+          && isStr(d.slug, 1, 80)
+          && optStr(d, 'description', 240)
+          && d.active is bool
+          && d.isDefault is bool
+          && isNum(d.displayOrder, 0, 9999)
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && optStrR(d, 'updatedByUid', 1, 128)
+          && optStrR(d, 'updatedByEmail', 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(catId) && (can('packagingMaterials', 'view'));
+      allow list: if can('packagingMaterials', 'view');
+      allow create: if isValidId(catId)
+        && request.auth != null
+        && (can('packagingMaterials', 'create') || (request.resource.data.isDefault == true && hasDirPerm('packagingMaterials', 'edit')))
+        && isValidPackagingCategory(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(catId)
+        && request.auth != null
+        && (can('packagingMaterials', 'edit'))
+        && isValidPackagingCategory(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    match /packagingMaterials/{matId} {
+      function isValidPackagingMaterial(d) {
+        return d.keys().hasAll([
+            'id', 'sku', 'normalizedSku', 'name', 'categoryId', 'categoryName',
+            'unit', 'openingStock', 'currentStock', 'minimumStock', 'reorderLevel',
+            'unitCostLkr', 'totalInventoryValueLkr', 'valuationMethod',
+            'storageLocation', 'status', 'createdByUid', 'createdByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'sku', 'normalizedSku', 'name', 'categoryId', 'categoryName', 'description',
+            'unit', 'openingStock', 'currentStock', 'minimumStock', 'reorderLevel', 'targetMaxStock',
+            'unitCostLkr', 'totalInventoryValueLkr', 'valuationMethod',
+            'supplierId', 'supplierName', 'storageLocation', 'notes', 'status',
+            'lastReversalId', 'lastReversalMovementId',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == matId
+          && isStr(d.sku, 2, 48)
+          && isStr(d.normalizedSku, 2, 48)
+          && isStr(d.name, 2, 140)
+          && d.categoryId is string && isValidId(d.categoryId)
+          && isStr(d.categoryName, 1, 80)
+          && optStr(d, 'description', 500)
+          && (d.unit in ['pieces', 'packs', 'rolls', 'boxes', 'sets', 'kg', 'grams', 'metres'])
+          && isNum(d.openingStock, 0, 10000000)
+          && isNum(d.currentStock, 0, 100000000)
+          && isNum(d.minimumStock, 0, 10000000)
+          && d.reorderLevel is number && d.reorderLevel >= d.minimumStock && d.reorderLevel <= 10000000
+          && (!('targetMaxStock' in d) || (d.targetMaxStock is number && d.targetMaxStock >= d.reorderLevel && d.targetMaxStock <= 100000000))
+          && isNum(d.unitCostLkr, 0, 100000000)
+          && isNum(d.totalInventoryValueLkr, 0, 10000000000)
+          && d.valuationMethod == 'weighted_average'
+          && (!('supplierId' in d) || (d.supplierId is string && isValidId(d.supplierId)))
+          && optStr(d, 'supplierName', 160)
+          && isStr(d.storageLocation, 1, 120)
+          && optStr(d, 'notes', 600)
+          && (d.status in ['active', 'inactive'])
+          && (!('lastReversalId' in d) || (d.lastReversalId is string && isValidId(d.lastReversalId)))
+          && (!('lastReversalMovementId' in d) || (d.lastReversalMovementId is string && isValidId(d.lastReversalMovementId)))
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && optStrR(d, 'updatedByUid', 1, 128)
+          && optStrR(d, 'updatedByEmail', 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      function isValidAtomicReversalMaterialUpdate() {
+        let revId = request.resource.data.lastReversalId;
+        let movId = request.resource.data.lastReversalMovementId;
+        let rev = getAfter(/databases/$(database)/documents/packagingConsumptionReversals/$(revId)).data;
+        let mov = getAfter(/databases/$(database)/documents/packagingMovements/$(movId)).data;
+        return hasDirPerm('packagingMaterials', 'delete')
+          && ('lastReversalId' in request.resource.data)
+          && ('lastReversalMovementId' in request.resource.data)
+          && revId is string && isValidId(revId)
+          && movId is string && isValidId(movId)
+          && request.resource.data.currentStock > resource.data.currentStock
+          && request.resource.data.totalInventoryValueLkr >= resource.data.totalInventoryValueLkr
+          && request.resource.data.updatedByUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'currentStock', 'totalInventoryValueLkr',
+            'lastReversalId', 'lastReversalMovementId',
+            'updatedByUid', 'updatedByEmail', 'updatedAt'
+          ])
+          && !exists(/databases/$(database)/documents/packagingConsumptionReversals/$(revId))
+          && !exists(/databases/$(database)/documents/packagingMovements/$(movId))
+          && revId == ('prev_' + rev.consumptionId)
+          && rev.reversedByUid == request.auth.uid
+          && mov.materialId == matId
+          && mov.movementType == 'packaging_consumption_reversal'
+          && mov.sourceType == 'consumption_reversal'
+          && mov.sourceRecordId == rev.consumptionId
+          && mov.performedByUid == request.auth.uid
+          && mov.previousBalance == resource.data.currentStock
+          && mov.newBalance == request.resource.data.currentStock
+          && mov.quantityOut == 0
+          && mov.quantityIn > 0
+          && math.abs((request.resource.data.currentStock - resource.data.currentStock) - mov.quantityIn) < 0.0005
+          && math.abs((request.resource.data.totalInventoryValueLkr - resource.data.totalInventoryValueLkr) - mov.totalValueLkr) < 0.015;
+      }
+
+      allow get: if isValidId(matId) && (can('packagingMaterials', 'view'));
+      allow list: if can('packagingMaterials', 'view');
+      allow create: if isValidId(matId)
+        && request.auth != null
+        && (can('packagingMaterials', 'create'))
+        && isValidPackagingMaterial(request.resource.data)
+        && request.resource.data.currentStock == request.resource.data.openingStock
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(matId)
+        && request.auth != null
+        && isValidPackagingMaterial(request.resource.data)
+        && request.resource.data.unit == resource.data.unit
+        && request.resource.data.openingStock == resource.data.openingStock
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data)
+        && (
+          isOwner()
+          || hasDirPerm('packagingMaterials', 'edit')
+          || (
+            hasDirPerm('packagingMaterials', 'create')
+            && request.resource.data.currentStock > resource.data.currentStock
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'currentStock', 'unitCostLkr', 'totalInventoryValueLkr',
+              'storageLocation', 'supplierId', 'supplierName',
+              'updatedByUid', 'updatedByEmail', 'updatedAt'
+            ])
+          )
+          || isValidAtomicReversalMaterialUpdate()
+        );
+      allow delete: if false;
+    }
+
+    match /packagingMovements/{movId} {
+      function isValidPackagingMovement(d) {
+        return d.keys().hasAll([
+            'id', 'movementNumber', 'materialId', 'materialSkuSnapshot',
+            'materialNameSnapshot', 'unitSnapshot', 'categoryIdSnapshot',
+            'movementType', 'quantityIn', 'quantityOut', 'previousBalance',
+            'newBalance', 'unitCostLkr', 'totalValueLkr', 'sourceType',
+            'sourceRecordId', 'transactionDate', 'reason',
+            'performedByUid', 'performedByEmail', 'performedByRole', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'movementNumber', 'materialId', 'materialSkuSnapshot',
+            'materialNameSnapshot', 'unitSnapshot', 'categoryIdSnapshot',
+            'movementType', 'quantityIn', 'quantityOut', 'previousBalance',
+            'newBalance', 'unitCostLkr', 'totalValueLkr', 'referenceNumber',
+            'sourceType', 'sourceRecordId', 'supplierId', 'supplierName',
+            'storageLocation', 'transactionDate', 'reason', 'notes',
+            'idempotencyKey', 'performedByUid', 'performedByEmail',
+            'performedByRole', 'createdAt'
+          ])
+          && d.id == movId
+          && isStr(d.movementNumber, 4, 40)
+          && d.materialId is string && isValidId(d.materialId)
+          && isStr(d.materialSkuSnapshot, 2, 48)
+          && isStr(d.materialNameSnapshot, 2, 140)
+          && (d.unitSnapshot in ['pieces', 'packs', 'rolls', 'boxes', 'sets', 'kg', 'grams', 'metres'])
+          && d.categoryIdSnapshot is string && isValidId(d.categoryIdSnapshot)
+          && (d.movementType in ['opening_stock', 'stock_receive', 'increase_adjustment', 'decrease_adjustment', 'physical_count_correction', 'damaged_material', 'expired_unusable', 'other_adjustment', 'order_packaging_consumption', 'pos_packaging_consumption', 'packaging_consumption_reversal'])
+          && isNum(d.quantityIn, 0, 10000000)
+          && isNum(d.quantityOut, 0, 10000000)
+          && (d.quantityIn > 0 || d.quantityOut > 0)
+          && !(d.quantityIn > 0 && d.quantityOut > 0)
+          && isNum(d.previousBalance, 0, 100000000)
+          && isNum(d.newBalance, 0, 100000000)
+          && isNum(d.unitCostLkr, 0, 100000000)
+          && isNum(d.totalValueLkr, 0, 10000000000)
+          && optStr(d, 'referenceNumber', 100)
+          && (d.sourceType in ['material_opening', 'stock_receiving', 'stock_adjustment', 'website_order', 'manual_order', 'walkin_pos_sale', 'consumption_reversal'])
+          && isStr(d.sourceRecordId, 1, 128)
+          && optStr(d, 'supplierId', 128)
+          && optStr(d, 'supplierName', 160)
+          && optStr(d, 'storageLocation', 120)
+          && isStr(d.transactionDate, 10, 20)
+          && isStr(d.reason, 3, 300)
+          && optStr(d, 'notes', 500)
+          && optStr(d, 'idempotencyKey', 128)
+          && d.performedByUid == request.auth.uid
+          && isStr(d.performedByEmail, 3, 160)
+          && (d.performedByRole in ['owner', 'director'])
+          && d.createdAt is timestamp;
+      }
+
+      function isValidAtomicReversalMovement() {
+        let conId = request.resource.data.sourceRecordId;
+        let revId = 'prev_' + conId;
+        let con = get(/databases/$(database)/documents/packagingConsumptions/$(conId)).data;
+        return hasDirPerm('packagingMaterials', 'delete')
+          && conId.matches('^[a-zA-Z0-9_-]{1,123}$')
+          && request.resource.data.movementType == 'packaging_consumption_reversal'
+          && request.resource.data.sourceType == 'consumption_reversal'
+          && request.resource.data.quantityIn > 0
+          && request.resource.data.quantityOut == 0
+          && request.resource.data.newBalance > request.resource.data.previousBalance
+          && exists(/databases/$(database)/documents/packagingConsumptions/$(conId))
+          && !exists(/databases/$(database)/documents/packagingConsumptionReversals/$(revId))
+          && existsAfter(/databases/$(database)/documents/packagingConsumptionReversals/$(revId))
+          && request.resource.data.totalValueLkr <= con.totalCostLkr + 0.02;
+      }
+
+      allow get: if isValidId(movId) && (can('packagingMaterials', 'view'));
+      allow list: if can('packagingMaterials', 'view');
+      allow create: if isValidId(movId)
+        && request.auth != null
+        && isValidPackagingMovement(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/packagingMaterials/$(request.resource.data.materialId))
+        && (
+          isOwner()
+          || hasDirPerm('packagingMaterials', 'edit')
+          || (hasDirPerm('packagingMaterials', 'create')
+            && (request.resource.data.movementType == 'opening_stock' || request.resource.data.movementType == 'stock_receive'))
+          || isValidAtomicReversalMovement()
+        );
+      allow update, delete: if false;
+    }
+
+    match /packagingProfiles/{profileId} {
+      function isValidPackagingProfile(d) {
+        return d.keys().hasAll([
+            'id', 'code', 'normalizedCode', 'name', 'normalizedName',
+            'items', 'itemCount', 'active', 'createdByUid', 'createdByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'code', 'normalizedCode', 'name', 'normalizedName', 'description',
+            'items', 'itemCount', 'active', 'createdByUid', 'createdByEmail',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == profileId
+          && isStr(d.code, 2, 40)
+          && isStr(d.normalizedCode, 2, 40)
+          && isStr(d.name, 2, 100)
+          && isStr(d.normalizedName, 2, 100)
+          && optStr(d, 'description', 400)
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+          && d.itemCount is number && d.itemCount == d.items.size()
+          && d.active is bool
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && optStrR(d, 'updatedByUid', 1, 128)
+          && optStrR(d, 'updatedByEmail', 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(profileId)
+        && (can('packagingMaterials', 'view'));
+      allow list: if can('packagingMaterials', 'view');
+      allow create: if isValidId(profileId)
+        && request.auth != null
+        && (can('packagingMaterials', 'create'))
+        && isValidPackagingProfile(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(profileId)
+        && request.auth != null
+        && (can('packagingMaterials', 'edit'))
+        && isValidPackagingProfile(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(profileId)
+        && (can('packagingMaterials', 'delete'));
+    }
+
+    match /productPackagingRules/{productId} {
+      function isValidProductPackagingRule(d) {
+        return d.keys().hasAll([
+            'id', 'productId', 'productSkuSnapshot', 'productNameSnapshot',
+            'items', 'itemCount', 'active', 'createdByUid', 'createdByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'productId', 'productSkuSnapshot', 'productNameSnapshot',
+            'items', 'itemCount', 'active', 'notes', 'createdByUid', 'createdByEmail',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == productId
+          && d.productId == productId
+          && isStr(d.productSkuSnapshot, 1, 64)
+          && isStr(d.productNameSnapshot, 1, 200)
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+          && d.itemCount is number && d.itemCount == d.items.size()
+          && d.active is bool
+          && optStr(d, 'notes', 500)
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && optStrR(d, 'updatedByUid', 1, 128)
+          && optStrR(d, 'updatedByEmail', 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(productId)
+        && (can('packagingMaterials', 'view'));
+      allow list: if can('packagingMaterials', 'view');
+      allow create: if isValidId(productId)
+        && request.auth != null
+        && (can('packagingMaterials', 'create'))
+        && isValidProductPackagingRule(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(productId)
+        && request.auth != null
+        && (can('packagingMaterials', 'edit'))
+        && isValidProductPackagingRule(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(productId)
+        && (can('packagingMaterials', 'delete'));
+    }
+
+    match /productPackagingAssignments/{productId} {
+      function isValidProductPackagingAssignment(d) {
+        return d.keys().hasAll([
+            'id', 'productId', 'productSkuSnapshot', 'productNameSnapshot',
+            'assignmentMode', 'createdByUid', 'createdByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'productId', 'productSkuSnapshot', 'productNameSnapshot',
+            'assignmentMode', 'profileId', 'profileCodeSnapshot', 'profileNameSnapshot',
+            'ruleId', 'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == productId
+          && d.productId == productId
+          && isStr(d.productSkuSnapshot, 1, 64)
+          && isStr(d.productNameSnapshot, 1, 200)
+          && (
+            (
+              d.assignmentMode == 'profile'
+              && ('profileId' in d)
+              && d.profileId is string
+              && isValidId(d.profileId)
+              && existsAfter(/databases/$(database)/documents/packagingProfiles/$(d.profileId))
+            )
+            || (
+              d.assignmentMode == 'individual_rule'
+              && ('ruleId' in d)
+              && d.ruleId is string
+              && d.ruleId == productId
+              && existsAfter(/databases/$(database)/documents/productPackagingRules/$(d.ruleId))
+            )
+          )
+          && optStr(d, 'profileCodeSnapshot', 40)
+          && optStr(d, 'profileNameSnapshot', 100)
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && optStrR(d, 'updatedByUid', 1, 128)
+          && optStrR(d, 'updatedByEmail', 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(productId)
+        && (can('packagingMaterials', 'view'));
+      allow list: if can('packagingMaterials', 'view');
+      allow create: if isValidId(productId)
+        && request.auth != null
+        && (can('packagingMaterials', 'create'))
+        && isValidProductPackagingAssignment(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(productId)
+        && request.auth != null
+        && (can('packagingMaterials', 'edit'))
+        && isValidProductPackagingAssignment(request.resource.data)
+        && request.resource.data.createdByUid == resource.data.createdByUid
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if isValidId(productId)
+        && (can('packagingMaterials', 'delete'));
+    }
+
+    match /packagingConsumptions/{consumptionId} {
+      function isValidPackagingConsumption(d) {
+        return d.keys().hasAll([
+            'id', 'consumptionNumber', 'sourceType', 'sourceRecordId',
+            'sourceReference', 'sourceStatusSnapshot', 'customerNameSnapshot',
+            'sourceItems', 'consumedMaterials', 'materialLineCount',
+            'totalProductUnits', 'totalCostLkr', 'movementIds',
+            'transactionDate', 'idempotencyKey', 'confirmedByUid',
+            'confirmedByEmail', 'confirmedByRole', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'consumptionNumber', 'sourceType', 'sourceRecordId',
+            'sourceReference', 'sourceStatusSnapshot', 'customerNameSnapshot',
+            'sourceItems', 'consumedMaterials', 'materialLineCount',
+            'totalProductUnits', 'totalCostLkr', 'movementIds',
+            'transactionDate', 'notes', 'idempotencyKey', 'confirmedByUid',
+            'confirmedByEmail', 'confirmedByRole', 'createdAt'
+          ])
+          && d.id == consumptionId
+          && isStr(d.consumptionNumber, 4, 40)
+          && (d.sourceType in ['website_order', 'manual_order', 'walkin_pos_sale'])
+          && d.sourceRecordId is string && isValidId(d.sourceRecordId)
+          && isStr(d.sourceReference, 1, 100)
+          && isStr(d.sourceStatusSnapshot, 1, 60)
+          && isStr(d.customerNameSnapshot, 1, 120)
+          && d.sourceItems is list && d.sourceItems.size() >= 1 && d.sourceItems.size() <= 200
+          && d.consumedMaterials is list && d.consumedMaterials.size() >= 1 && d.consumedMaterials.size() <= 200
+          && d.materialLineCount is number && d.materialLineCount == d.consumedMaterials.size()
+          && d.totalProductUnits is number && d.totalProductUnits > 0 && d.totalProductUnits <= 10000000
+          && isNum(d.totalCostLkr, 0, 10000000000)
+          && d.movementIds is list && d.movementIds.size() == d.consumedMaterials.size()
+          && isStr(d.transactionDate, 10, 20)
+          && optStr(d, 'notes', 500)
+          && isStr(d.idempotencyKey, 4, 128)
+          && d.confirmedByUid == request.auth.uid
+          && isStr(d.confirmedByEmail, 3, 160)
+          && (d.confirmedByRole in ['owner', 'director'])
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(consumptionId)
+        && (can('packagingMaterials', 'view'));
+      allow list: if can('packagingMaterials', 'view');
+      allow create: if isValidId(consumptionId)
+        && request.auth != null
+        && (can('packagingMaterials', 'edit'))
+        && isValidPackagingConsumption(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /packagingConsumptionReversals/{reversalId} {
+      function isValidPackagingConsumptionReversal(d) {
+        return d.keys().hasAll([
+            'id', 'reversalNumber', 'consumptionId', 'consumptionNumber',
+            'sourceType', 'sourceRecordId', 'sourceReference', 'reason',
+            'recoveredMaterials', 'recoveredLineCount', 'totalRecoveredCostLkr',
+            'movementIds', 'transactionDate', 'reversedByUid',
+            'reversedByEmail', 'reversedByRole', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'reversalNumber', 'consumptionId', 'consumptionNumber',
+            'sourceType', 'sourceRecordId', 'sourceReference', 'reason',
+            'notes', 'recoveredMaterials', 'recoveredLineCount',
+            'totalRecoveredCostLkr', 'movementIds', 'transactionDate',
+            'reversedByUid', 'reversedByEmail', 'reversedByRole', 'createdAt'
+          ])
+          && d.id == reversalId
+          && isStr(d.reversalNumber, 4, 40)
+          && d.consumptionId is string && d.consumptionId.matches('^[a-zA-Z0-9_-]{1,123}$')
+          && reversalId == ('prev_' + d.consumptionId)
+          && exists(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId))
+          && d.consumptionNumber == get(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId)).data.consumptionNumber
+          && d.sourceType == get(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId)).data.sourceType
+          && d.sourceRecordId == get(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId)).data.sourceRecordId
+          && d.totalRecoveredCostLkr <= get(/databases/$(database)/documents/packagingConsumptions/$(d.consumptionId)).data.totalCostLkr + 0.02
+          && isStr(d.consumptionNumber, 4, 40)
+          && (d.sourceType in ['website_order', 'manual_order', 'walkin_pos_sale'])
+          && d.sourceRecordId is string && isValidId(d.sourceRecordId)
+          && isStr(d.sourceReference, 1, 100)
+          && isStr(d.reason, 5, 300)
+          && optStr(d, 'notes', 500)
+          && d.recoveredMaterials is list && d.recoveredMaterials.size() >= 1 && d.recoveredMaterials.size() <= 200
+          && d.recoveredLineCount is number && d.recoveredLineCount == d.recoveredMaterials.size()
+          && isNum(d.totalRecoveredCostLkr, 0, 10000000000)
+          && d.movementIds is list && d.movementIds.size() == d.recoveredMaterials.size()
+          && isStr(d.transactionDate, 10, 20)
+          && d.reversedByUid == request.auth.uid
+          && isStr(d.reversedByEmail, 3, 160)
+          && (d.reversedByRole in ['owner', 'director'])
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(reversalId)
+        && (can('packagingMaterials', 'view'));
+      allow list: if can('packagingMaterials', 'view');
+      allow create: if isValidId(reversalId)
+        && request.auth != null
+        && (can('packagingMaterials', 'delete'))
+        && isValidPackagingConsumptionReversal(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /dataProtectionRecords/{dpKey} {
+      function isValidDataProtectionRecord(d) {
+        return d.keys().hasAll([
+            'id', 'moduleKey', 'moduleLabel', 'collectionName', 'recordId',
+            'displayName', 'status', 'protectionTier', 'archived',
+            'originalStatus', 'archiveReason', 'archivedAt',
+            'archivedByUid', 'archivedByEmail', 'archivedByRole',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'moduleKey', 'moduleLabel', 'collectionName', 'recordId',
+            'displayName', 'recordCode', 'status', 'protectionTier', 'archived',
+            'originalStatus', 'archiveReason', 'archivedAt',
+            'archivedByUid', 'archivedByEmail', 'archivedByRole',
+            'restoredAt', 'restoredByUid', 'restoredByEmail', 'restoredByRole', 'restoreNotes',
+            'deletedAt', 'deletedByUid', 'deletedByEmail', 'deletionReason',
+            'backupExportVerified', 'backupExportId', 'recordCreatedAt', 'recordSnapshotJson',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == dpKey
+          && isStr(d.moduleKey, 2, 60)
+          && isStr(d.moduleLabel, 2, 80)
+          && isStr(d.collectionName, 2, 80)
+          && d.recordId is string && isValidId(d.recordId)
+          && isStr(d.displayName, 1, 200)
+          && optStr(d, 'recordCode', 80)
+          && (d.status in ['archived', 'restored', 'permanently_deleted'])
+          && (d.protectionTier in ['eligible', 'protected', 'deletion_restricted'])
+          && d.archived is bool
+          && isStr(d.originalStatus, 1, 60)
+          && isStr(d.archiveReason, 3, 400)
+          && d.archivedAt is timestamp
+          && isStr(d.archivedByUid, 1, 128)
+          && isStr(d.archivedByEmail, 3, 160)
+          && (d.archivedByRole in ['owner', 'director'])
+          && optTs(d, 'restoredAt')
+          && optStr(d, 'restoredByUid', 128)
+          && optStr(d, 'restoredByEmail', 160)
+          && (!('restoredByRole' in d) || (d.restoredByRole in ['owner', 'director']))
+          && optStr(d, 'restoreNotes', 400)
+          && optTs(d, 'deletedAt')
+          && optStr(d, 'deletedByUid', 128)
+          && optStr(d, 'deletedByEmail', 160)
+          && optStr(d, 'deletionReason', 400)
+          && optBool(d, 'backupExportVerified')
+          && optStr(d, 'backupExportId', 128)
+          && optStr(d, 'recordCreatedAt', 80)
+          && optStr(d, 'recordSnapshotJson', 32000)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if dpKey.matches('^[a-zA-Z0-9_-]{3,200}$')
+        && (can('dataProtection', 'view'));
+      allow list: if can('dataProtection', 'view');
+      allow create: if dpKey.matches('^[a-zA-Z0-9_-]{3,200}$')
+        && request.auth != null
+        && isValidDataProtectionRecord(request.resource.data)
+        && request.resource.data.status == 'archived'
+        && request.resource.data.archived == true
+        && request.resource.data.archivedByUid == request.auth.uid
+        && freshTime(request.resource.data)
+        && (
+          (isOwner() && request.resource.data.archivedByRole == 'owner')
+          || (hasDirPerm('dataProtection', 'view') && request.resource.data.archivedByRole == 'director')
+        );
+      allow update: if dpKey.matches('^[a-zA-Z0-9_-]{3,200}$')
+        && request.auth != null
+        && isValidDataProtectionRecord(request.resource.data)
+        && resource.data.status != 'permanently_deleted'
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.moduleKey == resource.data.moduleKey
+        && request.resource.data.collectionName == resource.data.collectionName
+        && request.resource.data.recordId == resource.data.recordId
+        && request.resource.data.archivedByUid == resource.data.archivedByUid
+        && keepTime(request.resource.data, resource.data)
+        && (
+          isOwner()
+          || (
+            hasDirPerm('dataProtection', 'view')
+            && request.resource.data.status != 'permanently_deleted'
+            && !('deletedAt' in request.resource.data)
+            && !('deletedByUid' in request.resource.data)
+            && !('deletedByEmail' in request.resource.data)
+            && !('deletionReason' in request.resource.data)
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /dataProtectionExports/{exportId} {
+      function isValidDataProtectionExport(d) {
+        return d.keys().hasAll([
+            'id', 'moduleKey', 'moduleLabel', 'format', 'includeArchived',
+            'recordCount', 'checksumSha256', 'purpose',
+            'exportedByUid', 'exportedByEmail', 'exportedByRole', 'status', 'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'moduleKey', 'moduleLabel', 'format', 'includeArchived',
+            'recordCount', 'checksumSha256', 'purpose', 'targetRecordKey',
+            'exportedByUid', 'exportedByEmail', 'exportedByRole', 'status', 'createdAt'
+          ])
+          && d.id == exportId
+          && isStr(d.moduleKey, 2, 60)
+          && isStr(d.moduleLabel, 2, 80)
+          && (d.format in ['json', 'csv'])
+          && d.includeArchived is bool
+          && isInt(d.recordCount, 0, 100000)
+          && d.checksumSha256 is string && d.checksumSha256.size() == 64
+          && (d.purpose in ['scheduled_backup', 'pre_deletion_safeguard'])
+          && optStr(d, 'targetRecordKey', 200)
+          && d.exportedByUid == request.auth.uid
+          && isStr(d.exportedByEmail, 3, 160)
+          && (d.exportedByRole in ['owner', 'director'])
+          && d.status == 'verified'
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(exportId)
+        && (can('dataProtection', 'view'));
+      allow list: if can('dataProtection', 'view');
+      allow create: if isValidId(exportId)
+        && request.auth != null
+        && isValidDataProtectionExport(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (
+          (isOwner() && request.resource.data.exportedByRole == 'owner')
+          || (hasDirPerm('dataProtection', 'export') && request.resource.data.exportedByRole == 'director')
+        );
+      allow update, delete: if false;
+    }
+
+    match /landedCostCategories/{categoryId} {
+      function isValidLandedCostCategory(d) {
+        return d.keys().hasAll([
+            'id', 'group', 'label', 'defaultAllocationMethod',
+            'active', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'group', 'label', 'description', 'defaultAllocationMethod',
+            'active', 'createdByUid', 'createdByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == categoryId
+          && (d.group in ['international', 'import', 'local', 'custom'])
+          && isStr(d.label, 2, 80)
+          && optStr(d, 'description', 240)
+          && (d.defaultAllocationMethod in ['quantity', 'value', 'weight', 'volume'])
+          && d.active is bool
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(categoryId)
+        && (can('landedCosts', 'view'));
+      allow list: if can('landedCosts', 'view');
+      allow create: if isValidId(categoryId)
+        && (can('landedCosts', 'create'))
+        && isValidLandedCostCategory(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(categoryId)
+        && (can('landedCosts', 'edit'))
+        && isValidLandedCostCategory(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && keepCreator(request.resource.data, resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    match /landedCostShipments/{shipmentId} {
+      function isValidLandedCostShipment(d) {
+        return d.keys().hasAll([
+            'id', 'shipmentReference', 'supplierId', 'supplierName',
+            'originCountry', 'destinationWarehouse', 'shippingMethod',
+            'currency', 'exchangeRateToLkr', 'shipmentDate', 'status',
+            'documents', 'items', 'expenses', 'calculationSnapshot',
+            'revision', 'createdByUid', 'createdByEmail',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'shipmentReference', 'requestKey', 'supplierId', 'supplierName',
+            'purchaseOrderId', 'purchaseOrderNumber',
+            'originCountry', 'destinationWarehouse', 'shippingMethod',
+            'currency', 'exchangeRateToLkr', 'shipmentDate',
+            'estimatedArrivalDate', 'actualArrivalDate', 'status',
+            'notes', 'documents', 'items', 'expenses', 'calculationSnapshot',
+            'revision', 'finalizedAt', 'finalizedByUid', 'finalizedByEmail',
+            'cancelledAt', 'cancelledByUid', 'cancelledByEmail', 'cancelReason',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == shipmentId
+          && isStr(d.shipmentReference, 2, 80)
+          && optStr(d, 'requestKey', 128)
+          && isStr(d.supplierId, 1, 128)
+          && isStr(d.supplierName, 1, 160)
+          && optStr(d, 'purchaseOrderId', 128)
+          && optStr(d, 'purchaseOrderNumber', 80)
+          && isStr(d.originCountry, 2, 80)
+          && isStr(d.destinationWarehouse, 2, 120)
+          && (d.shippingMethod in ['sea_freight', 'air_freight', 'courier', 'local'])
+          && isStr(d.currency, 3, 10)
+          && d.exchangeRateToLkr is number && d.exchangeRateToLkr > 0 && d.exchangeRateToLkr <= 10000000
+          && isStr(d.shipmentDate, 8, 20)
+          && optStr(d, 'estimatedArrivalDate', 20)
+          && optStr(d, 'actualArrivalDate', 20)
+          && (d.status in ['draft', 'in_transit', 'customs_clearance', 'received', 'finalized', 'cancelled'])
+          && optStr(d, 'notes', 2000)
+          && isListMax(d.documents, 20)
+          && d.items is list && d.items.size() >= 1 && d.items.size() <= 200
+          && isListMax(d.expenses, 100)
+          && d.calculationSnapshot is map
+          && isInt(d.revision, 1, 100000)
+          && optTs(d, 'finalizedAt')
+          && optStr(d, 'finalizedByUid', 128)
+          && optStr(d, 'finalizedByEmail', 160)
+          && optTs(d, 'cancelledAt')
+          && optStr(d, 'cancelledByUid', 128)
+          && optStr(d, 'cancelledByEmail', 160)
+          && optStr(d, 'cancelReason', 400)
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && d.updatedByUid == request.auth.uid
+          && isStr(d.updatedByEmail, 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(shipmentId)
+        && (can('landedCosts', 'view'));
+      allow list: if can('landedCosts', 'view');
+      allow create: if isValidId(shipmentId)
+        && (can('landedCosts', 'create'))
+        && isValidLandedCostShipment(request.resource.data)
+        && request.resource.data.revision == 1
+        && request.resource.data.status != 'cancelled'
+        && (request.resource.data.status != 'finalized' || can('landedCosts', 'approve'))
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(shipmentId)
+        && isValidLandedCostShipment(request.resource.data)
+        && resource.data.status != 'finalized'
+        && resource.data.status != 'cancelled'
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.shipmentReference == resource.data.shipmentReference
+        && keepCreator(request.resource.data, resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.updatedAt == request.time
+        && (
+          isOwner()
+          || (request.resource.data.status == 'finalized' && hasDirPerm('landedCosts', 'approve'))
+          || (request.resource.data.status != 'finalized' && hasDirPerm('landedCosts', 'edit'))
+        );
+      allow delete: if false;
+    }
+
+    match /courierProviders/{providerId} {
+      function isValidCourierProvider(d) {
+        return d.keys().hasAll([
+            'id', 'name', 'code', 'trackingUrlVerified', 'active',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'name', 'code', 'contactPerson', 'phone', 'email',
+            'websiteUrl', 'trackingUrlTemplate', 'trackingUrlVerified',
+            'notes', 'active', 'createdByUid', 'createdByEmail',
+            'updatedByUid', 'updatedByEmail', 'createdAt', 'updatedAt'
+          ])
+          && d.id == providerId
+          && isStr(d.name, 2, 100)
+          && isStr(d.code, 2, 30)
+          && optStr(d, 'contactPerson', 100)
+          && optStr(d, 'phone', 40)
+          && optStr(d, 'email', 160)
+          && (!('websiteUrl' in d) || (isStrMax(d.websiteUrl, 300) && (d.websiteUrl.matches('^https://.*') || d.websiteUrl.matches('^http://.*'))))
+          && (!('trackingUrlTemplate' in d) || (isStrMax(d.trackingUrlTemplate, 400) && (d.trackingUrlTemplate.matches('^https://.*') || d.trackingUrlTemplate.matches('^http://.*'))))
+          && d.trackingUrlVerified is bool
+          && optStr(d, 'notes', 600)
+          && d.active is bool
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && d.updatedByUid == request.auth.uid
+          && isStr(d.updatedByEmail, 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(providerId)
+        && (can('courierTracking', 'view'));
+      allow list: if can('courierTracking', 'view');
+      allow create: if isValidId(providerId)
+        && (can('courierTracking', 'create'))
+        && isValidCourierProvider(request.resource.data)
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data);
+      allow update: if isValidId(providerId)
+        && (can('courierTracking', 'edit'))
+        && isValidCourierProvider(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && keepCreator(request.resource.data, resource.data)
+        && keepTime(request.resource.data, resource.data);
+      allow delete: if false;
+    }
+
+    match /courierShipments/{shipmentId} {
+      function isValidCourierShipmentStatus(s) {
+        return s in ['pending_dispatch', 'ready_for_dispatch', 'handed_over', 'in_transit', 'out_for_delivery', 'delivered', 'delivery_failed', 'returned', 'cancelled'];
+      }
+
+      function isValidCourierShipment(d) {
+        return d.keys().hasAll([
+            'id', 'shipmentNumber', 'orderId', 'orderReference', 'parcelLabel', 'parcelKey',
+            'customerId', 'customerName', 'customerPhone', 'deliveryAddress', 'city', 'district',
+            'courierProviderId', 'courierProviderName', 'trackingUrlSource', 'dispatchDate',
+            'status', 'lastEventSummary', 'lastEventAt', 'eventCount', 'revision',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'shipmentNumber', 'requestKey', 'orderId', 'orderReference', 'parcelLabel', 'parcelKey',
+            'customerId', 'customerName', 'customerPhone', 'customerEmail',
+            'deliveryAddress', 'city', 'district', 'postalCode',
+            'courierProviderId', 'courierProviderName',
+            'trackingNumber', 'trackingUrl', 'trackingUrlSource',
+            'dispatchDate', 'expectedDeliveryDate', 'actualDeliveryDate',
+            'status', 'notes', 'lastEventSummary', 'lastEventAt', 'eventCount', 'revision',
+            'createdByUid', 'createdByEmail', 'updatedByUid', 'updatedByEmail',
+            'createdAt', 'updatedAt'
+          ])
+          && d.id == shipmentId
+          && isStr(d.shipmentNumber, 4, 40)
+          && optStr(d, 'requestKey', 128)
+          && isStr(d.orderId, 1, 128)
+          && isStr(d.orderReference, 1, 80)
+          && isStr(d.parcelLabel, 1, 60)
+          && isStr(d.parcelKey, 3, 200)
+          && isStr(d.customerId, 1, 128)
+          && isStr(d.customerName, 1, 120)
+          && isStr(d.customerPhone, 5, 40)
+          && optStr(d, 'customerEmail', 160)
+          && isStr(d.deliveryAddress, 2, 300)
+          && isStr(d.city, 1, 80)
+          && isStr(d.district, 1, 60)
+          && optStr(d, 'postalCode', 20)
+          && isStr(d.courierProviderId, 1, 128)
+          && isStr(d.courierProviderName, 2, 100)
+          && optStrR(d, 'trackingNumber', 3, 80)
+          && (!('trackingUrl' in d) || (isStrMax(d.trackingUrl, 500) && (d.trackingUrl.matches('^https://.*') || d.trackingUrl.matches('^http://.*'))))
+          && (d.trackingUrlSource in ['template', 'manual', 'none'])
+          && isStr(d.dispatchDate, 8, 20)
+          && optStr(d, 'expectedDeliveryDate', 20)
+          && optStr(d, 'actualDeliveryDate', 20)
+          && isValidCourierShipmentStatus(d.status)
+          && optStr(d, 'notes', 1000)
+          && isStr(d.lastEventSummary, 2, 400)
+          && d.lastEventAt is timestamp
+          && isInt(d.eventCount, 1, 5000)
+          && isInt(d.revision, 1, 100000)
+          && isStr(d.createdByUid, 1, 128)
+          && isStr(d.createdByEmail, 3, 160)
+          && d.updatedByUid == request.auth.uid
+          && isStr(d.updatedByEmail, 3, 160)
+          && d.createdAt is timestamp
+          && d.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(shipmentId)
+        && (can('courierTracking', 'view'));
+      allow list: if can('courierTracking', 'view');
+      allow create: if isValidId(shipmentId)
+        && (can('courierTracking', 'create'))
+        && isValidCourierShipment(request.resource.data)
+        && request.resource.data.revision == 1
+        && request.resource.data.eventCount == 1
+        && request.resource.data.status != 'delivered'
+        && request.resource.data.status != 'returned'
+        && request.resource.data.status != 'cancelled'
+        && request.resource.data.createdByUid == request.auth.uid
+        && freshTime(request.resource.data)
+        && request.resource.data.lastEventAt == request.time;
+      allow update: if isValidId(shipmentId)
+        && (can('courierTracking', 'edit'))
+        && isValidCourierShipment(request.resource.data)
+        && resource.data.status != 'returned'
+        && resource.data.status != 'cancelled'
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.shipmentNumber == resource.data.shipmentNumber
+        && request.resource.data.orderId == resource.data.orderId
+        && request.resource.data.orderReference == resource.data.orderReference
+        && request.resource.data.customerId == resource.data.customerId
+        && keepCreator(request.resource.data, resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.eventCount == resource.data.eventCount + 1
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.lastEventAt == request.time;
+      allow delete: if false;
+    }
+
+    match /courierTrackingEvents/{eventId} {
+      function isValidCourierTrackingEvent(d) {
+        return d.keys().hasAll([
+            'id', 'shipmentId', 'shipmentNumber', 'orderId', 'orderReference',
+            'status', 'eventType', 'updatedByUid', 'updatedByEmail', 'updatedByRole',
+            'createdAt'
+          ])
+          && d.keys().hasOnly([
+            'id', 'shipmentId', 'shipmentNumber', 'orderId', 'orderReference',
+            'status', 'previousStatus', 'eventType', 'trackingNumber',
+            'location', 'notes', 'updatedByUid', 'updatedByEmail', 'updatedByRole',
+            'createdAt'
+          ])
+          && d.id == eventId
+          && isStr(d.shipmentId, 1, 128)
+          && isStr(d.shipmentNumber, 4, 40)
+          && isStr(d.orderId, 1, 128)
+          && isStr(d.orderReference, 1, 80)
+          && (d.status in ['pending_dispatch', 'ready_for_dispatch', 'handed_over', 'in_transit', 'out_for_delivery', 'delivered', 'delivery_failed', 'returned', 'cancelled'])
+          && (!('previousStatus' in d) || (d.previousStatus in ['pending_dispatch', 'ready_for_dispatch', 'handed_over', 'in_transit', 'out_for_delivery', 'delivered', 'delivery_failed', 'returned', 'cancelled']))
+          && (d.eventType in ['created', 'details_updated', 'status_changed'])
+          && optStrR(d, 'trackingNumber', 3, 80)
+          && optStr(d, 'location', 120)
+          && optStr(d, 'notes', 600)
+          && d.updatedByUid == request.auth.uid
+          && isStr(d.updatedByEmail, 3, 160)
+          && (d.updatedByRole in ['owner', 'director'])
+          && d.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(eventId)
+        && (can('courierTracking', 'view'));
+      allow list: if can('courierTracking', 'view');
+      allow create: if isValidId(eventId)
+        && (can('courierTracking', 'create') || hasDirPerm('courierTracking', 'edit'))
+        && isValidCourierTrackingEvent(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (
+          (isOwner() && request.resource.data.updatedByRole == 'owner')
+          || (!isOwner() && request.resource.data.updatedByRole == 'director')
+        );
+      allow update, delete: if false;
+    }
+  }
+}

@@ -384,7 +384,12 @@ export function CustomersModule({
         kind: 'online' as const,
         id: o.orderId,
         date: o.createdAt || '',
-        channelLabel: o.source === 'whatsapp' ? 'WhatsApp Order' : 'Website Order',
+        channelLabel:
+          o.source === 'whatsapp'
+            ? 'WhatsApp Order'
+            : o.source === 'manual'
+            ? 'Manual Order'
+            : 'Website Order',
         itemsSummary: (o.items || [])
           .map((i) => `${i.productName} ×${i.quantity}`)
           .join(', '),
