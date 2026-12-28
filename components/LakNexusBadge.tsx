@@ -21,7 +21,7 @@ export function LakNexusBadge({
 }: LakNexusBadgeProps) {
   return (
     <div
-      className={`laknexus-badge-wrap ${VARIANT_CLASS[variant]} group relative inline-flex items-center justify-center rounded-full opacity-90 transition-opacity duration-200 hover:opacity-100 ${className}`.trim()}
+      className={`laknexus-badge-wrap ${VARIANT_CLASS[variant]} group relative inline-flex max-w-full items-center justify-center rounded-full opacity-90 transition-opacity duration-200 hover:opacity-100 ${className}`.trim()}
     >
       {/* Subtle pulsing outer ambient glow */}
       <span

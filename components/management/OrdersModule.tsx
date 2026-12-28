@@ -256,7 +256,14 @@ export function OrdersModule({
         o.orderId.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
         o.customerPhone.toLowerCase().includes(q) ||
-        o.district.toLowerCase().includes(q)
+        o.district.toLowerCase().includes(q) ||
+        (o.items || []).some(
+          (it) =>
+            (it.productName || '').toLowerCase().includes(q) ||
+            (it.variantLabel || '').toLowerCase().includes(q) ||
+            (it.variantId || '').toLowerCase().includes(q) ||
+            (it.sku || '').toLowerCase().includes(q)
+        )
       );
     });
   }, [dateBounds, orders, searchQuery, statusFilter]);
@@ -947,6 +954,11 @@ export function OrdersModule({
                         {it.sku ? ` (${it.sku})` : ''} &times; {it.quantity} @ {currency}{' '}
                         {it.unitPrice.toLocaleString()}
                         {it.pricingTierLabel ? ` • ${it.pricingTierLabel}` : ''}
+                        {it.variantId ? (
+                          <span className="block text-[10px] font-mono text-[#717a6d]">
+                            Variant ID: {it.variantId}
+                          </span>
+                        ) : null}
                       </div>
                       {typeof it.discountAppliedLkr === 'number' && it.discountAppliedLkr > 0 && (
                         <div className="text-[10px] font-semibold text-[#388e3c]">

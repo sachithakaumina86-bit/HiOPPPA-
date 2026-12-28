@@ -55,7 +55,7 @@ export function Footer() {
     .sort((a, b) => a.order - b.order);
 
   return (
-    <footer className="bg-[#1b5e20] text-white pt-14 pb-8 border-t border-[#388e3c]">
+    <footer className="bg-[#1b5e20] text-white pt-14 pb-8 border-t border-[#388e3c] overflow-hidden">
       <div className="max-w-[1440px] mx-auto px-4 md:px-8">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 mb-12">
           {/* Brand Info & Legal Entity */}
@@ -235,9 +235,9 @@ export function Footer() {
         </div>
 
         {/* Bottom Copyright & Payment Availability Bar */}
-        <div className="pt-8 border-t border-white/15 flex flex-col md:flex-row items-center justify-between gap-4 text-[11px] text-white/75">
+        <div className="pt-8 border-t border-white/15 flex flex-col md:flex-row items-center justify-between gap-4 text-[11px] text-white/75 text-center md:text-left">
           <div>{footerSettings.copyrightText}</div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center md:justify-end gap-2">
             {footerSettings.paymentBadges.map((badge) => (
               <span
                 key={badge}

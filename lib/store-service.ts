@@ -172,6 +172,7 @@ export async function savePublicOrder(order: OrderRecord): Promise<void> {
       paymentMethod: order.paymentMethod,
       paymentStatus: order.paymentStatus,
       orderStatus: 'pending',
+      stockDeducted: false,
       itemCount: Math.max(1, Math.round(order.itemCount)),
       source: 'website',
       items: items.map((it) => ({
