@@ -114,7 +114,9 @@ function ShellBody({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/management') ||
     pathname.startsWith('/dashboard-selection');
 
-  if (isInternalWorkspace) {
+  const isStandaloneAccountPage = pathname === '/account' || pathname.startsWith('/account/');
+
+  if (isInternalWorkspace || isStandaloneAccountPage) {
     return <main className="min-h-screen">{children}</main>;
   }
 
