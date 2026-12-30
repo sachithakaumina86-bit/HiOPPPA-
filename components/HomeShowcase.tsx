@@ -159,21 +159,21 @@ export function HomeShowcase() {
   const brandIcon = (slug: string) => {
     switch (slug) {
       case 'medicube':
-        return <Beaker className="w-6 h-6" />;
+        return <Beaker className="w-10 h-10" />;
       case 'nongshim':
-        return <UtensilsCrossed className="w-6 h-6" />;
+        return <UtensilsCrossed className="w-10 h-10" />;
       case 'anua':
-        return <Leaf className="w-6 h-6" />;
+        return <Leaf className="w-10 h-10" />;
       case 'cosrx':
-        return <Microscope className="w-6 h-6" />;
+        return <Microscope className="w-10 h-10" />;
       case 'beauty-of-joseon':
-        return <Flower2 className="w-6 h-6" />;
+        return <Flower2 className="w-10 h-10" />;
       case 'skin1004':
-        return <Sprout className="w-6 h-6" />;
+        return <Sprout className="w-10 h-10" />;
       case 'torriden':
-        return <Droplets className="w-6 h-6" />;
+        return <Droplets className="w-10 h-10" />;
       default:
-        return <Sparkles className="w-6 h-6" />;
+        return <Sparkles className="w-10 h-10" />;
     }
   };
 
@@ -721,28 +721,32 @@ export function HomeShowcase() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4">
+              <div className="flex flex-wrap justify-center items-stretch gap-3 sm:gap-4">
                 {displayBrands.map((brand) => (
                   <Link
                     key={brand.slug}
                     href={`/brand/${brand.slug}`}
-                    className="bg-[#f5f7f5] rounded-xl p-4 border border-[#e2e8e2] hover:border-[#1b5e20] hover:bg-[#e8f5e9]/40 transition-all text-center flex flex-col items-center justify-center group shadow-xs"
+                    className="w-[calc((100%-0.75rem)/2)] sm:w-[calc((100%-2rem)/3)] md:w-[calc((100%-3rem)/4)] lg:w-[212px] max-w-full bg-[#f5f7f5] rounded-xl p-2.5 sm:p-3 border border-[#e2e8e2] hover:border-[#1b5e20] hover:bg-[#e8f5e9]/40 transition-all text-center flex flex-col items-center group shadow-xs min-w-0"
                   >
-                    <div className="w-12 h-12 rounded-full bg-white flex items-center justify-center text-[#1b5e20] border border-[#e2e8e2] mb-3 group-hover:border-[#388e3c] overflow-hidden">
+                    <div className="w-full h-24 sm:h-28 md:h-[120px] rounded-lg bg-white flex items-center justify-center p-2 text-[#1b5e20] border border-[#e2e8e2] mb-2 group-hover:border-[#388e3c] overflow-hidden shrink-0">
                       {brand.logoImage ? (
                         <StoreImage
                           src={brand.logoImage}
                           alt={brand.name}
-                          className="w-8 h-8 object-contain"
+                          className="w-full h-full object-contain"
                         />
                       ) : (
                         brandIcon(brand.slug)
                       )}
                     </div>
-                    <h4 className="font-extrabold text-xs text-[#171c18] group-hover:text-[#1b5e20]">
+                    <h4 className="font-extrabold text-xs sm:text-sm text-[#171c18] group-hover:text-[#1b5e20] leading-snug break-words">
                       {brand.name}
                     </h4>
-                    <span className="text-[10px] text-[#4a554a] mt-0.5">{brand.tagline}</span>
+                    {brand.tagline && (
+                      <span className="text-[11px] text-[#4a554a] mt-0.5 leading-snug line-clamp-2 break-words">
+                        {brand.tagline}
+                      </span>
+                    )}
                   </Link>
                 ))}
               </div>

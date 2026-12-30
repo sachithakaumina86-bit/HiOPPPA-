@@ -37,6 +37,11 @@ const SNOWFLAKES_POOL: FlakeSpec[] = Array.from({ length: 80 }, (_, idx) => ({
 
 const EXCLUDED_PREFIXES = [
   '/admin',
+  '/web',
+  '/owner',
+  '/director',
+  '/Management',
+  '/management',
   '/director-dashboard',
   '/owner-dashboard',
   '/dashboard-selection',

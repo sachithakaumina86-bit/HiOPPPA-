@@ -284,11 +284,11 @@ export function Header() {
                 </button>
               )}
 
-              {/* Entry point to Management Workspace Selection (/dashboard-selection) */}
+              {/* Customer Account Coming Soon entry point (/account) */}
               <Link
-                href="/dashboard-selection"
-                aria-label="Management Portal"
-                title="HI OPPA Management"
+                href="/account"
+                aria-label="Customer Account"
+                title="Customer Account"
                 className="w-9 h-9 rounded-full bg-[#f5f7f5] flex items-center justify-center border border-[#e2e8e2] hover:border-[#388e3c] text-[#1b5e20] transition-colors"
               >
                 <User className="w-4 h-4" />
@@ -466,6 +466,14 @@ export function Header() {
                 className="px-3 py-2.5 rounded-lg hover:bg-[#e8f5e9] hover:text-[#1b5e20] transition-colors"
               >
                 Track Your Order
+              </Link>
+              <Link
+                href="/account"
+                onClick={() => setMobileMenuOpen(false)}
+                className="px-3 py-2.5 rounded-lg hover:bg-[#e8f5e9] hover:text-[#1b5e20] transition-colors flex items-center gap-2"
+              >
+                <User className="w-4 h-4 text-[#1b5e20]" />
+                <span>Customer Account</span>
               </Link>
               {skincareAdvice.configured && skincareAdvice.url ? (
                 <a

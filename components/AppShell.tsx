@@ -24,7 +24,11 @@ function DynamicHeadSync() {
     if (
       pathname.startsWith('/admin') ||
       pathname.startsWith('/owner') ||
-      pathname.startsWith('/director')
+      pathname.startsWith('/director') ||
+      pathname.startsWith('/web') ||
+      pathname.startsWith('/Management') ||
+      pathname.startsWith('/management') ||
+      pathname.startsWith('/dashboard-selection')
     ) {
       return;
     }
@@ -105,6 +109,9 @@ function ShellBody({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/admin') ||
     pathname.startsWith('/owner') ||
     pathname.startsWith('/director') ||
+    pathname.startsWith('/web') ||
+    pathname.startsWith('/Management') ||
+    pathname.startsWith('/management') ||
     pathname.startsWith('/dashboard-selection');
 
   if (isInternalWorkspace) {

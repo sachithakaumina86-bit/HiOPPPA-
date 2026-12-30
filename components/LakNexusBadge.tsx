@@ -1,10 +1,13 @@
 import Image from 'next/image';
 
+export const LAKNEXUS_WEBSITE_URL = 'https://www.laknexus.com';
+
 export type LakNexusBadgeVariant = 'brand' | 'dark' | 'light';
 
 interface LakNexusBadgeProps {
   variant?: LakNexusBadgeVariant;
   logoSrc?: string;
+  href?: string;
   className?: string;
 }
 
@@ -17,11 +20,17 @@ const VARIANT_CLASS: Record<LakNexusBadgeVariant, string> = {
 export function LakNexusBadge({
   variant = 'brand',
   logoSrc = '/assets/aistudio/laknexus_logo_9751174c.jpg',
+  href = LAKNEXUS_WEBSITE_URL,
   className = '',
 }: LakNexusBadgeProps) {
   return (
-    <div
-      className={`laknexus-badge-wrap ${VARIANT_CLASS[variant]} group relative inline-flex max-w-full items-center justify-center rounded-full opacity-90 transition-opacity duration-200 hover:opacity-100 ${className}`.trim()}
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Designed and Developed by LakNexus (opens https://www.laknexus.com in a new tab)"
+      title="Visit LakNexus"
+      className={`laknexus-badge-wrap ${VARIANT_CLASS[variant]} group relative inline-flex max-w-full cursor-pointer items-center justify-center rounded-full opacity-90 transition-opacity duration-200 hover:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#94f990] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1b5e20] ${className}`.trim()}
     >
       {/* Subtle pulsing outer ambient glow */}
       <span
@@ -34,7 +43,7 @@ export function LakNexusBadge({
         <span aria-hidden="true" className="laknexus-beam pointer-events-none" />
 
         {/* Inner pill surface */}
-        <span className="laknexus-inner relative z-10 inline-flex items-center gap-2 overflow-hidden rounded-full px-3.5 py-1.5 text-[11px] leading-none">
+        <span className="laknexus-inner relative z-10 inline-flex items-center gap-2 overflow-hidden rounded-full px-3.5 py-2 text-[11px] leading-none">
           {/* Continuous center shimmer sweep */}
           <span aria-hidden="true" className="laknexus-shimmer pointer-events-none" />
 
@@ -53,11 +62,11 @@ export function LakNexusBadge({
             />
           </span>
 
-          <span className="relative z-10 whitespace-nowrap font-semibold tracking-wide">
+          <span className="relative z-10 whitespace-nowrap font-semibold tracking-wide group-hover:underline">
             LakNexus
           </span>
         </span>
       </span>
-    </div>
+    </a>
   );
 }
