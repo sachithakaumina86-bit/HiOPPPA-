@@ -115,7 +115,7 @@ export default function CustomerAccountPage() {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.45, ease: EASE_SETTLE }}
-        className="min-h-screen w-full overflow-x-clip bg-[#f5f7f5] lg:bg-white lg:grid lg:grid-cols-[45%_55%]"
+        className="min-h-[100dvh] lg:min-h-screen w-full overflow-x-clip flex flex-col bg-gradient-to-br from-[#0d3513] via-[#1b5e20] to-[#2e7d32] lg:bg-none lg:bg-white lg:grid lg:grid-cols-[45%_55%]"
       >
         {/* ------------------------------------------------------------------ */}
         {/* DESKTOP LEFT PANEL (~45%): Korean Food Photography & Centered Brand */}
@@ -225,63 +225,92 @@ export default function CustomerAccountPage() {
         </aside>
 
         {/* ------------------------------------------------------------------ */}
-        {/* MOBILE COMPACT GREEN BRANDING HEADER (< lg only — no heavy photo)  */}
+        {/* MOBILE EMERALD BRANDING HERO (< lg only — app-style login header)  */}
         {/* ------------------------------------------------------------------ */}
-        <header className="lg:hidden bg-[#1b5e20] text-white px-4 pt-3 pb-3.5 shadow-sm">
-          <div className="max-w-md mx-auto flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
+        <header className="lg:hidden relative overflow-hidden text-white px-5 pt-[max(env(safe-area-inset-top),0.875rem)] pb-14">
+          {/* Subtle decorative translucent lighting shapes */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 -right-12 w-48 h-48 rounded-full bg-[#4caf50]/25 blur-2xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-10 -left-12 w-44 h-44 rounded-full bg-[#94f990]/15 blur-2xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-10 left-1/4 w-24 h-24 rounded-full border border-white/10"
+          />
+
+          <div className="relative z-10 max-w-md mx-auto">
+            {/* Compact top-left Back to Store link */}
+            <div className="flex items-center justify-between mb-1">
+              <Link
+                href="/"
+                aria-label="Back to Store"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-semibold text-white/95 transition-colors whitespace-nowrap shrink-0 min-h-[34px] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#94f990]"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Store</span>
+              </Link>
+            </div>
+
+            {/* Centered Official Logo, Welcome, Subtitle & Coming Soon Badge */}
+            <div className="flex flex-col items-center text-center">
               <motion.div
-                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.9 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.4, ease: EASE_SETTLE }}
-                className="bg-white rounded-lg p-1 shrink-0 shadow-xs"
+                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.9, y: 6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                transition={{ duration: 0.45, ease: EASE_SETTLE }}
+                className="bg-white/95 rounded-2xl p-2 shadow-xl ring-1 ring-white/25"
               >
                 <StoreImage
                   src={logoSrc}
                   alt={brandName}
                   priority
-                  className="h-8 w-auto object-contain"
+                  className="h-11 w-auto object-contain"
                 />
               </motion.div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-lg font-bold tracking-tight text-white leading-none">
-                    Welcome
-                  </h1>
-                  <motion.span
-                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.85 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.35, delay: 0.12, ease: EASE_SETTLE }}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 border border-[#94f990]/40 text-[9px] font-semibold uppercase tracking-wider text-[#d9f9d7] whitespace-nowrap shrink-0"
-                  >
-                    Coming Soon
-                  </motion.span>
-                </div>
-                <p className="text-[11px] text-white/80 leading-tight mt-1 truncate">
-                  Authentic Korean shopping experience
-                </p>
-              </div>
-            </div>
 
-            <Link
-              href="/"
-              aria-label="Back to Store"
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-[11px] font-semibold text-white/90 hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 min-h-[36px]"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Store</span>
-            </Link>
+              <motion.h1
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, delay: 0.08, ease: EASE_SETTLE }}
+                className="mt-2.5 text-[26px] font-bold tracking-tight text-white leading-tight"
+              >
+                Welcome
+              </motion.h1>
+
+              <motion.p
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.45, delay: 0.14, ease: EASE_SETTLE }}
+                className="mt-1 text-xs text-white/85 leading-snug max-w-[260px]"
+              >
+                Authentic Korean shopping experience.
+              </motion.p>
+
+              <motion.span
+                initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.88 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.35, delay: 0.2, ease: EASE_SETTLE }}
+                className="mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#09240f]/45 border border-[#94f990]/40 backdrop-blur-xs text-[10px] font-semibold uppercase tracking-[0.12em] text-[#d9f9d7] whitespace-nowrap shrink-0"
+              >
+                <Clock className="w-3 h-3 text-[#94f990]" />
+                <span>Coming Soon</span>
+              </motion.span>
+            </div>
           </div>
         </header>
 
         {/* ------------------------------------------------------------------ */}
-        {/* RIGHT PANEL (Desktop ~55%) / SINGLE-COLUMN FORM AREA (Mobile)      */}
+        {/* RIGHT PANEL (Desktop ~55%) / OVERLAPPING WHITE SHEET (Mobile)      */}
         {/* ------------------------------------------------------------------ */}
         <section
           aria-label="Customer account"
-          className="flex flex-col lg:min-h-screen lg:justify-center px-4 py-4 sm:px-6 sm:py-8 lg:px-10 xl:px-16"
+          className="relative z-10 -mt-8 flex-1 flex flex-col bg-white rounded-t-[28px] shadow-[0_-10px_28px_rgba(7,25,11,0.18)] max-lg:animate-in max-lg:fade-in max-lg:slide-in-from-bottom-4 max-lg:duration-300 px-5 pt-6 pb-[max(env(safe-area-inset-bottom),1.5rem)] sm:px-8 sm:pt-7 lg:z-auto lg:mt-0 lg:flex-none lg:bg-transparent lg:rounded-none lg:shadow-none lg:min-h-screen lg:justify-center lg:px-10 lg:py-0 xl:px-16"
         >
-          <div className="w-full max-w-[440px] mx-auto bg-white lg:bg-transparent rounded-2xl lg:rounded-none border border-[#e2e8e2] lg:border-0 shadow-xs lg:shadow-none p-4 sm:p-6 lg:p-0 min-w-0">
+          <div className="w-full max-w-[440px] mx-auto flex-1 flex flex-col justify-between bg-transparent rounded-none border-0 shadow-none p-0 min-w-0 lg:flex-none lg:block">
+            <div className="min-w-0">
             {/* Desktop Top Heading Row */}
             <div className="hidden lg:block mb-6">
               <div className="flex items-center justify-between gap-3">
@@ -632,10 +661,13 @@ export default function CustomerAccountPage() {
               </AnimatePresence>
             </div>
 
+            </div>
+
             {/* Subtle Guest Checkout Footer Divider */}
-            <div className="mt-5 pt-4 border-t border-[#e2e8e2] flex flex-col sm:flex-row items-center justify-between gap-2.5 text-center sm:text-left">
+            <div className="mt-6 lg:mt-5 pt-4 border-t border-[#e2e8e2] flex flex-col sm:flex-row items-center justify-between gap-2.5 text-center sm:text-left">
               <p className="text-xs text-[#4a554a] leading-snug">
-                No account needed — guest checkout is open.
+                <span className="lg:hidden">No account needed — guest checkout is available.</span>
+                <span className="hidden lg:inline">No account needed — guest checkout is open.</span>
               </p>
               <Link
                 href="/shop"
